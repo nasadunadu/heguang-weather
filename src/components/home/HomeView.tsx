@@ -127,7 +127,7 @@ export function HomeView({
     <div className="relative pb-content-safe">
       {/* ==================== 1. 黄金比例超大风景首屏（第一屏仅大风景 + 底部紧凑今明） ==================== */}
       <section
-        className="relative flex min-h-[calc(100dvh-160px)] flex-col justify-between overflow-hidden sm:min-h-[684px]"
+        className="relative flex min-h-[max(560px,calc(100vh-148px))] flex-col justify-between overflow-hidden sm:min-h-[684px]"
         style={{ backgroundColor: atm.solidBackdrop }}
       >
         {/* 六大天象专属水墨实景背景（晴/多云/阴/雨/雪/大风/夜空截然不同） */}
@@ -246,7 +246,7 @@ export function HomeView({
         {/* 单独高悬于右上方开阔天空的大号艺术天气 ICON 图腾（太阳/多云/阴云/下雨/雷电/下雪/大风/雾/星月） */}
         <div
           className="pointer-events-none absolute right-6 z-[9]"
-          style={{ top: 'calc(env(safe-area-inset-top, 0px) + var(--standalone-top-clear, 0px) + 74px)' }}
+          style={{ top: 'calc(var(--safe-top-offset, 12px) + 64px)' }}
         >
           <HeroWeatherEmblem
             code={current.code}

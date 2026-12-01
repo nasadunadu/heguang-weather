@@ -37,18 +37,19 @@
   --shadow-float: 0 10px 28px -10px rgba(28, 46, 58, 0.14);
 
   --target-size: 32px;
-  --standalone-top-clear: 0px;
+  --safe-top-offset: max(12px, env(safe-area-inset-top, 0px));
   --font-serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
 
+/* iOS Standalone：仅在 safe-area-inset-top 为 0 时用 44px 兜底，绝不与 iPhone 灵动岛(62px)做加法叠加 */
 @media (display-mode: standalone) {
   :root {
-    --standalone-top-clear: 30px;
+    --safe-top-offset: max(44px, env(safe-area-inset-top, 0px));
   }
 }
 [data-standalone="true"] {
-  --standalone-top-clear: 30px;
+  --safe-top-offset: max(44px, env(safe-area-inset-top, 0px));
 }
 
 @media (pointer: coarse) {
@@ -159,7 +160,7 @@ dialog.wg-dialog[open] {
 
 /* Safe-area utilities for iPhone 14-18 & iOS 26 PWA Standalone */
 .pt-safe {
-  padding-top: max(12px, calc(env(safe-area-inset-top, 0px) + var(--standalone-top-clear, 0px)));
+  padding-top: calc(var(--safe-top-offset, 12px) + 6px);
 }
 .pb-safe-tab {
   padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
@@ -168,13 +169,23 @@ dialog.wg-dialog[open] {
   padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
 }
 
-/* Mobile full-bleed container: fixed inset-0 avoids iOS PWA 100dvh bottom gap */
+/* Mobile full-bleed container: 严禁与 inset:0 并存 height:100%，否则 iOS Standalone 会被截断少 62pt 露出底边 */
 @media (max-width: 519px) {
+  html,
+  body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   .mobile-full-shell {
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     width: 100%;
-    height: 100%;
+    height: auto !important;
+    min-height: 0 !important;
   }
 }
 

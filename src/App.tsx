@@ -7,7 +7,6 @@ import { CityPager } from './components/home/CityPager';
 import { AndroidInstallPrompt } from './components/modals/AndroidInstallPrompt';
 import { CityDrawer } from './components/modals/CityDrawer';
 import { HourlyDetailModal } from './components/modals/HourlyDetailModal';
-import { PwaShellUpgradeModal } from './components/modals/PwaShellUpgradeModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { MultiSourceView } from './components/multisource/MultiSourceView';
 import { resolveAtmosphere } from './constants/atmosphere';
@@ -64,7 +63,8 @@ export default function App() {
     document.documentElement.setAttribute('data-standalone', isStandalone ? 'true' : 'false');
   }, [settings.theme]);
 
-  // 仅动态同步 Safari / Chrome theme-color，绝不污染 body 底色（避免 iOS 桌面端底栏露出深色底边）
+  // 动态同步 theme-color、html/body 背景色与 color-scheme：
+  // 配合 .mobile-full-shell 真正 top:0/bottom:0 满屏后，既让 iOS 26 状态栏在夜空下恢复纯白字且无白雾，也不会在底栏下方露边
   const activeCityIdx = Math.max(
     0,
     cities.findIndex((c) => c.id === activeCity.id)
@@ -76,13 +76,17 @@ export default function App() {
     activeCityIdx
   );
   const topThemeColor = tab === 'home' ? activeAtm.solidBackdrop : '#F5F2EB';
+  const isDarkTop = tab === 'home' && !activeAtm.isDarkText;
 
   useEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (meta && meta.content !== topThemeColor) {
       meta.content = topThemeColor;
     }
-  }, [topThemeColor]);
+    document.documentElement.style.backgroundColor = topThemeColor;
+    document.body.style.backgroundColor = topThemeColor;
+    document.documentElement.style.colorScheme = isDarkTop ? 'dark' : 'light';
+  }, [topThemeColor, isDarkTop]);
 
   const navigateTo = useCallback((next: TabId) => {
     setTab((curr) => {
@@ -310,9 +314,6 @@ export default function App() {
         onSave={updateSettings}
         onClose={() => setSettingsOpen(false)}
       />
-
-      {/* 旧桌面书签壳用户专属：新彩云图标与「和光天气」升级引导 */}
-      <PwaShellUpgradeModal />
 
       {/* 安卓浏览器专属：原生一键安装 + 微信/国产浏览器智能分流轻提示 */}
       <AndroidInstallPrompt

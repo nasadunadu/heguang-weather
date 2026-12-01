@@ -80,7 +80,7 @@ function detectRawEnv(): PwaEnvInfo {
   if (inApp === 'wechat') browserLabel = '微信内置浏览器';
   else if (inApp === 'qq') browserLabel = 'QQ 内置浏览器';
   else if (inApp === 'dingtalk') browserLabel = '钉钉内置浏览器';
-  else if (/EdgA|Edg\//i.test(ua)) browserLabel = 'Edge 浏览器';
+  else if (/EdgA|EdgiOS|Edg\//i.test(ua)) browserLabel = 'Edge 浏览器';
   else if (/HuaweiBrowser/i.test(ua)) browserLabel = '华为浏览器';
   else if (/MiuiBrowser/i.test(ua)) browserLabel = '小米浏览器';
   else if (/HeyTapBrowser/i.test(ua)) browserLabel = 'OPPO 浏览器';
@@ -88,7 +88,7 @@ function detectRawEnv(): PwaEnvInfo {
   else if (/SamsungBrowser/i.test(ua)) browserLabel = '三星浏览器';
   else if (/Quark/i.test(ua)) browserLabel = '夸克浏览器';
   else if (/UCBrowser/i.test(ua)) browserLabel = 'UC 浏览器';
-  else if (/Chrome\//i.test(ua)) browserLabel = 'Chrome 浏览器';
+  else if (/CriOS|Chrome\//i.test(ua)) browserLabel = 'Chrome 浏览器';
   else if (/Safari\//i.test(ua) && isIos) browserLabel = 'Safari 浏览器';
 
   return { os, isStandalone, inApp, androidBrand, brandLabel, browserLabel };

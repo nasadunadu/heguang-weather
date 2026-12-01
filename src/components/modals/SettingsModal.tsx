@@ -110,9 +110,13 @@ export function SettingsModal({
                 </div>
               )}
             </div>
+          ) : pwaEnv.os === 'ios' ? (
+            <p className="text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
+              当前为 <strong>{pwaEnv.browserLabel}</strong>：直接点击浏览器分享按钮 → 选择「添加到主屏幕」并开启「作为网页 App 打开」，Safari 与 Chrome 均可独立全屏运行。
+            </p>
           ) : (
             <p className="text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
-              <strong>iPhone：</strong>在 Safari 打开本页 → 点底部分享 →「添加到主屏幕」即可独立全屏运行。
+              <strong>iPhone：</strong>在 Safari 或 Chrome 打开本页 → 点击分享 →「添加到主屏幕」（开启作为网页 App 打开）即可独立全屏运行。
               <br />
               <strong>安卓：</strong>用 Chrome / Edge 打开支持一键安装为原生独立 App；微信内请先点右上角「···」选择在浏览器打开。
             </p>
