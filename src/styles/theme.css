@@ -38,6 +38,7 @@
 
   --target-size: 32px;
   --safe-top-offset: max(12px, env(safe-area-inset-top, 0px));
+  --ios-standalone-gap: 0px;
   --font-serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
@@ -50,6 +51,38 @@
 }
 [data-standalone="true"] {
   --safe-top-offset: max(44px, env(safe-area-inset-top, 0px));
+}
+
+/* iOS 26/27 Standalone 顶部系统渐进模糊（Progressive Blur）消除层：
+ * height > 10px 触发 WebKit 顶部采样器关闭系统模糊罩；background-clip: text 使空元素零像素绘制、完全透明透出天空 */
+.ios-blur-fix {
+  display: none;
+}
+@media (display-mode: standalone) {
+  .ios-blur-fix {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 12px;
+    z-index: 2147483647;
+    pointer-events: none;
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+}
+[data-standalone="true"] .ios-blur-fix {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 12px;
+  z-index: 2147483647;
+  pointer-events: none;
+  -webkit-background-clip: text;
+  background-clip: text;
 }
 
 @media (pointer: coarse) {
@@ -169,22 +202,25 @@ dialog.wg-dialog[open] {
   padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
 }
 
-/* Mobile full-bleed container: 严禁与 inset:0 并存 height:100%，否则 iOS Standalone 会被截断少 62pt 露出底边 */
+/* Mobile full-bleed container:
+ * iOS 26/27 Standalone + black-translucent 下 WebKit 会把 fixed 视口扣掉 safe-area-inset-top (如 62pt)，
+ * 通过运行时实测的 --ios-standalone-gap 精准补回物理屏高，彻底消除底栏下方空白条 */
 @media (max-width: 519px) {
   html,
   body {
     overflow: hidden;
     overscroll-behavior: none;
+    height: calc(100% + var(--ios-standalone-gap, 0px));
   }
 
   .mobile-full-shell {
     position: fixed;
     top: 0;
     right: 0;
-    bottom: 0;
     left: 0;
+    bottom: calc(-1 * var(--ios-standalone-gap, 0px));
     width: 100%;
-    height: auto !important;
+    height: calc(100% + var(--ios-standalone-gap, 0px)) !important;
     min-height: 0 !important;
   }
 }

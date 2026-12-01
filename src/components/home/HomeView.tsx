@@ -127,7 +127,7 @@ export function HomeView({
     <div className="relative pb-content-safe">
       {/* ==================== 1. 黄金比例超大风景首屏（第一屏仅大风景 + 底部紧凑今明） ==================== */}
       <section
-        className="relative flex min-h-[max(560px,calc(100vh-148px))] flex-col justify-between overflow-hidden sm:min-h-[684px]"
+        className="relative flex min-h-[max(520px,calc(100vh+var(--ios-standalone-gap,0px)-232px))] flex-col justify-between overflow-hidden sm:min-h-[684px]"
         style={{ backgroundColor: atm.solidBackdrop }}
       >
         {/* 六大天象专属水墨实景背景（晴/多云/阴/雨/雪/大风/夜空截然不同） */}

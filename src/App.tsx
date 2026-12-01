@@ -61,6 +61,32 @@ export default function App() {
       window.matchMedia('(display-mode: standalone)').matches ||
       Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
     document.documentElement.setAttribute('data-standalone', isStandalone ? 'true' : 'false');
+
+    const ua = navigator.userAgent || '';
+    const isIos =
+      /iPad|iPhone|iPod/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+    const syncStandaloneGap = () => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (!isIos || !isStandalone || window.innerWidth > window.screen.width) {
+        document.documentElement.style.setProperty('--ios-standalone-gap', '0px');
+        return;
+      }
+      // iOS 26/27 Standalone + black-translucent 下 innerHeight 常比 screen.height 少一个 safe-area-inset-top（如 62pt）
+      const rawGap = Math.round(window.screen.height - window.innerHeight);
+      const gap = rawGap > 0 && rawGap <= 96 ? rawGap : 0;
+      document.documentElement.style.setProperty('--ios-standalone-gap', `${gap}px`);
+    };
+
+    syncStandaloneGap();
+    window.addEventListener('resize', syncStandaloneGap);
+    window.addEventListener('orientationchange', syncStandaloneGap);
+    return () => {
+      window.removeEventListener('resize', syncStandaloneGap);
+      window.removeEventListener('orientationchange', syncStandaloneGap);
+    };
   }, [settings.theme]);
 
   // 动态同步 theme-color、html/body 背景色与 color-scheme：
@@ -328,6 +354,7 @@ export default function App() {
   if (settings.showDesktopFrame) {
     return (
       <MotionConfig reducedMotion="user">
+        <div className="ios-blur-fix" style={{ backgroundColor: topThemeColor }} aria-hidden="true" />
         <div className="desktop-shell-framed mobile-full-shell flex min-h-full w-full items-center justify-center sm:min-h-dvh sm:p-4">
           <div className="iphone-bezel h-full w-full sm:h-auto">
             <div className="iphone-screen h-full w-full">{appInner}</div>
@@ -339,6 +366,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <div className="ios-blur-fix" style={{ backgroundColor: topThemeColor }} aria-hidden="true" />
       <div className="mobile-full-shell mx-auto flex h-full w-full max-w-[440px] flex-col border-x border-[var(--border-hairline)] bg-[var(--bg-canvas)] shadow-xl sm:h-dvh">
         {appInner}
       </div>
