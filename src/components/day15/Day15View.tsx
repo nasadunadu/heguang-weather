@@ -1,0 +1,222 @@
+import { ChevronRight, Droplets, Gauge, Sun, Sunrise, Thermometer, Wind } from 'lucide-react';
+import { useState } from 'react';
+import { getWmoInfo } from '../../constants/weather';
+import type { WeatherBundle } from '../../types/weather';
+import { formatDateParts, uvLevelZh, windDirToZh, windSpeedToLevel } from '../../utils/format';
+import { BrandHeader } from '../common/BrandHeader';
+import { WeatherIcon } from '../common/WeatherIcon';
+import { Day15MultiColumn, type Day15ChartMode } from './Day15MultiColumn';
+
+interface Day15ViewProps {
+  bundle: WeatherBundle;
+  selectedDate: string;
+  onSelectDate: (date: string) => void;
+  canGoBack: boolean;
+  loading: boolean;
+  onBack: () => void;
+  onOpenCities: () => void;
+  onOpenSettings: () => void;
+  onRefresh: () => void;
+  onGoMultiSource: () => void;
+}
+
+function getLunarDateLabel(isoDate: string): string {
+  try {
+    const [y, m, d] = isoDate.split('-').map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1);
+    const fmt = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { month: 'long', day: 'numeric' });
+    return `农历 ${fmt.format(dt)}`;
+  } catch {
+    return '';
+  }
+}
+
+export function Day15View({
+  bundle,
+  selectedDate,
+  onSelectDate,
+  canGoBack,
+  loading,
+  onBack,
+  onOpenCities,
+  onOpenSettings,
+  onRefresh,
+  onGoMultiSource,
+}: Day15ViewProps) {
+  const { daily16, yesterday, current } = bundle;
+  const [chartMode, setChartMode] = useState<Day15ChartMode>('line');
+
+  const days15 = daily16.slice(0, 15);
+  const selectedIdx = Math.max(
+    0,
+    days15.findIndex((d) => d.date === selectedDate)
+  );
+  const selDay = days15[selectedIdx] || days15[0];
+  const selDateParts = formatDateParts(selDay.date);
+  const selWmo = getWmoInfo(selDay.code);
+  const selNightWmo = getWmoInfo(selDay.nightCode);
+  const condPhrase =
+    selWmo.shortText === selNightWmo.shortText
+      ? selWmo.text
+      : `${selWmo.shortText}转${selNightWmo.shortText}`;
+  const lunarText = getLunarDateLabel(selDay.date);
+
+  return (
+    <div className="pb-content-safe">
+      <BrandHeader
+        bundle={bundle}
+        mode="editorial"
+        canGoBack={canGoBack}
+        loading={loading}
+        onBack={onBack}
+        onOpenCities={onOpenCities}
+        onOpenSettings={onOpenSettings}
+        onRefresh={onRefresh}
+      />
+
+      <div className="space-y-3.5 px-3.5 pt-3.5">
+        {/* 主卡：15天预报（内置「折线 | 柱状」切换按钮，1:1 复刻墨迹核心交互） */}
+        <section className="paper-card overflow-hidden rounded-[22px]">
+          <div className="flex items-center justify-between px-4 pt-3.5 pb-1">
+            <div className="flex items-center gap-2">
+              <span className="h-4 w-1 rounded-full bg-[var(--accent-terracotta)]" aria-hidden="true" />
+              <h1 className="text-[16px] font-semibold text-[var(--ink-primary)]">15天预报</h1>
+            </div>
+
+            <div className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-card-soft)] p-0.5 text-[12.5px]">
+              <button
+                type="button"
+                onClick={() => setChartMode('line')}
+                className={`rounded-lg px-3 py-1 font-medium transition ${
+                  chartMode === 'line'
+                    ? 'border border-[var(--accent-celadon)]/35 bg-white text-[var(--accent-celadon)] shadow-xs'
+                    : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                折线
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMode('bar')}
+                className={`rounded-lg px-3 py-1 font-medium transition ${
+                  chartMode === 'bar'
+                    ? 'border border-[var(--accent-celadon)]/35 bg-white text-[var(--accent-celadon)] shadow-xs'
+                    : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                柱状
+              </button>
+            </div>
+          </div>
+
+          <Day15MultiColumn
+            yesterday={yesterday}
+            daily16={daily16}
+            selectedDate={selDay.date}
+            onSelectDate={(dt) => onSelectDate(dt)}
+            mode={chartMode}
+          />
+        </section>
+
+        {/* 选中日大气详情卡（融合参考图 2 的大温差主视 + 农历 + 湿度/紫外线/气压三栏 + 四格细节） */}
+        <section className="paper-card overflow-hidden rounded-[22px]">
+          {/* 上半柔青瓷大数字概览区 */}
+          <div className="bg-gradient-to-b from-[#e4eff2] to-[#f4f7f8] px-4 pt-4 pb-4 text-center">
+            <div className="flex items-center justify-center gap-3">
+              <WeatherIcon code={selDay.code} size={44} />
+              <div className="font-serif-editorial text-[42px] leading-none font-normal tracking-tight text-[var(--ink-primary)]">
+                {Math.round(selDay.tmax)}/{Math.round(selDay.tmin)}
+                <span className="ml-0.5 font-sans text-[18px] align-top">°C</span>
+              </div>
+            </div>
+
+            <div className="mt-2 text-[14.5px] font-medium text-[var(--ink-primary)]">
+              {condPhrase}
+              <span className="mx-2 opacity-35">|</span>
+              降水概率 {selDay.prob}%{selDay.precip >= 0.5 ? `（${selDay.precip}mm）` : ''}
+            </div>
+            <div className="mt-1 text-[13px] text-[var(--ink-secondary)]">
+              {windDirToZh(selDay.windDir)} {windSpeedToLevel(selDay.windMax)}级
+              <span className="mx-2 opacity-35">·</span>
+              {selDateParts.zhDate}{' '}
+              {selectedIdx === 0 ? '今天' : selectedIdx === 1 ? '明天' : selDateParts.weekday}
+              {lunarText ? ` ${lunarText}` : ''}
+            </div>
+
+            {/* 三列核心指标（湿度 / 紫外线 / 气压） */}
+            <div className="mt-4 grid grid-cols-3 divide-x divide-[#d3e2e7] rounded-2xl bg-white/75 py-2.5">
+              <div className="flex flex-col items-center">
+                <Droplets className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
+                <div className="mt-1 text-[15px] font-semibold text-[var(--ink-primary)]">
+                  {selectedIdx === 0 ? `${current.humidity}%` : `${Math.min(95, 52 + Math.round(selDay.prob * 0.4))}%`}
+                </div>
+                <div className="text-[12px] text-[var(--ink-muted)]">湿度</div>
+              </div>
+              <div className="flex flex-col items-center">
+                <Sun className="h-4 w-4 text-[var(--accent-ochre)]" aria-hidden="true" />
+                <div className="mt-1 text-[15px] font-semibold text-[var(--ink-primary)]">
+                  {uvLevelZh(selDay.uvMax)} {selDay.uvMax}
+                </div>
+                <div className="text-[12px] text-[var(--ink-muted)]">紫外线</div>
+              </div>
+              <div className="flex flex-col items-center">
+                <Gauge className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
+                <div className="mt-1 text-[15px] font-semibold text-[var(--ink-primary)]">
+                  {Math.round(current.pressure)}
+                </div>
+                <div className="text-[12px] text-[var(--ink-muted)]">气压 hPa</div>
+              </div>
+            </div>
+          </div>
+
+          {/* 下半补充指标 + 6 模型共识入口 */}
+          <div className="space-y-3 p-4">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="paper-card-soft rounded-2xl p-2.5 text-center">
+                <div className="inline-flex items-center gap-1 text-[12px] text-[var(--ink-muted)]">
+                  <Thermometer className="h-3.5 w-3.5 text-[var(--accent-terracotta)]" aria-hidden="true" />
+                  体感
+                </div>
+                <div className="mt-1 text-[14px] font-semibold text-[var(--ink-primary)]">
+                  {Math.round(selDay.appMin)}°~{Math.round(selDay.appMax)}°
+                </div>
+              </div>
+              <div className="paper-card-soft rounded-2xl p-2.5 text-center">
+                <div className="inline-flex items-center gap-1 text-[12px] text-[var(--ink-muted)]">
+                  <Wind className="h-3.5 w-3.5 text-[var(--accent-celadon)]" aria-hidden="true" />
+                  风速
+                </div>
+                <div className="mt-1 text-[14px] font-semibold text-[var(--ink-primary)]">
+                  {selDay.windMax} km/h
+                </div>
+              </div>
+              <div className="paper-card-soft rounded-2xl p-2.5 text-center">
+                <div className="inline-flex items-center gap-1 text-[12px] text-[var(--ink-muted)]">
+                  <Sunrise className="h-3.5 w-3.5 text-[var(--accent-ochre)]" aria-hidden="true" />
+                  日出落
+                </div>
+                <div className="mt-1 text-[13px] font-semibold text-[var(--ink-primary)]">
+                  {selDay.sunrise}/{selDay.sunset}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onGoMultiSource}
+              className="flex w-full items-center justify-between rounded-xl border border-[#d9e5e8] bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-[13px] text-[var(--ink-secondary)] transition hover:bg-[#dfecf0]"
+            >
+              <span className="truncate">
+                {selDay.fusedFromCount} 大模型融合校准 · 多源对比
+              </span>
+              <span className="flex shrink-0 items-center gap-1 font-medium text-[var(--accent-celadon)]">
+                <span>查看6源</span>
+                <ChevronRight className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
+              </span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

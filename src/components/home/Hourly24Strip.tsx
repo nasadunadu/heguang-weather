@@ -1,0 +1,309 @@
+import { CloudRain, Droplets } from 'lucide-react';
+import { useEffect, useId, useRef } from 'react';
+import { getWmoInfo } from '../../constants/weather';
+import {
+  isHourlyRainPoint,
+  type ImpendingRainNotice,
+} from '../../services/weatherEvents';
+import type { HourlyPoint } from '../../types/weather';
+import { WeatherIcon } from '../common/WeatherIcon';
+
+interface Hourly24StripProps {
+  hours: HourlyPoint[];
+  activeIdx: number;
+  onSelectIdx: (idx: number) => void;
+  impendingRain?: ImpendingRainNotice | null;
+  focusTrigger?: number;
+}
+
+function buildSmoothPath(pts: { x: number; y: number }[]): string {
+  if (pts.length < 2) return '';
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+/**
+ * 未来 24 小时逐时预报横滑条：
+ * - 大号清晰温度（16px 粗体）+ 大号天气图标（26px）+ 明确中文天象状态（晴/多云/阴/小雨 13.5px）
+ * - 自动扫描未来 24 小时「首次出现降雨」的小时，顶部弹出醒目蓝色预警横条 + 该小时列超大 36px 脉冲雨云 +「首雨」高亮提醒！
+ */
+export function Hourly24Strip({
+  hours,
+  activeIdx,
+  onSelectIdx,
+  impendingRain,
+  focusTrigger = 0,
+}: Hourly24StripProps) {
+  const uid = useId().replace(/:/g, '');
+  const strokeId = `h24Stroke-${uid}`;
+  const fillId = `h24Fill-${uid}`;
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const list = hours.slice(0, 24);
+  const colW = 72;
+
+  useEffect(() => {
+    if (!focusTrigger || !scrollRef.current) return;
+    const targetLeft = Math.max(0, activeIdx * colW - scrollRef.current.clientWidth / 2 + colW / 2);
+    scrollRef.current.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  }, [activeIdx, focusTrigger]);
+
+  if (!list.length) return null;
+
+  const firstRainIdx = list.findIndex(isHourlyRainPoint);
+  const firstRainHour = firstRainIdx >= 0 ? list[firstRainIdx] : null;
+  const firstRainWmo = firstRainHour ? getWmoInfo(firstRainHour.code) : null;
+  const totalW = list.length * colW;
+  const svgH = 92;
+  const padTop = 32;
+  const padBottom = 16;
+
+  const temps = list.map((h) => h.temp);
+  const maxT = Math.max(...temps);
+  const minT = Math.min(...temps);
+  const spanT = Math.max(4, maxT - minT);
+
+  const pts = list.map((h, i) => ({
+    x: i * colW + colW / 2,
+    y: padTop + ((maxT - h.temp) / spanT) * (svgH - padTop - padBottom),
+    temp: h.temp,
+  }));
+
+  const curvePath = buildSmoothPath(pts);
+  const areaPath =
+    pts.length > 1
+      ? `${curvePath} L ${pts[pts.length - 1].x.toFixed(1)} ${svgH} L ${pts[0].x.toFixed(1)} ${svgH} Z`
+      : '';
+
+  return (
+    <div>
+      {/* 未来 24 小时首次降雨特别醒目横幅提醒 */}
+      {firstRainHour && firstRainWmo && (
+        <button
+          type="button"
+          onClick={() => {
+            onSelectIdx(firstRainIdx);
+            if (scrollRef.current) {
+              const targetLeft = Math.max(
+                0,
+                firstRainIdx * colW - scrollRef.current.clientWidth / 2 + colW / 2
+              );
+              scrollRef.current.scrollTo({ left: targetLeft, behavior: 'smooth' });
+            }
+          }}
+          className="mx-3.5 mb-2.5 flex w-[calc(100%-28px)] items-center justify-between gap-2 rounded-2xl border border-[#88c4df] bg-gradient-to-r from-[#dff2fa] via-[#ebf6fb] to-[#f4fafd] px-3.5 py-2.5 text-left shadow-2xs"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1E88E5] text-white shadow-sm">
+              <CloudRain className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[14px] font-bold text-[#114A78]">
+                <span className="truncate">
+                  {impendingRain
+                    ? impendingRain.headline
+                    : firstRainIdx === 0
+                      ? '当前正在降雨'
+                      : `预计 ${firstRainHour.hourLabel} 首次降雨`}
+                </span>
+                <span className="shrink-0 rounded-full bg-[#1E88E5] px-2 py-0.5 text-[11px] font-semibold text-white">
+                  {impendingRain?.rainText || firstRainWmo.shortText}
+                </span>
+              </div>
+              <div className="truncate text-[12px] text-[#2B6488]">
+                {impendingRain
+                  ? impendingRain.detail
+                  : `降水概率 ${firstRainHour.prob}%${firstRainHour.precip >= 0.2 ? ` · 约 ${firstRainHour.precip.toFixed(1)}mm/h` : ''} · 记得带伞`}
+              </div>
+            </div>
+          </div>
+          <span className="shrink-0 text-[12px] font-semibold text-[#1E88E5]">
+            {firstRainIdx <= 12 ? '12h临期' : '首雨提醒'}
+          </span>
+        </button>
+      )}
+
+      <div
+        ref={scrollRef}
+        data-horizontal-scroll="true"
+        role="region"
+        aria-label="未来24小时逐时气温与降水横滑预报"
+        tabIndex={0}
+        className="no-scrollbar overflow-x-auto overscroll-x-contain focus:outline-none"
+      >
+        <div className="relative select-none" style={{ width: `${totalW}px` }}>
+          <svg width={totalW} height={svgH} className="block overflow-visible" aria-hidden="true">
+            <defs>
+              <linearGradient id={strokeId} x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#C86D44" />
+                <stop offset="50%" stopColor="#D39058" />
+                <stop offset="100%" stopColor="#2A6478" />
+              </linearGradient>
+              <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#D39058" stopOpacity="0.2" />
+                <stop offset="100%" stopColor="#D39058" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+
+            {areaPath && <path d={areaPath} fill={`url(#${fillId})`} />}
+            {curvePath && (
+              <path
+                d={curvePath}
+                fill="none"
+                stroke={`url(#${strokeId})`}
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            )}
+
+            {pts.map((p, idx) => {
+              const isAct = idx === activeIdx;
+              const isFirstRain = idx === firstRainIdx;
+              return (
+                <g key={idx} className="cursor-pointer" onClick={() => onSelectIdx(idx)}>
+                  <line
+                    x1={p.x}
+                    y1={p.y + 6}
+                    x2={p.x}
+                    y2={svgH}
+                    stroke={isFirstRain ? '#1E88E5' : isAct ? '#2A6478' : '#E6E0D3'}
+                    strokeOpacity={isFirstRain || isAct ? 0.7 : 0.85}
+                    strokeWidth={isFirstRain ? 1.8 : isAct ? 1.3 : 0.9}
+                    strokeDasharray="2 2"
+                  />
+                  {(isAct || isFirstRain) && (
+                    <circle
+                      cx={p.x}
+                      cy={p.y}
+                      r={isFirstRain ? 9 : 7.5}
+                      fill={isFirstRain ? '#1E88E5' : '#2A6478'}
+                      fillOpacity="0.18"
+                    />
+                  )}
+                  <circle
+                    cx={p.x}
+                    cy={p.y}
+                    r={isFirstRain ? 5 : isAct ? 4.5 : 3.5}
+                    fill={isFirstRain ? '#1E88E5' : '#ffffff'}
+                    stroke={isFirstRain ? '#ffffff' : idx < 10 ? '#C86D44' : '#2A6478'}
+                    strokeWidth={isFirstRain || isAct ? 2.4 : 2}
+                  />
+                  {/* 大号清晰每小时温度（16px） */}
+                  <text
+                    x={p.x}
+                    y={p.y - 11}
+                    textAnchor="middle"
+                    fontSize={isFirstRain || isAct ? '17' : '16'}
+                    fontWeight="700"
+                    fill={isFirstRain ? '#1466B3' : isAct ? 'var(--accent-celadon)' : 'var(--ink-primary)'}
+                  >
+                    {Math.round(p.temp)}°
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+
+          <div className="mt-1 flex items-stretch px-1">
+            {list.map((h, idx) => {
+              const isAct = idx === activeIdx;
+              const isFirstRain = idx === firstRainIdx;
+              const wmo = getWmoInfo(h.code);
+              const rain = isHourlyRainPoint(h);
+              const label =
+                idx === 0
+                  ? '现在'
+                  : h.hourLabel === '00:00'
+                    ? `${h.dateLabel.slice(3)}日`
+                    : h.hourLabel;
+
+              return (
+                <button
+                  key={h.time}
+                  type="button"
+                  onClick={() => onSelectIdx(idx)}
+                  style={{ width: `${colW}px` }}
+                  className={`relative flex shrink-0 flex-col items-center justify-between gap-1 rounded-2xl px-1 py-2 transition ${
+                    isFirstRain
+                      ? 'border border-[#5EB1E5] bg-gradient-to-b from-[#dcf1fc] to-[#eef8fd] shadow-xs'
+                      : isAct
+                        ? 'bg-[var(--bg-card-tint)]'
+                        : ''
+                  }`}
+                >
+                  {/* 首次降雨超大特别徽标 */}
+                  {isFirstRain ? (
+                    <span className="rounded-full bg-[#1E88E5] px-2 py-0.5 text-[10.5px] leading-none font-bold text-white shadow-2xs">
+                      首雨
+                    </span>
+                  ) : (
+                    <span className="h-[15px]" />
+                  )}
+
+                  {/* 超大 36px 首次降雨图标 vs 大号 27px 常规天气图标 */}
+                  <div className="flex h-[36px] items-center justify-center">
+                    <WeatherIcon
+                      code={h.code}
+                      isNight={!h.isDay}
+                      size={isFirstRain ? 36 : 27}
+                    />
+                  </div>
+
+                  {/* 大号明确中文天气状态（晴 / 多云 / 阴 / 小雨） */}
+                  <span
+                    className={`max-w-[66px] truncate leading-tight ${
+                      isFirstRain
+                        ? 'text-[14.5px] font-bold text-[#1466B3]'
+                        : rain
+                          ? 'text-[13.5px] font-semibold text-[#1E75A8]'
+                          : 'text-[13.5px] font-medium text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {wmo.shortText}
+                  </span>
+
+                  {/* 仅下雨时才显示降雨提示，不下雨保持留白清爽 */}
+                  <div className="flex h-[16px] items-center justify-center">
+                    {rain && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 text-[11.5px] tabular-nums ${
+                          isFirstRain ? 'font-bold text-[#1E88E5]' : 'font-medium text-[#2A7FA8]'
+                        }`}
+                      >
+                        <Droplets className="h-3 w-3 opacity-85" aria-hidden="true" />
+                        有雨
+                      </span>
+                    )}
+                  </div>
+
+                  {/* 时间刻度 */}
+                  <span
+                    className={`text-[13px] tabular-nums ${
+                      isFirstRain
+                        ? 'font-bold text-[#114A78]'
+                        : isAct
+                          ? 'font-semibold text-[var(--accent-celadon)]'
+                          : 'text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

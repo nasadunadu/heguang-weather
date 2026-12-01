@@ -1,0 +1,1044 @@
+#!/usr/bin/env node
+/**
+ * 和光天气 · 同源楼宇级逆地理编码、地标搜索与 1km 气象数据代理服务（零外部依赖，Node 18+）
+ *
+ * 部署到服务器（默认 127.0.0.1:3891）并由 Nginx 反代 /api/regeo、/api/geo-search、/api/qweather：
+ * - 支持 高德地图 Web 服务 (AMAP_KEY) 与 腾讯位置服务 (TENCENT_MAP_KEY) 双引擎热备
+ * - 支持 和风天气 1km 格点实况 / 2h 雷达分钟降水 / 24h 逐时 / 官方预警 / 国控 AQI
+ * - 自动完成浏览器 WGS-84 ↔ 国内 GCJ-02 坐标系精准互转
+ * - 多层空间网格缓存 + 晴朗态省额节流 + 每日硬熔断，保护免费额度与零账单风险
+ * - 内置安全防护：反代真实 IP 限流防伪造、SSRF 域名校验、最小权限健康探针与安全响应头
+ *
+ * 环境变量示例见 server/.env.example（生产环境存放于 600 权限的私有 env 文件，严禁入库）：
+ *   PORT=3891
+ *   HOST=127.0.0.1
+ *   AMAP_KEY=<高德 Web 服务 Key>
+ *   TENCENT_MAP_KEY=<腾讯位置服务 Key>
+ *   QWEATHER_KEY=<和风天气 API Key>
+ *   QWEATHER_HOST=<和风天气专属 API Host>
+ *   PRIMARY_GEO_PROVIDER=amap       # 可选 tencent | amap
+ *   TRUST_PROXY=true                # 经 Nginx 反代时开启（配合 proxy_set_header X-Real-IP $remote_addr）
+ *   HEALTH_TOKEN=                   # 可选：公网查询详细配额/缓存状态时的 X-Health-Token
+ *   ALLOWED_ORIGINS=                # 可选：逗号分隔的 CORS 白名单，留空为严格同源
+ */
+
+import http from 'node:http';
+import { URL } from 'node:url';
+
+function sanitizeHost(raw) {
+  const cleaned = String(raw || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  if (!cleaned || cleaned.length > 253 || cleaned.includes('..') || !/^[a-z0-9.-]+$/i.test(cleaned)) {
+    return '';
+  }
+  return cleaned;
+}
+
+function parsePositiveInt(raw, fallback, min = 1, max = 1000000) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
+
+const PORT = parsePositiveInt(process.env.PORT, 3891, 1, 65535);
+const HOST = process.env.HOST || '127.0.0.1';
+const AMAP_KEY = (process.env.AMAP_KEY || '').trim();
+const TENCENT_KEY = (process.env.TENCENT_MAP_KEY || '').trim();
+const QWEATHER_KEY = (process.env.QWEATHER_KEY || '').trim();
+const QWEATHER_HOST = sanitizeHost(process.env.QWEATHER_HOST);
+const PRIMARY = (process.env.PRIMARY_GEO_PROVIDER || (TENCENT_KEY ? 'tencent' : 'amap')).toLowerCase();
+const TRUST_PROXY = (process.env.TRUST_PROXY || 'true').toLowerCase() !== 'false';
+const HEALTH_TOKEN = (process.env.HEALTH_TOKEN || '').trim();
+const ALLOWED_ORIGINS = new Set(
+  String(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+);
+
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const SEARCH_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const QW_OBS_TTL_MS = 10 * 60 * 1000;          // 1km 实况：10 分钟
+const QW_MIN_ACTIVE_TTL_MS = 10 * 60 * 1000;   // 1km 雷达短临（阴雨/潜在降雨态）：10 分钟
+const QW_MIN_ECO_TTL_MS = 25 * 60 * 1000;      // 1km 雷达短临（晴朗无雨省额态）：25 分钟
+const QW_HOURLY_TTL_MS = 30 * 60 * 1000;       // 1km 24h 逐时：30 分钟
+const QW_ALERT_TTL_MS = 15 * 60 * 1000;        // 官方预警（5.5km）：15 分钟
+const QW_AQI_TTL_MS = 30 * 60 * 1000;          // 国控 AQI（5.5km）：30 分钟
+const QW_DAILY_THROTTLE_LIMIT = parsePositiveInt(process.env.QW_DAILY_THROTTLE_LIMIT, 1200, 10, 500000);
+const QW_DAILY_HARD_LIMIT = parsePositiveInt(process.env.QW_DAILY_HARD_LIMIT, 1550, 20, 500000);
+const RATE_LIMIT_PER_MIN = parsePositiveInt(process.env.RATE_LIMIT_PER_MIN, 40, 5, 600);
+const MAX_CACHE_ENTRIES = 10000;
+const MAX_URL_LENGTH = 512;
+
+const regeoCache = new Map();
+const searchCache = new Map();
+const qwObsCache = new Map();       // 0.01° (~1.1km)
+const qwMinutelyCache = new Map();  // 0.01° (~1.1km)
+const qwHourlyCache = new Map();    // 0.02° (~2.2km)
+const qwAlertCache = new Map();     // 0.05° (~5.5km)
+const qwAqiCache = new Map();       // 0.05° (~5.5km)
+const qwInflight = new Map();
+const rateMap = new Map();
+
+// 按北京时间自然日统计穿透到和风的上游请求量（仅有人访问且未命中缓存时计数）
+let qwQuotaDay = '';
+let qwDailyCalls = 0;
+
+function getBjDayKey() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function getQwQuotaState() {
+  const today = getBjDayKey();
+  if (qwQuotaDay !== today) {
+    qwQuotaDay = today;
+    qwDailyCalls = 0;
+  }
+  const mode =
+    qwDailyCalls >= QW_DAILY_HARD_LIMIT
+      ? 'guarded'
+      : qwDailyCalls >= QW_DAILY_THROTTLE_LIMIT
+        ? 'throttle'
+        : 'normal';
+  return { day: today, calls: qwDailyCalls, mode, ttlMult: mode === 'throttle' ? 2 : 1 };
+}
+
+function recordQwUpstreamCall() {
+  const today = getBjDayKey();
+  if (qwQuotaDay !== today) {
+    qwQuotaDay = today;
+    qwDailyCalls = 0;
+  }
+  qwDailyCalls += 1;
+}
+
+// ==================== WGS-84 <-> GCJ-02 坐标系转换 ====================
+const PI = Math.PI;
+const A = 6378245.0;
+const EE = 0.00669342162296594323;
+
+function outOfChina(lat, lon) {
+  return lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271;
+}
+
+function transformLat(x, y) {
+  let ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+  ret += ((20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0) / 3.0;
+  ret += ((20.0 * Math.sin(y * PI) + 40.0 * Math.sin((y / 3.0) * PI)) * 2.0) / 3.0;
+  ret += ((160.0 * Math.sin((y / 12.0) * PI) + 320 * Math.sin((y * PI) / 30.0)) * 2.0) / 3.0;
+  return ret;
+}
+
+function transformLon(x, y) {
+  let ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+  ret += ((20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0) / 3.0;
+  ret += ((20.0 * Math.sin(x * PI) + 40.0 * Math.sin((x / 3.0) * PI)) * 2.0) / 3.0;
+  ret += ((150.0 * Math.sin((x / 12.0) * PI) + 300.0 * Math.sin((x / 30.0) * PI)) * 2.0) / 3.0;
+  return ret;
+}
+
+export function wgs84ToGcj02(lat, lon) {
+  if (outOfChina(lat, lon)) return { lat, lon };
+  let dLat = transformLat(lon - 105.0, lat - 35.0);
+  let dLon = transformLon(lon - 105.0, lat - 35.0);
+  const radLat = (lat / 180.0) * PI;
+  let magic = Math.sin(radLat);
+  magic = 1 - EE * magic * magic;
+  const sqrtMagic = Math.sqrt(magic);
+  dLat = (dLat * 180.0) / (((A * (1 - EE)) / (magic * sqrtMagic)) * PI);
+  dLon = (dLon * 180.0) / ((A / sqrtMagic) * Math.cos(radLat) * PI);
+  return { lat: lat + dLat, lon: lon + dLon };
+}
+
+export function gcj02ToWgs84(lat, lon) {
+  if (outOfChina(lat, lon)) return { lat, lon };
+  const g = wgs84ToGcj02(lat, lon);
+  return { lat: lat * 2 - g.lat, lon: lon * 2 - g.lon };
+}
+
+// ==================== 楼宇名净化与防噪音规则 ====================
+const GENERIC_RE =
+  /^(综合楼|教学楼|办公楼|实验楼|宿舍楼|停车[场楼]|地下车库|大门|北门|南门|东门|西门|入口|出口|出入口|裙楼|门卫室|传达室|卫生间|公厕|\d+号楼|[A-Za-z0-9]+座|[A-Za-z0-9]+栋)$/;
+const NOISE_NAME_RE =
+  /(停车场|地下车库|出入口|充电站|公交站|地铁口|卫生间|洗手间|门卫|快递|菜鸟驿站|便利店|丰巢|自动取款机|ATM)/i;
+const AMAP_BUILDING_TYPE_RE = /^(1201|1202|1203|0601|1412|0901|1501|1502|1101|1301)/;
+const TENCENT_BUILDING_CAT_RE = /(写字楼|楼宇|商务|产业园|科技园|工业园|住宅|小区|公寓|别墅|商场|购物中心|综合体|酒店|学校|大学|医院|机场|火车站|公园|场馆|政府)/;
+
+export function cleanSpot(raw) {
+  if (typeof raw !== 'string') return '';
+  let t = raw
+    .replace(/\(.*?(出入口|停车场|地下车库|东门|西门|南门|北门|正门|地上|地下|不对外开放|建设中|装修中|暂停营业).*?\)$/g, '')
+    .replace(/（.*?(出入口|停车场|地下车库|东门|西门|南门|北门|正门|地上|地下|不对外开放|建设中|装修中|暂停营业).*?）$/g, '')
+    .trim();
+  if (t.length < 2 || t.length > 20) return '';
+  const zh = (t.match(/[\u4e00-\u9fa5]/g) || []).length;
+  if (zh < 2) return '';
+  if (GENERIC_RE.test(t) || NOISE_NAME_RE.test(t)) return '';
+  return t;
+}
+
+function formatResult(district, fine, province, city, township, source) {
+  const cleanDistrict = typeof district === 'string' ? district.trim() : '';
+  const cleanCity = typeof city === 'string' && city.trim() ? city.trim() : typeof province === 'string' ? province.trim() : '';
+  const cleanProvince = typeof province === 'string' ? province.trim() : '';
+  const cleanTown = typeof township === 'string' ? township.trim() : '';
+
+  const name =
+    fine && cleanDistrict && !fine.includes(cleanDistrict)
+      ? `${cleanDistrict} · ${fine}`
+      : fine || cleanDistrict || cleanCity || '当前位置';
+
+  const admin = [cleanProvince, cleanCity, cleanTown]
+    .filter((v, i, arr) => v && !name.includes(v) && arr.indexOf(v) === i)
+    .join(' · ');
+
+  return { name, admin, spot: fine || cleanDistrict, source };
+}
+
+// ==================== 腾讯位置服务解析 ====================
+export function parseTencentRegeo(json, allowBuilding, allowSuburb) {
+  if (!json || json.status !== 0 || !json.result) return null;
+  const r = json.result;
+  const ac = r.address_component || {};
+  const ref = r.address_reference || {};
+  const fa = r.formatted_addresses || {};
+
+  const province = ac.province || '';
+  const city = ac.city || province;
+  const district = ac.district || '';
+  const township = ref.town?.title || '';
+
+  let fine = '';
+  if (allowBuilding) {
+    // 1. 优先 landmark_l2（腾讯专门的楼宇/写字楼/小区级二级地标，150m 内极准）
+    const l2Dist = Number(ref.landmark_l2?._distance ?? 999);
+    const l2 = l2Dist <= 180 ? cleanSpot(ref.landmark_l2?.title) : '';
+
+    // 2. 其次 pois 中精选楼宇/小区/产业园/综合体
+    let bestPoi = '';
+    let bestScore = Infinity;
+    const pois = Array.isArray(r.pois) ? r.pois : [];
+    for (const p of pois) {
+      const dist = Number(p._distance ?? 999);
+      if (dist > 200) continue;
+      const title = cleanSpot(p.title);
+      if (!title) continue;
+      const cat = String(p.category || '');
+      const isBldg = TENCENT_BUILDING_CAT_RE.test(cat);
+      if (!isBldg && dist > 80) continue;
+      const score = isBldg ? dist : dist + 140;
+      if (score < bestScore) {
+        bestScore = score;
+        bestPoi = title;
+      }
+    }
+
+    // 3. 其次 formatted_addresses.recommend（去除“附近/内/东侧”等方位词）
+    const recRaw = typeof fa.recommend === 'string'
+      ? fa.recommend
+          .replace(/^.*?(区|县|镇|街道)/, '')
+          .replace(/(附近|内|东侧|西侧|南侧|北侧|东北|西北|东南|西南|\d+米).*$/, '')
+          .trim()
+      : '';
+    const rec = cleanSpot(recRaw);
+
+    fine = l2 || bestPoi || rec || township;
+  } else if (allowSuburb) {
+    fine = township;
+  }
+
+  return formatResult(district, fine, province, city, township, 'tencent');
+}
+
+async function queryTencentRegeo(lat, lon, allowBuilding, allowSuburb) {
+  if (!TENCENT_KEY) return null;
+  const gcj = wgs84ToGcj02(lat, lon);
+  const url = `https://apis.map.qq.com/ws/geocoder/v1/?location=${gcj.lat.toFixed(6)},${gcj.lon.toFixed(6)}&key=${encodeURIComponent(TENCENT_KEY)}&get_poi=1&poi_options=radius=250;policy=2;page_size=10`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
+  if (!res.ok) return null;
+  const json = await res.json();
+  return parseTencentRegeo(json, allowBuilding, allowSuburb);
+}
+
+async function queryTencentSearch(q) {
+  if (!TENCENT_KEY) return [];
+  const url = `https://apis.map.qq.com/ws/place/v1/suggestion/?keyword=${encodeURIComponent(q)}&key=${encodeURIComponent(TENCENT_KEY)}&page_size=8`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
+  if (!res.ok) return [];
+  const json = await res.json();
+  if (json?.status !== 0 || !Array.isArray(json.data)) return [];
+  return json.data
+    .filter((d) => d?.title && d?.location?.lat && d?.location?.lng)
+    .map((d) => {
+      const wgs = gcj02ToWgs84(Number(d.location.lat), Number(d.location.lng));
+      const district = d.district || '';
+      const city = d.city || '';
+      const title = String(d.title).trim();
+      const name = district && !title.includes(district) ? `${district} · ${title}` : title;
+      const admin = [d.province, city, district].filter((v, i, a) => v && !name.includes(v) && a.indexOf(v) === i).join(' · ');
+      return {
+        id: `poi-qq-${wgs.lat.toFixed(4)}-${wgs.lon.toFixed(4)}`,
+        name,
+        admin: admin || d.address || '',
+        lat: +wgs.lat.toFixed(5),
+        lon: +wgs.lon.toFixed(5),
+        levelTag: '楼宇',
+      };
+    });
+}
+
+// ==================== 高德地图 Web 服务解析 ====================
+export function parseAmapRegeo(json, allowBuilding, allowSuburb) {
+  if (!json || json.status !== '1' || !json.regeocode) return null;
+  const regeo = json.regeocode;
+  const comp = regeo.addressComponent || {};
+  const district = typeof comp.district === 'string' ? comp.district : '';
+  const township = typeof comp.township === 'string' ? comp.township : '';
+  const province = typeof comp.province === 'string' ? comp.province : '';
+  const city = typeof comp.city === 'string' && comp.city ? comp.city : province;
+
+  let fine = '';
+  if (allowBuilding) {
+    // 1. 高德 AOI（写字楼/园区/小区面，<= 150m）
+    const aois = Array.isArray(regeo.aois) ? regeo.aois : [];
+    for (const a of aois) {
+      const dist = Number(a.distance ?? 999);
+      const nm = cleanSpot(a.name);
+      if (nm && dist <= 150) {
+        fine = nm;
+        break;
+      }
+    }
+
+    // 2. addressComponent.building.name
+    if (!fine) {
+      const bldg = cleanSpot(comp.building?.name);
+      if (bldg) fine = bldg;
+    }
+
+    // 3. 精选楼宇/园区/小区/商场 POI
+    if (!fine) {
+      const pois = Array.isArray(regeo.pois) ? regeo.pois : [];
+      let bestPoi = '';
+      let bestScore = Infinity;
+      for (const p of pois) {
+        const dist = Number(p.distance ?? 999);
+        if (dist > 200) continue;
+        const nm = cleanSpot(p.name);
+        if (!nm) continue;
+        const tc = String(p.typecode || '');
+        const isBldg = AMAP_BUILDING_TYPE_RE.test(tc);
+        if (!isBldg && dist > 80) continue;
+        const score = isBldg ? dist : dist + 140;
+        if (score < bestScore) {
+          bestScore = score;
+          bestPoi = nm;
+        }
+      }
+      fine = bestPoi || township;
+    }
+  } else if (allowSuburb) {
+    fine = township;
+  }
+
+  return formatResult(district, fine, province, city, township, 'amap');
+}
+
+async function queryAmapRegeo(lat, lon, allowBuilding, allowSuburb) {
+  if (!AMAP_KEY) return null;
+  const gcj = wgs84ToGcj02(lat, lon);
+  const poitype = '120201|120202|120203|120100|120300|120302|060101|141200|090100|150104|150200';
+  const url = `https://restapi.amap.com/v3/geocode/regeo?output=json&location=${gcj.lon.toFixed(6)},${gcj.lat.toFixed(6)}&key=${encodeURIComponent(AMAP_KEY)}&extensions=all&radius=300&poitype=${encodeURIComponent(poitype)}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
+  if (!res.ok) return null;
+  const json = await res.json();
+  return parseAmapRegeo(json, allowBuilding, allowSuburb);
+}
+
+async function queryAmapSearch(q) {
+  if (!AMAP_KEY) return [];
+  const url = `https://restapi.amap.com/v3/assistant/inputtips?output=json&keywords=${encodeURIComponent(q)}&key=${encodeURIComponent(AMAP_KEY)}&datatype=poi`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
+  if (!res.ok) return [];
+  const json = await res.json();
+  if (json?.status !== '1' || !Array.isArray(json.tips)) return [];
+  return json.tips
+    .filter((t) => t?.name && typeof t?.location === 'string' && t.location.includes(','))
+    .slice(0, 8)
+    .map((t) => {
+      const [lngStr, latStr] = t.location.split(',');
+      const wgs = gcj02ToWgs84(Number(latStr), Number(lngStr));
+      const districtStr = typeof t.district === 'string' ? t.district : '';
+      const shortDist = districtStr.match(/[^省市]+(区|县|旗)$/)?.[0] || '';
+      const title = String(t.name)
+        .replace(/\(.*?(不对外开放|建设中|装修中|暂停营业).*?\)$/g, '')
+        .replace(/（.*?(不对外开放|建设中|装修中|暂停营业).*?）$/g, '')
+        .trim();
+      const name = shortDist && !title.includes(shortDist) ? `${shortDist} · ${title}` : title;
+      const addr = typeof t.address === 'string' ? t.address : '';
+      return {
+        id: `poi-amap-${wgs.lat.toFixed(4)}-${wgs.lon.toFixed(4)}`,
+        name,
+        admin: [districtStr, addr].filter(Boolean).join(' · '),
+        lat: +wgs.lat.toFixed(5),
+        lon: +wgs.lon.toFixed(5),
+        levelTag: '楼宇',
+      };
+    });
+}
+
+// ==================== 和风天气国内实况 / 24h / 1km雷达 / 预警 / 国控AQI ====================
+export function qweatherIconToWmo(iconRaw) {
+  const icon = Number(iconRaw);
+  if (icon === 100 || icon === 150) return 0; // 晴
+  if (icon === 101 || icon === 102 || icon === 103 || icon === 151 || icon === 152 || icon === 153) return 2; // 多云
+  if (icon === 104) return 3; // 阴
+  if (icon === 300 || icon === 301 || icon === 350 || icon === 351) return 80; // 阵雨
+  if (icon === 302 || icon === 303 || icon === 304) return 95; // 雷阵雨
+  if (icon === 305 || icon === 309 || icon === 399) return 61; // 小雨/毛毛雨
+  if (icon === 306 || icon === 314) return 63; // 中雨
+  if (icon === 307 || icon === 308 || (icon >= 310 && icon <= 318)) return 65; // 大暴雨
+  if (icon === 313) return 66; // 冻雨
+  if (icon === 400 || icon === 404 || icon === 405 || icon === 406 || icon === 407 || icon === 456 || icon === 457 || icon === 499) return 71; // 小雪/雨夹雪
+  if (icon === 401 || icon === 408) return 73; // 中雪
+  if (icon === 402 || icon === 403 || icon === 409 || icon === 410) return 75; // 大暴雪
+  if (icon >= 500 && icon <= 515) return 45; // 雾/霾/沙尘
+  return 2;
+}
+
+async function fetchQWeatherJson(path) {
+  if (!QWEATHER_KEY || !QWEATHER_HOST) return null;
+  if (getQwQuotaState().mode === 'guarded') return null;
+  recordQwUpstreamCall();
+  const res = await fetch(`https://${QWEATHER_HOST}${path}`, {
+    headers: { 'X-QW-Api-Key': QWEATHER_KEY },
+    signal: AbortSignal.timeout(4500),
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+function toPercent(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return null;
+  return n >= 0 && n <= 1 ? Math.round(n * 100) : Math.round(n);
+}
+
+function toKmh(rawSpeedObj) {
+  if (rawSpeedObj == null) return null;
+  if (typeof rawSpeedObj === 'object') {
+    const val = Number(rawSpeedObj.value);
+    if (!Number.isFinite(val)) return null;
+    const unit = String(rawSpeedObj.unit || 'm/s').toLowerCase();
+    return unit.includes('m/s') ? +(val * 3.6).toFixed(1) : +val.toFixed(1);
+  }
+  const n = Number(rawSpeedObj);
+  return Number.isFinite(n) ? +n.toFixed(1) : null;
+}
+
+export function parseQwV1Current(json) {
+  if (!json || typeof json.temperature?.value !== 'number') return null;
+  const temp = +Number(json.temperature.value).toFixed(1);
+  if (!Number.isFinite(temp)) return null;
+  const apparentRaw = Number(json.feelsLike?.value);
+  const apparent = Number.isFinite(apparentRaw) ? +apparentRaw.toFixed(1) : temp;
+  const windSpeed = toKmh(json.wind?.speed);
+  const windGust = toKmh(json.windGust);
+  const windDirRaw = Number(json.wind?.direction?.degree);
+  const pressureRaw = Number(json.pressure?.value);
+  const precipRaw = Number(json.precipitation?.amount?.value);
+  return {
+    temp,
+    apparent,
+    humidity: toPercent(json.humidity),
+    windSpeed,
+    windGust,
+    windDir: Number.isFinite(windDirRaw) ? Math.round(windDirRaw) : null,
+    pressure: Number.isFinite(pressureRaw) ? +pressureRaw.toFixed(1) : null,
+    cloud: toPercent(json.cloudCover),
+    precip: Number.isFinite(precipRaw) ? +Math.max(0, precipRaw).toFixed(2) : 0,
+    wmoCode: qweatherIconToWmo(json.condition?.code),
+    text: typeof json.condition?.text === 'string' ? json.condition.text : '',
+    obsTime: typeof json.validTime === 'string' ? json.validTime : '',
+    resolutionKm: 1,
+  };
+}
+
+export function parseQwV1Hourly(json) {
+  if (!json || !Array.isArray(json.hours)) return [];
+  const out = [];
+  for (const h of json.hours) {
+    const tempVal = Number(h?.temperature?.value);
+    if (!Number.isFinite(tempVal) || typeof h?.forecastTime !== 'string') continue;
+    const probRaw = Number(h?.precipitation?.probability);
+    const prob = Number.isFinite(probRaw)
+      ? probRaw > 0 && probRaw <= 1
+        ? Math.round(probRaw * 100)
+        : Math.round(Math.max(0, Math.min(100, probRaw)))
+      : 0;
+    const precipVal = Number(h?.precipitation?.amount?.value);
+    const windDirRaw = Number(h?.wind?.direction?.degree);
+    out.push({
+      time: h.forecastTime.slice(0, 16), // YYYY-MM-DDTHH:00
+      temp: +tempVal.toFixed(1),
+      humidity: toPercent(h?.humidity),
+      wind: toKmh(h?.wind?.speed),
+      windDir: Number.isFinite(windDirRaw) ? Math.round(windDirRaw) : null,
+      precip: Number.isFinite(precipVal) ? +Math.max(0, precipVal).toFixed(2) : 0,
+      prob,
+      wmoCode: qweatherIconToWmo(h?.condition?.code),
+      text: typeof h?.condition?.text === 'string' ? h.condition.text : '',
+    });
+  }
+  return out;
+}
+
+function parseQwV7Current(json) {
+  if (!json || json.code !== '200' || !json.now) return null;
+  const n = json.now;
+  const temp = Number(n.temp);
+  if (!Number.isFinite(temp)) return null;
+  return {
+    temp,
+    apparent: Number.isFinite(Number(n.feelsLike)) ? Number(n.feelsLike) : temp,
+    humidity: Number.isFinite(Number(n.humidity)) ? Number(n.humidity) : null,
+    windSpeed: Number.isFinite(Number(n.windSpeed)) ? Number(n.windSpeed) : null,
+    windGust: null,
+    windDir: Number.isFinite(Number(n.wind360)) ? Number(n.wind360) : null,
+    pressure: Number.isFinite(Number(n.pressure)) ? Number(n.pressure) : null,
+    cloud: Number.isFinite(Number(n.cloud)) ? Number(n.cloud) : null,
+    precip: Number.isFinite(Number(n.precip)) ? Number(n.precip) : 0,
+    wmoCode: qweatherIconToWmo(n.icon),
+    text: typeof n.text === 'string' ? n.text : '',
+    obsTime: typeof n.obsTime === 'string' ? n.obsTime : '',
+    resolutionKm: 10,
+  };
+}
+
+function parseQwV7Hourly(json) {
+  if (!json || json.code !== '200' || !Array.isArray(json.hourly)) return [];
+  const out = [];
+  for (const h of json.hourly) {
+    const temp = Number(h.temp);
+    if (!Number.isFinite(temp) || typeof h.fxTime !== 'string') continue;
+    out.push({
+      time: h.fxTime.slice(0, 16),
+      temp,
+      humidity: Number.isFinite(Number(h.humidity)) ? Number(h.humidity) : null,
+      wind: Number.isFinite(Number(h.windSpeed)) ? Number(h.windSpeed) : null,
+      windDir: Number.isFinite(Number(h.wind360)) ? Number(h.wind360) : null,
+      precip: Number.isFinite(Number(h.precip)) ? Number(h.precip) : 0,
+      prob: Number.isFinite(Number(h.pop)) ? Number(h.pop) : 0,
+      wmoCode: qweatherIconToWmo(h.icon),
+      text: typeof h.text === 'string' ? h.text : '',
+    });
+  }
+  return out;
+}
+
+function shouldUseActiveRadar(obs, hourly24, prevMinutely) {
+  if (prevMinutely?.points?.some((p) => p.precip > 0)) return true;
+  if (obs) {
+    if (obs.precip > 0) return true;
+    if (obs.wmoCode >= 51) return true;
+    if (typeof obs.cloud === 'number' && obs.cloud >= 65) return true;
+  }
+  if (Array.isArray(hourly24)) {
+    for (const h of hourly24.slice(0, 3)) {
+      if (h.precip >= 0.1 || h.prob >= 15 || h.wmoCode >= 51) return true;
+    }
+  }
+  return false;
+}
+
+async function queryQWeatherBundle(lat, lon) {
+  if (!QWEATHER_KEY || !QWEATHER_HOST || outOfChina(lat, lon)) {
+    return { available: false };
+  }
+
+  const quota = getQwQuotaState();
+  const mult = quota.ttlMult;
+
+  // 三层空间网格解耦（有人浏览页面才触发查询）：
+  // - 1km 网格 (0.01° ≈ 1.1km): 1km 实况 + 1km 2h 雷达分钟降水
+  // - 2km 网格 (0.02° ≈ 2.2km): 1km 模型 24h 逐小时（小幅合并省额同时保持板块温差）
+  // - 5.5km 网格 (0.05° ≈ 5.5km): 官方气象预警 + 国控 AQI
+  const lat1 = Math.round(lat * 100) / 100;
+  const lon1 = Math.round(lon * 100) / 100;
+  const key1km = `${lat1.toFixed(2)},${lon1.toFixed(2)}`;
+
+  const lat2 = Math.round(lat * 50) / 50;
+  const lon2 = Math.round(lon * 50) / 50;
+  const key2km = `${lat2.toFixed(2)},${lon2.toFixed(2)}`;
+
+  const lat5 = Math.round(lat * 20) / 20;
+  const lon5 = Math.round(lon * 20) / 20;
+  const key5km = `${lat5.toFixed(2)},${lon5.toFixed(2)}`;
+
+  const cachedObs = cacheGet(qwObsCache, key1km, QW_OBS_TTL_MS * mult);
+  const cachedHourly = cacheGet(qwHourlyCache, key2km, QW_HOURLY_TTL_MS * mult);
+  const cachedAlerts = cacheGet(qwAlertCache, key5km, QW_ALERT_TTL_MS * mult);
+  const cachedAqi = cacheGet(qwAqiCache, key5km, QW_AQI_TTL_MS * mult);
+
+  // 先检查 1km 雷达缓存：按上次/当前天象动态决定 active(10m) 或 eco(25m) TTL
+  const rawMinRec = qwMinutelyCache.get(key1km);
+  const activeHint = shouldUseActiveRadar(cachedObs, cachedHourly, rawMinRec?.val);
+  const minTtl = (activeHint ? QW_MIN_ACTIVE_TTL_MS : QW_MIN_ECO_TTL_MS) * mult;
+  const cachedMinutely = cacheGet(qwMinutelyCache, key1km, minTtl);
+
+  if (cachedObs && cachedMinutely && cachedHourly && cachedAlerts !== null && cachedAqi !== null) {
+    return {
+      available: true,
+      obs: cachedObs,
+      minutely: { ...cachedMinutely, gridKm: 1, radarMode: activeHint ? 'active' : 'eco' },
+      alerts: cachedAlerts,
+      hourly24: cachedHourly,
+      aqi: cachedAqi,
+      gridMeta: {
+        resolutionKm: cachedObs.resolutionKm ?? 1,
+        gridLat: lat1,
+        gridLon: lon1,
+        radarMode: activeHint ? 'active' : 'eco',
+        quotaMode: quota.mode,
+      },
+      cached: true,
+    };
+  }
+
+  // 若触发硬熔断，不发起任何新上游请求，仅返回已缓存数据（或优雅降级）
+  if (quota.mode === 'guarded') {
+    if (cachedObs || (cachedHourly && cachedHourly.length > 0)) {
+      return {
+        available: true,
+        obs: cachedObs ?? null,
+        minutely: cachedMinutely ? { ...cachedMinutely, gridKm: 1, radarMode: 'eco' } : null,
+        alerts: cachedAlerts ?? [],
+        hourly24: cachedHourly ?? [],
+        aqi: cachedAqi ?? null,
+        gridMeta: {
+          resolutionKm: cachedObs?.resolutionKm ?? 1,
+          gridLat: lat1,
+          gridLon: lon1,
+          radarMode: 'eco',
+          quotaMode: 'guarded',
+        },
+        cached: true,
+      };
+    }
+    return { available: false, quotaGuarded: true };
+  }
+
+  if (qwInflight.has(key1km)) {
+    return qwInflight.get(key1km);
+  }
+
+  const task = (async () => {
+    const lat1Str = lat1.toFixed(2);
+    const lon1Str = lon1.toFixed(2);
+    const loc1 = `${lon1Str},${lat1Str}`;
+    const lat2Str = lat2.toFixed(2);
+    const lon2Str = lon2.toFixed(2);
+    const loc2 = `${lon2Str},${lat2Str}`;
+    const lat5Str = lat5.toFixed(2);
+    const lon5Str = lon5.toFixed(2);
+
+    let obs = cachedObs;
+    let minutely = cachedMinutely;
+    let hourly24 = cachedHourly;
+    let alerts = cachedAlerts;
+    let aqi = cachedAqi;
+
+    const reqs = [];
+
+    // 1. 1km 格点实况 (/weather/v1/current 优先，失败自动回退 /v7/weather/now)
+    if (!obs) {
+      reqs.push(
+        (async () => {
+          const v1 = await fetchQWeatherJson(`/weather/v1/current/${lat1Str}/${lon1Str}?lang=zh`).catch(() => null);
+          let parsed = parseQwV1Current(v1);
+          if (!parsed) {
+            const v7 = await fetchQWeatherJson(`/v7/weather/now?location=${loc1}`).catch(() => null);
+            parsed = parseQwV7Current(v7);
+          }
+          if (parsed) {
+            obs = parsed;
+            cacheSet(qwObsCache, key1km, obs);
+          }
+        })()
+      );
+    }
+
+    // 2. 1km 2 小时 5 分钟雷达短临 (/v7/minutely/5m)
+    if (!minutely) {
+      reqs.push(
+        fetchQWeatherJson(`/v7/minutely/5m?location=${loc1}`)
+          .then((minRes) => {
+            if (minRes?.code === '200' && Array.isArray(minRes.minutely)) {
+              minutely = {
+                summary: String(minRes.summary || '未来两小时无明显降水'),
+                points: minRes.minutely.map((p) => ({
+                  fxTime: String(p.fxTime || ''),
+                  precip: Number(p.precip || 0),
+                })),
+                source: 'qweather',
+              };
+              cacheSet(qwMinutelyCache, key1km, minutely);
+            }
+          })
+          .catch(() => {})
+      );
+    }
+
+    // 3. 1km 模型 24h 逐小时 (/weather/v1/hourly 优先，失败回退 /v7/weather/24h)
+    if (!hourly24) {
+      reqs.push(
+        (async () => {
+          const v1h = await fetchQWeatherJson(
+            `/weather/v1/hourly/${lat2Str}/${lon2Str}?hours=24&localTime=true&lang=zh`
+          ).catch(() => null);
+          let parsed = parseQwV1Hourly(v1h);
+          if (parsed.length === 0) {
+            const v7h = await fetchQWeatherJson(`/v7/weather/24h?location=${loc2}`).catch(() => null);
+            parsed = parseQwV7Hourly(v7h);
+          }
+          if (parsed.length > 0) {
+            hourly24 = parsed;
+            cacheSet(qwHourlyCache, key2km, hourly24);
+          }
+        })()
+      );
+    }
+
+    // 4. 5.5km 官方预警
+    if (alerts === null) {
+      reqs.push(
+        fetchQWeatherJson(`/weatheralert/v1/current/${lat5Str}/${lon5Str}`)
+          .then((alertRes) => {
+            const list = [];
+            if (Array.isArray(alertRes?.alerts)) {
+              for (const a of alertRes.alerts.slice(0, 3)) {
+                const title = String(a.headline || a.eventType?.name || '气象预警').trim();
+                const text = String(a.description || a.instruction || '').trim();
+                if (!title) continue;
+                list.push({
+                  id: String(a.id || Math.random()),
+                  title,
+                  level: String(a.color?.code || a.severity || ''),
+                  typeName: String(a.eventType?.name || ''),
+                  text,
+                  pubTime: String(a.issuedTime || ''),
+                });
+              }
+            }
+            alerts = list;
+            cacheSet(qwAlertCache, key5km, alerts);
+          })
+          .catch(() => {})
+      );
+    }
+
+    // 5. 5.5km 国控 AQI
+    if (aqi === null) {
+      reqs.push(
+        fetchQWeatherJson(`/airquality/v1/current/${lat5Str}/${lon5Str}`)
+          .then((airRes) => {
+            if (Array.isArray(airRes?.indexes)) {
+              const cnIdx = airRes.indexes.find((x) => x.code === 'cn-mee') || airRes.indexes[0];
+              const pols = Array.isArray(airRes.pollutants) ? airRes.pollutants : [];
+              const getPol = (code) => {
+                const p = pols.find((x) => x.code === code);
+                const v = Number(p?.concentration?.value);
+                return Number.isFinite(v) ? v : null;
+              };
+              if (cnIdx && Number.isFinite(Number(cnIdx.aqi))) {
+                aqi = {
+                  cnAqi: Math.round(Number(cnIdx.aqi)),
+                  category: String(cnIdx.category || ''),
+                  pm25: getPol('pm2p5'),
+                  pm10: getPol('pm10'),
+                  ozone: getPol('o3'),
+                  no2: getPol('no2'),
+                  source: 'qweather',
+                };
+                cacheSet(qwAqiCache, key5km, aqi);
+              }
+            }
+          })
+          .catch(() => {})
+      );
+    }
+
+    await Promise.all(reqs);
+    if (!obs && !(hourly24 && hourly24.length > 0)) {
+      return { available: false };
+    }
+
+    const finalRadarMode = shouldUseActiveRadar(obs, hourly24, minutely) ? 'active' : 'eco';
+    const postQuota = getQwQuotaState();
+    return {
+      available: true,
+      obs: obs ?? null,
+      minutely: minutely ? { ...minutely, gridKm: 1, radarMode: finalRadarMode } : null,
+      alerts: alerts ?? [],
+      hourly24: hourly24 ?? [],
+      aqi: aqi ?? null,
+      gridMeta: {
+        resolutionKm: obs?.resolutionKm ?? 1,
+        gridLat: lat1,
+        gridLon: lon1,
+        radarMode: finalRadarMode,
+        quotaMode: postQuota.mode,
+      },
+      cached: false,
+    };
+  })().finally(() => {
+    qwInflight.delete(key1km);
+  });
+
+  qwInflight.set(key1km, task);
+  return task;
+}
+
+// ==================== 缓存与防刷限流 ====================
+function cacheGet(map, key, ttlMs) {
+  const hit = map.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.ts > ttlMs) {
+    map.delete(key);
+    return null;
+  }
+  return hit.val;
+}
+
+function cacheSet(map, key, val) {
+  if (map.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, { ts: Date.now(), val });
+}
+
+function checkRateLimit(ip) {
+  const now = Date.now();
+  const win = 60_000;
+  const maxReq = RATE_LIMIT_PER_MIN;
+  const rec = rateMap.get(ip) || [];
+  const fresh = rec.filter((t) => now - t < win);
+  if (fresh.length >= maxReq) return false;
+  fresh.push(now);
+  rateMap.set(ip, fresh);
+  if (rateMap.size > 5000) rateMap.clear();
+  return true;
+}
+
+function getClientIp(req) {
+  const remote = String(req.socket.remoteAddress || 'unknown').trim();
+  if (!TRUST_PROXY) return remote;
+  // 优先读取由可信反代覆写的 X-Real-IP；若只有 X-Forwarded-For 则取最右一跳（防止客户端伪造首个 IP 绕过限流）
+  const realIp = typeof req.headers['x-real-ip'] === 'string' ? req.headers['x-real-ip'].trim() : '';
+  if (realIp) return realIp;
+  const xff = typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'] : '';
+  if (xff) {
+    const parts = xff.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return remote;
+}
+
+function isLocalDirectRequest(req) {
+  const remote = String(req.socket.remoteAddress || '');
+  const isLoopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  const hasProxyHeaders = Boolean(req.headers['x-forwarded-for'] || req.headers['x-real-ip']);
+  return isLoopback && !hasProxyHeaders;
+}
+
+function buildSecurityHeaders(req) {
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+  };
+  const origin = typeof req?.headers?.origin === 'string' ? req.headers.origin.trim() : '';
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Methods'] = 'GET, HEAD, OPTIONS';
+    headers['Vary'] = 'Origin';
+  }
+  return headers;
+}
+
+function sendJson(req, res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, buildSecurityHeaders(req));
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  res.end(body);
+}
+
+function getProviderOrder() {
+  const list = PRIMARY === 'amap' ? ['amap', 'tencent'] : ['tencent', 'amap'];
+  return list.filter((p) => (p === 'amap' ? Boolean(AMAP_KEY) : Boolean(TENCENT_KEY)));
+}
+
+export function createServer() {
+  return http.createServer(async (req, res) => {
+    try {
+      if ((req.url || '').length > MAX_URL_LENGTH) {
+        return sendJson(req, res, 414, { error: 'uri_too_long' });
+      }
+
+      if (req.method === 'OPTIONS') {
+        const headers = buildSecurityHeaders(req);
+        res.writeHead(204, headers);
+        res.end();
+        return;
+      }
+
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return sendJson(req, res, 405, { error: 'method_not_allowed' });
+      }
+
+      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+
+      if (url.pathname === '/api/health') {
+        const providers = getProviderOrder();
+        const headerToken = typeof req.headers['x-health-token'] === 'string' ? req.headers['x-health-token'].trim() : '';
+        const allowDetailed = isLocalDirectRequest(req) || (Boolean(HEALTH_TOKEN) && headerToken === HEALTH_TOKEN);
+        if (!allowDetailed) {
+          return sendJson(req, res, 200, {
+            ok: true,
+            capabilities: {
+              geo: providers.length > 0,
+              qweather: Boolean(QWEATHER_KEY && QWEATHER_HOST),
+            },
+          });
+        }
+        const quota = getQwQuotaState();
+        return sendJson(req, res, 200, {
+          ok: true,
+          providers,
+          qweather: Boolean(QWEATHER_KEY && QWEATHER_HOST),
+          qweatherResolutionKm: 1,
+          qwQuota: {
+            day: quota.day,
+            calls: quota.calls,
+            mode: quota.mode,
+            hardLimit: QW_DAILY_HARD_LIMIT,
+          },
+          regeoCacheSize: regeoCache.size,
+          searchCacheSize: searchCache.size,
+          qwCacheSizes: {
+            obs1km: qwObsCache.size,
+            min1km: qwMinutelyCache.size,
+            hourly2km: qwHourlyCache.size,
+            alert5km: qwAlertCache.size,
+            aqi5km: qwAqiCache.size,
+          },
+        });
+      }
+
+      const ip = getClientIp(req);
+      if (!checkRateLimit(ip)) {
+        return sendJson(req, res, 429, { error: 'rate_limited' });
+      }
+
+      if (url.pathname === '/api/qweather') {
+        const lat = Number(url.searchParams.get('lat'));
+        const lon = Number(url.searchParams.get('lon'));
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+          return sendJson(req, res, 400, { error: 'invalid_coords' });
+        }
+        const data = await queryQWeatherBundle(lat, lon);
+        return sendJson(req, res, 200, data);
+      }
+
+      const providers = getProviderOrder();
+      if (!providers.length) {
+        return sendJson(req, res, 503, { error: 'no_map_provider_configured' });
+      }
+
+      if (url.pathname === '/api/regeo') {
+        const lat = Number(url.searchParams.get('lat'));
+        const lon = Number(url.searchParams.get('lon'));
+        const accRaw = Number(url.searchParams.get('acc') || 100);
+        const acc = Number.isFinite(accRaw) ? Math.max(1, Math.min(50000, accRaw)) : 100;
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+          return sendJson(req, res, 400, { error: 'invalid_coords' });
+        }
+        if (outOfChina(lat, lon)) {
+          return sendJson(req, res, 404, { error: 'outside_china' });
+        }
+
+        const allowBuilding = acc <= 220;
+        const allowSuburb = acc <= 900;
+        const tier = allowBuilding ? 'b' : allowSuburb ? 's' : 'd';
+        // ~55m 空间网格量化缓存
+        const qLat = Math.round(lat * 2000) / 2000;
+        const qLon = Math.round(lon * 2000) / 2000;
+        const cacheKey = `${tier}:${qLat.toFixed(4)},${qLon.toFixed(4)}`;
+
+        const cached = cacheGet(regeoCache, cacheKey, CACHE_TTL_MS);
+        if (cached) {
+          return sendJson(req, res, 200, { ...cached, cached: true });
+        }
+
+        for (const p of providers) {
+          try {
+            const result =
+              p === 'tencent'
+                ? await queryTencentRegeo(lat, lon, allowBuilding, allowSuburb)
+                : await queryAmapRegeo(lat, lon, allowBuilding, allowSuburb);
+            if (result) {
+              cacheSet(regeoCache, cacheKey, result);
+              return sendJson(req, res, 200, result);
+            }
+          } catch {
+            // failover to next provider
+          }
+        }
+        return sendJson(req, res, 502, { error: 'upstream_failed' });
+      }
+
+      if (url.pathname === '/api/geo-search') {
+        const q = (url.searchParams.get('q') || '').trim();
+        if (q.length < 2 || q.length > 40) {
+          return sendJson(req, res, 200, { results: [] });
+        }
+        const cacheKey = q.toLowerCase();
+        const cached = cacheGet(searchCache, cacheKey, SEARCH_CACHE_TTL_MS);
+        if (cached) {
+          return sendJson(req, res, 200, { results: cached, cached: true });
+        }
+
+        for (const p of providers) {
+          try {
+            const results = p === 'tencent' ? await queryTencentSearch(q) : await queryAmapSearch(q);
+            if (results.length > 0) {
+              cacheSet(searchCache, cacheKey, results);
+              return sendJson(req, res, 200, { results });
+            }
+          } catch {
+            // failover
+          }
+        }
+        return sendJson(req, res, 200, { results: [] });
+      }
+
+      return sendJson(req, res, 404, { error: 'not_found' });
+    } catch {
+      return sendJson(req, res, 500, { error: 'internal_error' });
+    }
+  });
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const srv = createServer();
+  srv.listen(PORT, HOST, () => {
+    console.log(
+      `[heguang-regeo] listening on http://${HOST}:${PORT} | providers=${getProviderOrder().join(',') || 'NONE'}`
+    );
+  });
+}

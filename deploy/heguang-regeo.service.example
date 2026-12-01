@@ -1,0 +1,36 @@
+# ==============================================================================
+# 和光天气 · systemd 服务模板（含最小权限沙箱加固）
+# 部署步骤：
+#   1. cp server/.env.example /etc/heguang-regeo.env && chmod 600 /etc/heguang-regeo.env
+#   2. cp deploy/heguang-regeo.service.example /etc/systemd/system/heguang-regeo.service
+#   3. systemctl daemon-reload && systemctl enable --now heguang-regeo.service
+# ==============================================================================
+
+[Unit]
+Description=Heguang Weather Local Geo & 1km QWeather Proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/srv/weather-regeo
+EnvironmentFile=/etc/heguang-regeo.env
+ExecStart=/usr/bin/node /srv/weather-regeo/regeo-proxy.mjs
+Restart=on-failure
+RestartSec=3
+
+# 最小权限安全加固
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

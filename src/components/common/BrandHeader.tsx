@@ -1,0 +1,210 @@
+import { ChevronLeft, MapPin, RefreshCw, Search, Settings } from 'lucide-react';
+import { detectUpcomingWeatherChanges } from '../../services/weatherEvents';
+import type { WeatherBundle } from '../../types/weather';
+import { WeatherIcon } from './WeatherIcon';
+
+interface BrandHeaderProps {
+  bundle: WeatherBundle;
+  mode: 'editorial' | 'compact';
+  pageTag?: string;
+  canGoBack: boolean;
+  loading: boolean;
+  onBack: () => void;
+  onOpenCities: () => void;
+  onOpenSettings: () => void;
+  onRefresh: () => void;
+}
+
+/**
+ * 宋韵「微光浮云」品牌题头 + 青瓷实况胶囊栏（完整保留 PWA 站内返回、切城、刷新、设置闭环）
+ */
+export function BrandHeader({
+  bundle,
+  mode,
+  pageTag,
+  canGoBack,
+  loading,
+  onBack,
+  onOpenCities,
+  onOpenSettings,
+  onRefresh,
+}: BrandHeaderProps) {
+  const { location, current, daily16, stats40 } = bundle;
+
+  // 统一走国标气象变化识别引擎（精准定位起降/升温/连雨日，绝不张冠李戴）
+  const { pillLabel, isAlertTone } = (() => {
+    if (pageTag) return { pillLabel: pageTag, isAlertTone: false };
+    const changes = detectUpcomingWeatherChanges(daily16, stats40.coolingEvents);
+    // 15 天页优先突出即将到来的大幅降温，其次升温/连雨
+    const cooling = changes.find((c) => c.kind === 'cooling');
+    const top = changes[0];
+    if (top && top.daysAway === 1) {
+      return { pillLabel: top.badgeLabel, isAlertTone: true };
+    }
+    if (cooling) {
+      return { pillLabel: cooling.badgeLabel, isAlertTone: true };
+    }
+    if (top) {
+      return { pillLabel: top.badgeLabel, isAlertTone: true };
+    }
+    return { pillLabel: '近期平稳', isAlertTone: false };
+  })();
+
+  if (mode === 'compact') {
+    return (
+      <header className="sticky top-0 z-20 border-b border-[var(--border-hairline)] bg-[rgba(245,242,235,0.92)] pt-safe backdrop-blur-md">
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="返回上一页"
+            className="icon-hit gap-0.5 rounded-full px-2 text-xs font-medium text-[var(--accent-celadon)] hover:bg-[var(--accent-celadon-soft)]"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            <span>{canGoBack ? '返回' : '今日'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCities}
+            aria-label="切换城市"
+            className="flex min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium text-[var(--ink-primary)] hover:bg-white/70"
+          >
+            <span className="truncate">{location.name}</span>
+            <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--accent-celadon)]" aria-hidden="true" />
+            <WeatherIcon code={current.code} isNight={!current.isDay} size={16} />
+            <span className="font-semibold">{Math.round(current.temp)}°</span>
+          </button>
+
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={onRefresh}
+              aria-label="刷新天气数据"
+              className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/70"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="打开设置"
+              className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/70"
+            >
+              <Settings className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </header>
+    );
+  }
+
+  return (
+    <header className="relative overflow-hidden border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] pt-safe">
+      {/* 极淡东方远山与枝影氛围装饰 */}
+      <svg
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
+        viewBox="0 0 400 120"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="mistHill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#D3E2E7" stopOpacity="0.48" />
+            <stop offset="100%" stopColor="#F5F2EB" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d="M0 64 Q88 26 176 54 T360 40 L400 48 L400 120 L0 120 Z" fill="url(#mistHill)" />
+        <path d="M18 14 C38 22 52 16 68 28" stroke="#9BB5AA" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+        <circle cx="44" cy="18" r="3" fill="#EFE4CC" stroke="#C9A875" strokeWidth="0.7" />
+        <circle cx="58" cy="23" r="2.2" fill="#EFE4CC" stroke="#C9A875" strokeWidth="0.7" />
+        <path d="M336 22 C356 14 372 24 388 15" stroke="#9BB5AA" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+        <circle cx="364" cy="18" r="2.6" fill="#EFE4CC" stroke="#C9A875" strokeWidth="0.7" />
+      </svg>
+
+      {/* 品牌题头行：左侧返回按钮 + 居中「微光浮云 + 朱红印章」 */}
+      <div className="relative flex items-center justify-between px-3 pb-2 pt-2">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="返回上一页"
+          className="icon-hit gap-0.5 rounded-full px-2 text-xs font-medium text-[var(--accent-celadon)] hover:bg-white/60"
+        >
+          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          <span>{canGoBack ? '返回' : '今日'}</span>
+        </button>
+
+        <div className="flex flex-col items-center">
+          <div className="flex items-center gap-2">
+            <img
+              src="./icon-192.png"
+              alt=""
+              className="h-6 w-6 rounded-[7px] shadow-xs ring-1 ring-black/5"
+              aria-hidden="true"
+            />
+            <span className="font-serif-editorial text-[20px] font-semibold tracking-[0.12em] text-[var(--ink-primary)]">
+              和光天气
+            </span>
+          </div>
+          <span className="mt-0.5 text-[10px] tracking-[0.22em] text-[var(--ink-muted)]">
+            观云知晴 · 四时和光
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={onRefresh}
+          aria-label="刷新实时数据"
+          className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/60"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* 底部青瓷实况胶囊栏（对齐 B2 视觉结构） */}
+      <div className="relative px-3.5 pb-2.5">
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#d6e4e8] bg-[#e5eff1]/90 px-2.5 py-1.5">
+          <span
+            className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ${
+              isAlertTone
+                ? 'bg-[var(--accent-terracotta)] text-white'
+                : 'bg-[var(--accent-celadon)] text-white'
+            }`}
+          >
+            {pillLabel}
+          </span>
+
+          <button
+            type="button"
+            onClick={onOpenCities}
+            aria-label="切换监测城市"
+            className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-[var(--ink-primary)]"
+          >
+            <span className="truncate">{location.name}</span>
+            <WeatherIcon code={current.code} isNight={!current.isDay} size={17} />
+            <span className="font-semibold">{Math.round(current.temp)}°</span>
+          </button>
+
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={onOpenCities}
+              aria-label="搜索城市"
+              className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/60"
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="设置与数据源"
+              className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/60"
+            >
+              <Settings className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}

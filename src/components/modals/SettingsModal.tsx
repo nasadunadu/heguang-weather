@@ -1,0 +1,134 @@
+import { CheckCircle2, Download, Palette, Smartphone } from 'lucide-react';
+import type { AndroidInstallGuide, PwaEnvInfo } from '../../hooks/usePwaInstall';
+import type { UserSettings } from '../../types/weather';
+import { ModalSheet } from '../common/ModalSheet';
+
+interface SettingsModalProps {
+  open: boolean;
+  settings: UserSettings;
+  pwaEnv: PwaEnvInfo;
+  pwaInstalled: boolean;
+  canNativeInstall: boolean;
+  androidGuide: AndroidInstallGuide;
+  onTriggerNativeInstall: () => Promise<'accepted' | 'dismissed' | 'unavailable'>;
+  onSave: (patch: Partial<UserSettings>) => void;
+  onClose: () => void;
+}
+
+export function SettingsModal({
+  open,
+  settings,
+  pwaEnv,
+  pwaInstalled,
+  canNativeInstall,
+  androidGuide,
+  onTriggerNativeInstall,
+  onSave,
+  onClose,
+}: SettingsModalProps) {
+  return (
+    <ModalSheet open={open} title="设置" subtitle="和光天气 · 皮肤风格与桌面应用" onClose={onClose}>
+      <div className="space-y-4 text-[13px]">
+        {/* 1. 皮肤主题架构 */}
+        <section className="paper-card rounded-2xl p-4">
+          <div className="mb-3 flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
+            <Palette className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
+            <span>界面皮肤</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="rounded-xl border-2 border-[var(--accent-celadon)] bg-[#f6f3ec] p-2.5 text-center">
+              <div className="mx-auto flex h-5 w-10 overflow-hidden rounded-full border border-[#d6cec0]">
+                <span className="w-1/2 bg-[#2a6478]" />
+                <span className="w-1/2 bg-[#c86d44]" />
+              </div>
+              <div className="mt-1.5 text-[12.5px] font-semibold text-[var(--ink-primary)]">宣纸宋瓷</div>
+              <div className="text-[11px] text-[var(--accent-celadon)]">当前启用</div>
+            </div>
+            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card-soft)] p-2.5 text-center opacity-60">
+              <div className="mx-auto flex h-5 w-10 overflow-hidden rounded-full border border-slate-200">
+                <span className="w-1/2 bg-[#5b9ad5]" />
+                <span className="w-1/2 bg-[#eef4fa]" />
+              </div>
+              <div className="mt-1.5 text-[12.5px] font-medium text-[var(--ink-secondary)]">晴岚琉璃</div>
+              <div className="text-[11px] text-[var(--ink-muted)]">下期开放</div>
+            </div>
+            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card-soft)] p-2.5 text-center opacity-60">
+              <div className="mx-auto flex h-5 w-10 overflow-hidden rounded-full border border-slate-700">
+                <span className="w-1/2 bg-[#16222c]" />
+                <span className="w-1/2 bg-[#6ea9b4]" />
+              </div>
+              <div className="mt-1.5 text-[12.5px] font-medium text-[var(--ink-secondary)]">暗夜墨韵</div>
+              <div className="text-[11px] text-[var(--ink-muted)]">下期开放</div>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. 手机桌面独立 App 安装（iPhone / 安卓自动分流） + 桌面真机框开关 */}
+        <section className="paper-card space-y-3 rounded-2xl p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
+              <Smartphone className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
+              <span>桌面独立 App 安装</span>
+            </div>
+            {pwaInstalled && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-jade-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-jade)]">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>已安装</span>
+              </span>
+            )}
+          </div>
+
+          {pwaEnv.os === 'android' ? (
+            <div className="space-y-2.5">
+              {canNativeInstall && !pwaInstalled ? (
+                <>
+                  <p className="text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
+                    当前 <strong>{pwaEnv.browserLabel}</strong> 支持一键安装为原生级独立 App（全屏无地址栏、独立进应用抽屉、自动更新图标）。
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void onTriggerNativeInstall()}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-celadon)] px-4 py-2.5 text-[13.5px] font-semibold text-white shadow-xs transition active:scale-[0.985]"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    <span>一键安装「和光天气」到桌面</span>
+                  </button>
+                </>
+              ) : (
+                <div className="space-y-2 rounded-xl bg-[var(--bg-card-soft)] p-3 text-[12.5px]">
+                  <div className="font-semibold text-[var(--ink-primary)]">{androidGuide.title}</div>
+                  <ol className="list-decimal space-y-1 pl-4 text-[var(--ink-secondary)]">
+                    {androidGuide.steps.map((s) => (
+                      <li key={s}>{s}</li>
+                    ))}
+                  </ol>
+                  {androidGuide.tip && (
+                    <p className="pt-0.5 text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
+                      💡 {androidGuide.tip}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
+              <strong>iPhone：</strong>在 Safari 打开本页 → 点底部分享 →「添加到主屏幕」即可独立全屏运行。
+              <br />
+              <strong>安卓：</strong>用 Chrome / Edge 打开支持一键安装为原生独立 App；微信内请先点右上角「···」选择在浏览器打开。
+            </p>
+          )}
+
+          <label className="hidden cursor-pointer items-center justify-between rounded-xl bg-[var(--bg-card-soft)] px-3.5 py-2.5 sm:flex">
+            <span className="text-[13px] text-[var(--ink-primary)]">桌面浏览器使用 iPhone 居中视框</span>
+            <input
+              type="checkbox"
+              checked={settings.showDesktopFrame}
+              onChange={(e) => onSave({ showDesktopFrame: e.target.checked })}
+              className="h-4 w-4 accent-[var(--accent-celadon)]"
+            />
+          </label>
+        </section>
+      </div>
+    </ModalSheet>
+  );
+}

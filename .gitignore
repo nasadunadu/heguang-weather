@@ -1,0 +1,28 @@
+# Dependencies & Build
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local Environment & Secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+!server/.env.example
+*.pem
+*.key
+*.crt
+*.p12
+
+# Logs & OS Artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Local Scratch, Research & Asset Drafts
+work/
+docs/handoff/
