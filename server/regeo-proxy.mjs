@@ -47,6 +47,8 @@ const QWEATHER_KEY = (process.env.QWEATHER_KEY || '').trim();
 const QWEATHER_HOST = sanitizeHost(process.env.QWEATHER_HOST);
 const PRIMARY = (process.env.PRIMARY_GEO_PROVIDER || (TENCENT_KEY ? 'tencent' : 'amap')).toLowerCase();
 const TRUST_PROXY = (process.env.TRUST_PROXY || 'true').toLowerCase() !== 'false';
+const ENFORCE_SAME_ORIGIN = (process.env.ENFORCE_SAME_ORIGIN || 'true').toLowerCase() !== 'false';
+const SITE_ORIGIN = (process.env.SITE_ORIGIN || '').trim().replace(/\/$/, '');
 const HEALTH_TOKEN = (process.env.HEALTH_TOKEN || '').trim();
 const ALLOWED_ORIGINS = new Set(
   String(process.env.ALLOWED_ORIGINS || '')
@@ -54,6 +56,8 @@ const ALLOWED_ORIGINS = new Set(
     .map((s) => s.trim())
     .filter(Boolean)
 );
+const BOT_UA_RE =
+  /(curl|wget|python-requests|python-urllib|httpx|aiohttp|scrapy|go-http-client|java\/|okhttp|axios|node-fetch|undici|libwww|postman|insomnia|headless|phantomjs|selenium|playwright|puppeteer|gptbot|claudebot|bytespider|ccbot|bingbot|googlebot|yandexbot|baiduspider|semrush|ahrefs|mj12bot|dotbot|crawler|spider|\bbot\b)/i;
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const SEARCH_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -851,6 +855,54 @@ function isLocalDirectRequest(req) {
   return isLoopback && !hasProxyHeaders;
 }
 
+function checkAntiBotAndOrigin(req) {
+  if (!ENFORCE_SAME_ORIGIN || isLocalDirectRequest(req)) return { ok: true };
+
+  const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
+  if (!ua || ua.length < 12 || BOT_UA_RE.test(ua)) {
+    return { ok: false, reason: 'forbidden_client' };
+  }
+
+  const secFetchSite = typeof req.headers['sec-fetch-site'] === 'string' ? req.headers['sec-fetch-site'].trim().toLowerCase() : '';
+  if (secFetchSite === 'cross-site') {
+    return { ok: false, reason: 'cross_site_blocked' };
+  }
+
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim().replace(/\/$/, '') : '';
+  const referer = typeof req.headers.referer === 'string' ? req.headers.referer.trim() : '';
+  const xrw = typeof req.headers['x-requested-with'] === 'string' ? req.headers['x-requested-with'].trim() : '';
+  const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+
+  const expectedOrigins = new Set();
+  if (SITE_ORIGIN) expectedOrigins.add(SITE_ORIGIN);
+  if (host) {
+    expectedOrigins.add(`https://${host}`);
+    expectedOrigins.add(`http://${host}`);
+  }
+  for (const allowed of ALLOWED_ORIGINS) {
+    expectedOrigins.add(allowed.replace(/\/$/, ''));
+  }
+
+  const originAllowed = Boolean(origin && expectedOrigins.has(origin));
+  if (origin && !originAllowed) {
+    return { ok: false, reason: 'origin_not_allowed' };
+  }
+
+  const refererAllowed = Boolean(
+    referer &&
+      Array.from(expectedOrigins).some((base) => referer === base || referer.startsWith(`${base}/`) || referer.startsWith(`${base}?`))
+  );
+  if (referer && !refererAllowed) {
+    return { ok: false, reason: 'referer_not_allowed' };
+  }
+
+  // 必须至少命中一项浏览器同源信号（Sec-Fetch-Site / 同源 Referer / 同源 Origin / 应用自定义头），拦截裸脚本直调
+  if (secFetchSite === 'same-origin' || originAllowed || refererAllowed || xrw === 'HeguangWeather') {
+    return { ok: true };
+  }
+  return { ok: false, reason: 'same_origin_required' };
+}
+
 function buildSecurityHeaders(req) {
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
@@ -943,6 +995,11 @@ export function createServer() {
       const ip = getClientIp(req);
       if (!checkRateLimit(ip)) {
         return sendJson(req, res, 429, { error: 'rate_limited' });
+      }
+
+      const guard = checkAntiBotAndOrigin(req);
+      if (!guard.ok) {
+        return sendJson(req, res, 403, { error: guard.reason });
       }
 
       if (url.pathname === '/api/qweather') {

@@ -15,7 +15,8 @@
 | 防护层 | 内置机制 |
 | :--- | :--- |
 | **密钥零前端暴露** | 高德、腾讯、和风 API Key 全部通过服务端 `server/regeo-proxy.mjs` 持有，前端仅请求同源 `/api/*`，打包产物不含密钥。 |
-| **防限流绕过** | 服务端启用 `TRUST_PROXY=true` 时，优先读取反代覆写的 `X-Real-IP`，否则取 `X-Forwarded-For` 最右一跳（而非客户端可伪造的第 0 跳）。 |
+| **同源防爬与防盗链** | Nginx 与 Node 代理双层拦截脚本/爬虫 UA，并校验同源 `Sec-Fetch-Site` / `Referer` / `Origin` 及 `X-Requested-With`；配套 `robots.txt` 禁止索引 `/api/`。 |
+| **防限流绕过** | 服务端启用 `TRUST_PROXY=true` 时，优先读取反代覆写的 `X-Real-IP`，否则取 `X-Forwarded-For` 最右一跳（而非客户端可伪造的第 0 跳），叠加 Nginx `limit_req` 与 `limit_conn`。 |
 | **配额防刷熔断** | 三层空间网格缓存（1km / 2km / 5.5km）+ 晴朗态省额节流 + 每日硬熔断阈值（默认 `1550` 次/日），防止公网刷流量产生超额账单。 |
 | **最小暴露探针** | 公网访问 `/api/health` 仅返回 `{ ok, capabilities }`；详细配额与缓存统计仅对本机直连或携带正确 `X-Health-Token` 的请求开放。 |
 | **输入与协议约束** | 仅允许 `GET`/`HEAD`；拦截超长 URL（>512 字节）；严格校验 `lat`/`lon`/`acc` 范围与 `QWEATHER_HOST` 合法域名格式（防 SSRF）。 |

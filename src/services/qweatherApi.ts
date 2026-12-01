@@ -106,6 +106,7 @@ export async function fetchQWeatherOverlay(
   // 1. 首选同源服务端 /api/qweather 代理
   try {
     const res = await fetch(`/api/qweather?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, {
+      headers: { 'X-Requested-With': 'HeguangWeather' },
       signal: AbortSignal.timeout(4800),
     });
     if (res.ok && res.headers.get('content-type')?.includes('application/json')) {

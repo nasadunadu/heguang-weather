@@ -334,7 +334,10 @@ export async function reverseGeocode(
     try {
       const proxyRes = await fetch(
         `/api/regeo?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&acc=${Math.round(acc)}`,
-        { signal: AbortSignal.timeout(2600) }
+        {
+          headers: { 'X-Requested-With': 'HeguangWeather' },
+          signal: AbortSignal.timeout(2600),
+        }
       );
       if (proxyRes.ok && proxyRes.headers.get('content-type')?.includes('application/json')) {
         const pj = (await proxyRes.json()) as { name?: string; admin?: string };
@@ -431,6 +434,7 @@ export async function searchCities(query: string): Promise<RankedCityResult[]> {
   if (wantsBuildingSearch && q.length >= 2) {
     try {
       const res = await fetch(`/api/geo-search?q=${encodeURIComponent(q)}`, {
+        headers: { 'X-Requested-With': 'HeguangWeather' },
         signal: AbortSignal.timeout(2600),
       });
       if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
