@@ -4,7 +4,7 @@
 
 ## 当前基线状态
 
-- **统一发布版本**：**`v1.2.1`**（Web PWA `hgtc-shell-v33` + iOS Standalone + Android `versionCode 4` 三端齐步合流）
+- **统一发布版本**：**`v1.2.3`**（Web PWA `hgtc-shell-v35` + iOS Standalone + Android `versionCode 6` 三端齐步合流）
 - **自动化门禁**：GitHub Actions CI 与 `npm run verify:release` 已强制接入 `npm run check:version` + `npm run check:secrets`
 
 ## 本轮已合流任务（v1.2.1）

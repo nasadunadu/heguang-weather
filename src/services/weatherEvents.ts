@@ -408,11 +408,213 @@ function formatNaturalRainTime(nowIso: string, targetIso: string): { spoken: str
   return { spoken: `明晚 ${hh} 点`, clock };
 }
 
+export interface MinutelyRainBandEval {
+  /** L1: 地面实况或当前雷达格已确认正在落雨 */
+  isSurfaceRainingNow: boolean;
+  /** L1/L2: 达到高置信连续雨带（或已落雨）门槛，可驱动顶部提醒并回写 24h / 15 天 */
+  isHighConfidenceBand: boolean;
+  /** L4: 存在零星弱回波但未形成稳定连续雨带 */
+  hasWeakEchoOnly: boolean;
+  /** 过滤过期点后的有效 5 分钟点集 */
+  activePts: Array<{ p: MinutelyRainData['points'][number]; fxMs: number }>;
+  /** 高置信雨带起雨索引（在 activePts 内），-1 表示无高置信雨带 */
+  onsetIdx: number;
+  /** 预计渐停索引（在 activePts 内），-1 表示 2h 内未见明显停雨 */
+  stopIdx: number;
+  /** 起雨后 15 分钟窗口内峰值 (mm/5min) */
+  onsetPeak: number;
+  /** 2h 峰值 (mm/5min) */
+  maxMm: number;
+  /** 2h 累计估算雨量 (mm) */
+  totalMm: number;
+  /** 距起雨剩余分钟（按真实墙钟 nowMs） */
+  remainMin: number;
+  /** 距渐停剩余分钟（-1 表示未知） */
+  stopRemainMin: number;
+  /** 起雨时刻 HH:mm */
+  fxClock: string;
+  /** 预计渐停时刻 HH:mm */
+  stopClock: string;
+  /** 起雨雨强中文词：小雨 / 中雨 / 大雨 */
+  rainWord: string;
+  /** 高置信雨带覆盖的小时偏移（0/1/2）及每小时累计雨量与峰值，供回写 24h 逐时使用 */
+  hourImpacts: Map<number, { sumMm: number; max5m: number }>;
+}
+
 /**
- * 临期下雨播报引擎：
- * 1. 优先扫描 1km 未来 2 小时 5 分钟雷达（若有明确回波，精确到分钟级开始时间）
- * 2. 扫描当前时间起未来 24 小时逐时预报的「首次降雨」，重点突出 12 小时内具体开始时间
- *    例：当前晚上 9 点，次日 00:00 首雨 →「预计今晚 12 点开始下小雨（约 3 小时后）」
+ * 1km 2 小时分钟级雷达统一评估器（单点真相源）：
+ * 供 weatherApi(回写 24h/15天)、detectImpendingRain(顶部提醒)、MinutelyRadarCard(雷达卡) 三处共享，
+ * 杜绝「上面提醒下雨、24h 显示多云、雷达卡标无回波」的口径割裂。
+ *
+ * 判定标准（不再用雨前干湿度误杀即将移入的连续真雨带）：
+ * - L1 已落雨：地面实测 currentPrecip >= 0.1mm，或雷达首格 >=0.12mm 且次格 >=0.10mm
+ * - L2 高置信连续雨带：
+ *   1) 连续 >=3 格（>=15 分钟）均有回波 (>=0.08mm/5min)，且 2h 累计 >=0.50mm 或峰值 >=0.25mm/5min；或
+ *   2) 连续 >=2 格（>=10 分钟）强回波 (>=0.20mm/5min) 且峰值 >=0.35mm/5min
+ */
+export function evaluateMinutelyRainBand(
+  minutelyRain: MinutelyRainData | null,
+  currentPrecip = 0,
+  nowMs: number = Date.now()
+): MinutelyRainBandEval {
+  const empty: MinutelyRainBandEval = {
+    isSurfaceRainingNow: currentPrecip >= 0.1,
+    isHighConfidenceBand: currentPrecip >= 0.1,
+    hasWeakEchoOnly: false,
+    activePts: [],
+    onsetIdx: currentPrecip >= 0.1 ? 0 : -1,
+    stopIdx: -1,
+    onsetPeak: currentPrecip >= 0.1 ? +(currentPrecip / 12).toFixed(2) : 0,
+    maxMm: 0,
+    totalMm: 0,
+    remainMin: 0,
+    stopRemainMin: -1,
+    fxClock: '',
+    stopClock: '',
+    rainWord: currentPrecip >= 8 ? '大雨' : currentPrecip >= 2.5 ? '中雨' : '小雨',
+    hourImpacts: new Map(),
+  };
+
+  if (!minutelyRain?.points?.length) return empty;
+
+  const raw24 = minutelyRain.points.slice(0, 24).map((p) => {
+    const parsedMs = p.fxTime ? Date.parse(p.fxTime) : NaN;
+    return { p, fxMs: Number.isFinite(parsedMs) ? parsedMs : NaN };
+  });
+  const filtered = raw24.filter((item) => Number.isNaN(item.fxMs) || item.fxMs >= nowMs - 4 * 60 * 1000);
+  const activePts = filtered.length >= 4 ? filtered : raw24;
+
+  let maxMm = 0;
+  let totalMm = 0;
+  for (const item of activePts) {
+    const v = Math.max(0, item.p.precip);
+    if (v > maxMm) maxMm = v;
+    totalMm += v;
+  }
+
+  const p0 = activePts[0]?.p.precip ?? 0;
+  const p1 = activePts[1]?.p.precip ?? 0;
+  const isSurfaceRainingNow = currentPrecip >= 0.1 || (p0 >= 0.12 && p1 >= 0.1);
+
+  // 扫描首个连续 >=3 格 (>=0.08mm/5min) 的稳定雨带，或连续 >=2 格 (>=0.20mm/5min) 强回波雨带
+  const ECHO_FLOOR = 0.08;
+  let bandStart = -1;
+  let bandLen = 0;
+  let strongStart = -1;
+  for (let i = 0; i < activePts.length; i++) {
+    if (activePts[i].p.precip >= ECHO_FLOOR) {
+      let j = i;
+      while (j < activePts.length && activePts[j].p.precip >= ECHO_FLOOR) j++;
+      const len = j - i;
+      if (len >= 3 && bandStart < 0) {
+        bandStart = i;
+        bandLen = len;
+      }
+      if (strongStart < 0 && len >= 2) {
+        for (let k = i; k < j - 1; k++) {
+          if (activePts[k].p.precip >= 0.2 && activePts[k + 1].p.precip >= 0.2) {
+            strongStart = k;
+            break;
+          }
+        }
+      }
+      i = j;
+    }
+  }
+
+  const hasContinuousBand = bandStart >= 0 && bandLen >= 3 && (totalMm >= 0.5 || maxMm >= 0.25);
+  const hasStrongShortBand = strongStart >= 0 && maxMm >= 0.35;
+  const isHighConfidenceBand = isSurfaceRainingNow || hasContinuousBand || hasStrongShortBand;
+  const hasWeakEchoOnly = !isHighConfidenceBand && maxMm > 0;
+
+  let onsetIdx = -1;
+  if (isSurfaceRainingNow) {
+    onsetIdx = 0;
+  } else if (hasContinuousBand) {
+    onsetIdx = bandStart;
+  } else if (hasStrongShortBand) {
+    onsetIdx = strongStart;
+  }
+
+  let stopIdx = -1;
+  if (onsetIdx >= 0) {
+    for (let i = onsetIdx + 1; i < activePts.length; i++) {
+      if (
+        activePts[i].p.precip < ECHO_FLOOR &&
+        (i + 1 >= activePts.length || activePts[i + 1].p.precip < ECHO_FLOOR)
+      ) {
+        stopIdx = i;
+        break;
+      }
+    }
+  }
+
+  const onsetPeak =
+    onsetIdx >= 0
+      ? activePts.slice(onsetIdx, onsetIdx + 3).reduce((m, item) => Math.max(m, item.p.precip), 0)
+      : 0;
+  const effectivePeak = Math.max(onsetPeak, currentPrecip >= 0.1 ? currentPrecip / 12 : 0);
+  const rainWord = effectivePeak >= 0.7 ? '大雨' : effectivePeak >= 0.25 ? '中雨' : '小雨';
+
+  const firstItem = onsetIdx >= 0 ? activePts[onsetIdx] : null;
+  const fxClock = firstItem?.p.fxTime?.match(/T(\d{2}:\d{2})/)?.[1] || '';
+  const stopClock = stopIdx >= 0 ? activePts[stopIdx]?.p.fxTime?.match(/T(\d{2}:\d{2})/)?.[1] || '' : '';
+  const remainMin =
+    onsetIdx <= 0 || isSurfaceRainingNow
+      ? 0
+      : firstItem && !Number.isNaN(firstItem.fxMs)
+        ? Math.max(0, Math.round((firstItem.fxMs - nowMs) / 60000))
+        : onsetIdx * 5;
+  const stopRemainMin =
+    stopIdx >= 0
+      ? !Number.isNaN(activePts[stopIdx].fxMs)
+        ? Math.max(5, Math.round((activePts[stopIdx].fxMs - nowMs) / 60000))
+        : stopIdx * 5
+      : -1;
+
+  // 聚合高置信雨带落入的小时偏移（0/1/2）用于同步回写 24h 逐小时曲线
+  const hourImpacts = new Map<number, { sumMm: number; max5m: number }>();
+  if (isHighConfidenceBand) {
+    activePts.forEach((item, idx) => {
+      const v = Math.max(0, item.p.precip);
+      if (v < ECHO_FLOOR) return;
+      const offsetMin = !Number.isNaN(item.fxMs) ? Math.max(0, (item.fxMs - nowMs) / 60000) : idx * 5;
+      const hOffset = Math.min(2, Math.floor(offsetMin / 60));
+      const cur = hourImpacts.get(hOffset) ?? { sumMm: 0, max5m: 0 };
+      cur.sumMm += v;
+      if (v > cur.max5m) cur.max5m = v;
+      hourImpacts.set(hOffset, cur);
+    });
+    if (isSurfaceRainingNow && !hourImpacts.has(0)) {
+      hourImpacts.set(0, { sumMm: Math.max(0.2, currentPrecip), max5m: Math.max(0.12, currentPrecip / 12) });
+    }
+  }
+
+  return {
+    isSurfaceRainingNow,
+    isHighConfidenceBand,
+    hasWeakEchoOnly,
+    activePts,
+    onsetIdx,
+    stopIdx,
+    onsetPeak,
+    maxMm,
+    totalMm,
+    remainMin,
+    stopRemainMin,
+    fxClock,
+    stopClock,
+    rainWord,
+    hourImpacts,
+  };
+}
+
+/**
+ * 临期下雨播报引擎（4 级置信度分层 · 写明来源/时间弹性/动态变化）：
+ * - L1 已落雨（1km 实况）：地面已测得降雨或雷达首两格持续有效回波
+ * - L2 雷达短临（1km 雷达连续雨带）：>=15 分钟连续有效雨带靠近，措辞采用「X分钟前后有中雨靠近」并交代云团动态变化
+ * - L3 24h 高确定首雨（多源融合）：24h 逐时 prob >= 80% 或 precip >= 0.8mm/h
+ * - L4 零星弱回波：不上顶部横幅，仅在雷达卡片内静默说明
  */
 export function detectImpendingRain(
   hourly48: HourlyPoint[],
@@ -425,109 +627,57 @@ export function detectImpendingRain(
   if (!list24.length) return null;
 
   const isDrySurface = currentHumidity < 70 && currentPrecip <= 0.05;
-  const confirmedSurfaceRain = currentPrecip >= 0.2;
-  // 高确定性双锁门槛：干空气 >=0.35mm/5min，湿润空气 >=0.25mm/5min，且必须连续 >=2 个 5 分钟格点（>=10分钟）
-  // 同时必须与「地面实测已落雨」或「对应小时 24h 逐时预报判雨」交叉印证，杜绝顶部喊「10分钟后下雨」而下方 24h 全是多云
-  const highConfRadarMm = isDrySurface ? 0.35 : 0.25;
+  const band = evaluateMinutelyRainBand(minutelyRain, currentPrecip, nowMs);
 
-  // 1. 仅在「连续有效强回波 + 实况/逐小时交叉印证」双锁均通过时，才推送分钟级顶部提醒
-  if (minutelyRain?.points?.length) {
-    const activePts = minutelyRain.points
-      .slice(0, 24)
-      .map((p, origIdx) => {
-        const parsedMs = p.fxTime ? Date.parse(p.fxTime) : NaN;
-        return { p, origIdx, fxMs: Number.isFinite(parsedMs) ? parsedMs : NaN };
-      })
-      .filter((item) => Number.isNaN(item.fxMs) || item.fxMs >= nowMs - 4 * 60 * 1000);
+  // L1 & L2: 1km 实况或高置信连续雷达雨带
+  if (band.isHighConfidenceBand && band.onsetIdx >= 0) {
+    const mappedHourIdx = Math.min(list24.length - 1, Math.floor(band.remainMin / 60));
 
-    let firstIdx = -1;
-    for (let i = 0; i < activePts.length - 1; i++) {
-      if (activePts[i].p.precip >= highConfRadarMm && activePts[i + 1].p.precip >= highConfRadarMm) {
-        firstIdx = i;
-        break;
-      }
+    if (band.isSurfaceRainingNow || band.remainMin <= 1) {
+      return {
+        urgency: 'now',
+        hourIndex: 0,
+        hoursAway: 0,
+        minutesAway: 0,
+        startTimeLabel: '当前',
+        clockLabel: '现在',
+        rainText: band.rainWord,
+        badgeLabel: '1km 实况',
+        headline: `当前正在下${band.rainWord}`,
+        detail: `${band.stopClock ? `预计 ${band.stopClock} 前后渐停 · ` : ''}1km 实况监测，随云团移速微调`,
+        prob: Math.max(90, list24[0]?.prob ?? 90),
+        precip: Math.max(currentPrecip, +(band.onsetPeak * 12).toFixed(1)),
+      };
     }
 
-    if (firstIdx >= 0) {
-      const firstItem = activePts[firstIdx];
-      const rawRemainMin = !Number.isNaN(firstItem.fxMs)
-        ? Math.max(0, Math.round((firstItem.fxMs - nowMs) / 60000))
-        : firstIdx * 5;
-      const mappedHourIdx = Math.min(list24.length - 1, Math.floor(rawRemainMin / 60));
+    const timeLabel =
+      band.remainMin >= 60
+        ? `约 ${Math.floor(band.remainMin / 60)} 小时${band.remainMin % 60 >= 5 ? ` ${band.remainMin % 60} 分钟` : ''}`
+        : `${band.remainMin}分钟`;
 
-      const hourMatchesRadar = [mappedHourIdx, mappedHourIdx + 1].some((idx) => {
-        const h = list24[idx];
-        return h && isHourlyRainPoint(h) && (h.prob >= 55 || h.precip >= 0.5);
-      });
-
-      if (confirmedSurfaceRain || hourMatchesRadar) {
-        const onsetPeak = activePts
-          .slice(firstIdx, firstIdx + 3)
-          .reduce((m, item) => Math.max(m, item.p.precip), 0);
-        const peak = activePts.reduce((m, item) => Math.max(m, item.p.precip), 0);
-        const rainWord = onsetPeak >= 0.7 ? '大雨' : onsetPeak >= 0.35 ? '中雨' : '小雨';
-        const fxClock = firstItem.p.fxTime?.match(/T(\d{2}:\d{2})/)?.[1] || '';
-
-        let stopClock = '';
-        for (let i = firstIdx + 1; i < activePts.length; i++) {
-          if (
-            activePts[i].p.precip < highConfRadarMm &&
-            (i + 1 >= activePts.length || activePts[i + 1].p.precip < highConfRadarMm)
-          ) {
-            stopClock = activePts[i].p.fxTime?.match(/T(\d{2}:\d{2})/)?.[1] || '';
-            break;
-          }
-        }
-
-        if (rawRemainMin <= 1 && confirmedSurfaceRain) {
-          return {
-            urgency: 'now',
-            hourIndex: 0,
-            hoursAway: 0,
-            minutesAway: 0,
-            startTimeLabel: '当前',
-            clockLabel: '现在',
-            rainText: rainWord,
-            badgeLabel: '1km 实况降雨',
-            headline: `当前正在下${rainWord}`,
-            detail: `${stopClock ? `预计 ${stopClock} 左右渐停 · ` : ''}实测 ${currentPrecip.toFixed(1)}mm/h · 峰值 ${peak.toFixed(2)}mm/5分`,
-            prob: Math.max(85, list24[0]?.prob ?? 85),
-            precip: Math.max(currentPrecip, +(onsetPeak * 12).toFixed(1)),
-          };
-        }
-
-        if (rawRemainMin > 1) {
-          const timeLabel =
-            rawRemainMin >= 60
-              ? `约 ${Math.floor(rawRemainMin / 60)} 小时${rawRemainMin % 60 >= 5 ? ` ${rawRemainMin % 60} 分钟` : ''}后`
-              : `${rawRemainMin}分钟后`;
-          return {
-            urgency: 'radar',
-            hourIndex: mappedHourIdx,
-            hoursAway: Math.max(1, Math.round(rawRemainMin / 60)),
-            minutesAway: rawRemainMin,
-            startTimeLabel: fxClock ? `${timeLabel}(${fxClock})` : timeLabel,
-            clockLabel: fxClock || `+${rawRemainMin}分`,
-            rainText: rainWord,
-            badgeLabel: '1km降雨',
-            headline: rawRemainMin <= 4 ? `即将开始下${rainWord}` : `预计${timeLabel}下${rainWord}`,
-            detail: `${fxClock ? `预计 ${fxClock} 到达` : '雨带临近'}${stopClock ? `，约 ${stopClock} 渐停` : ''} · 与逐时预报一致`,
-            prob: Math.max(70, list24[mappedHourIdx]?.prob ?? 70),
-            precip: Math.max(list24[mappedHourIdx]?.precip ?? 0, +(onsetPeak * 12).toFixed(1)),
-          };
-        }
-      }
-    }
+    return {
+      urgency: 'radar',
+      hourIndex: mappedHourIdx,
+      hoursAway: Math.max(1, Math.round(band.remainMin / 60)),
+      minutesAway: band.remainMin,
+      startTimeLabel: band.fxClock ? `${timeLabel}前后(${band.fxClock})` : `${timeLabel}前后`,
+      clockLabel: band.fxClock || `+${band.remainMin}分`,
+      rainText: band.rainWord,
+      badgeLabel: '雷达短临',
+      headline: band.remainMin <= 4 ? `即刻前后有${band.rainWord}靠近` : `${timeLabel}前后有${band.rainWord}靠近`,
+      detail: `1km 雷达实时追踪，云团随时有变 · 建议备伞`,
+      prob: Math.max(82, list24[mappedHourIdx]?.prob ?? 82),
+      precip: Math.max(list24[mappedHourIdx]?.precip ?? 0, +(band.onsetPeak * 12).toFixed(1)),
+    };
   }
 
-  // 2. 主口径：扫描未来 24 小时逐时「高确定性首次降雨」（prob >= 60% 或 precip >= 0.4mm/h）
-  // 不把低概率不确定降水推到首屏顶部提醒，且与 24h 逐时曲线、15 天日预报严格同口径
+  // L3: 24 小时多源融合高确定性首雨（prob >= 80% 或 precip >= 0.8mm/h）
   const isHighConfHourlyRain = (h: HourlyPoint, idx: number): boolean => {
     if (!isHourlyRainPoint(h)) return false;
     if (idx === 0) {
-      return confirmedSurfaceRain || (!isDrySurface && h.precip >= 0.5 && h.prob >= 75);
+      return currentPrecip >= 0.1 || (!isDrySurface && (h.prob >= 80 || h.precip >= 0.8));
     }
-    return h.precip >= 0.4 || h.prob >= 60;
+    return h.prob >= 80 || h.precip >= 0.8;
   };
   const firstIdx = list24.findIndex((h, idx) => isHighConfHourlyRain(h, idx));
   if (firstIdx < 0) return null;
@@ -547,7 +697,7 @@ export function detectImpendingRain(
       rainText: rainWord,
       badgeLabel: '正在降雨',
       headline: `当前正在下${rainWord}`,
-      detail: `降水概率 ${target.prob}%${precipNote} · 外出记得带伞`,
+      detail: `多源概率 ${target.prob}%${precipNote} · 随云团动态微调`,
       prob: target.prob,
       precip: target.precip,
     };
@@ -564,8 +714,8 @@ export function detectImpendingRain(
     clockLabel: clock,
     rainText: rainWord,
     badgeLabel: isWithin12h ? '临期降雨' : '24h首雨',
-    headline: isWithin12h ? `预计${spoken}下${rainWord}` : `${spoken}有${rainWord}`,
-    detail: `约 ${firstIdx} 小时后 · 降水概率 ${target.prob}%${precipNote} · 记得带伞`,
+    headline: `预计${spoken}前后有${rainWord}`,
+    detail: `多源融合概率 ${target.prob}%${precipNote} · 临近以雷达回波为准`,
     prob: target.prob,
     precip: target.precip,
   };

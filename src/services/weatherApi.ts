@@ -20,6 +20,7 @@ import {
   fuseDailyForecasts,
   fuseHourlyForecasts,
   reconcileDailyWithHourly,
+  reconcileMinutelyToHourly,
   type HourlyModelsRaw,
   type PreviousRunsRaw,
 } from './fusionEngine';
@@ -364,7 +365,8 @@ export async function loadWeatherBundle(
         yesterday.aqiEstimate = clamp(Math.round(aqi.cnAqi * 0.95), 18, 180);
       }
     }
-    // Phase 1 先做日/时一致性对齐，首屏秒出即不自相矛盾
+    // Phase 1 先由高置信 1km 短临回写 24h，再做日/时一致性对齐（自动同步 15 天「今天」），三处同源不打架
+    hourly48 = reconcileMinutelyToHourly(hourly48, minutelyRain, currentPrecip);
     const p1Synced = reconcileDailyWithHourly(baseDaily16, hourly48);
     baseDaily16 = p1Synced.daily16;
     hourly48 = p1Synced.hourly48;
@@ -558,8 +560,9 @@ export async function loadWeatherBundle(
     qw?.obs?.windDir ?? null,
     resolutionKm ?? 10
   );
-  // Stage 2D: 1km+5模型逐时 与 15天日预报双向物理一致性对齐
-  const synced = reconcileDailyWithHourly(rawFusedDaily16, hourlyFused.hourly48);
+  // Stage 2D: 先用高置信 1km 短临/实况回写 24h 前两小时，再做日/时双向物理一致性对齐（同步 15 天「今天」）
+  const hourlyWithRadar = reconcileMinutelyToHourly(hourlyFused.hourly48, minutelyRain, currentPrecip);
+  const synced = reconcileDailyWithHourly(rawFusedDaily16, hourlyWithRadar);
   const fusedDaily16 = synced.daily16.map((d, i) => ({
     ...d,
     aqiEstimate: clamp(Math.round(aqi.cnAqi * (d.precip >= 2 ? 0.72 : 1) + Math.sin(i * 0.9) * 8), 18, 180),

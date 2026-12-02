@@ -63,13 +63,13 @@ export function Hourly24Strip({
   const firstRainIdx = list.findIndex(isHourlyRainPoint);
   const firstRainHour = firstRainIdx >= 0 ? list[firstRainIdx] : null;
   const firstRainWmo = firstRainHour ? getWmoInfo(firstRainHour.code) : null;
-  // 24小时卡片内的首雨条仅在「与 24h 曲线时间点一致」时复用 impendingRain 文案，绝不让未印证的分钟级雷达与下方多云曲线打架
+  // 24小时卡片内的首雨条仅在「与 24h 曲线时间点一致」且满足高确定性门槛（>=80% 或 >=0.8mm/h 或命中顶部高置信提醒）时展示
   const alignedNotice =
     impendingRain && Math.abs(impendingRain.hourIndex - firstRainIdx) <= 1 ? impendingRain : null;
   const showStripRainBanner = Boolean(
     firstRainHour &&
       firstRainWmo &&
-      (alignedNotice || firstRainHour.precip >= 0.4 || firstRainHour.prob >= 60)
+      (alignedNotice || firstRainHour.prob >= 80 || firstRainHour.precip >= 0.8)
   );
   const totalW = list.length * colW;
   const svgH = 92;

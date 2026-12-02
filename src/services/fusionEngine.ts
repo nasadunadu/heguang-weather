@@ -1,11 +1,12 @@
 import { MODEL_LIST } from '../constants/weather';
-import { detectAccurateCoolingEvents } from './weatherEvents';
+import { detectAccurateCoolingEvents, evaluateMinutelyRainBand } from './weatherEvents';
 import type { QWeatherHourlyPoint } from './qweatherApi';
 import type {
   CoolingEvent,
   Daily40Point,
   DailyForecast,
   HourlyPoint,
+  MinutelyRainData,
   ModelCalibrationStat,
   ModelDailySeries,
   ModelKey,
@@ -549,6 +550,37 @@ function isHourlyRainLike(h: HourlyPoint): boolean {
  *      若逐时几乎全干 (<0.35mm 且最大概率 <42%)，将日预报下调为阴/多云，不再误报小雨。
  *   2) 逐时已有明确有效降雨 (>=0.4mm 或概率 >=55%) 但日预报仍报晴/多云，则同步升级日预报图标与雨量。
  */
+/**
+ * 单向权威同步环（短临雷达/实况 → 24 小时逐时）：
+ * 当 1km 2h 雷达命中高置信连续雨带或地面实况已落雨时，自动将对应小时（0..2）同步升级为降雨态，
+ * 随后由 reconcileDailyWithHourly 自动向上同步 15 天「今天」为下雨，彻底消灭顶部、24h、15天三处打架。
+ */
+export function reconcileMinutelyToHourly(
+  hourly48: HourlyPoint[],
+  minutelyRain: MinutelyRainData | null,
+  currentPrecip = 0,
+  nowMs: number = Date.now()
+): HourlyPoint[] {
+  if (!hourly48.length || (!minutelyRain && currentPrecip < 0.1)) return hourly48;
+  const band = evaluateMinutelyRainBand(minutelyRain, currentPrecip, nowMs);
+  if (!band.isHighConfidenceBand || band.hourImpacts.size === 0) return hourly48;
+
+  const next = hourly48.map((h) => ({ ...h }));
+  band.hourImpacts.forEach(({ sumMm, max5m }, hOffset) => {
+    if (hOffset < 0 || hOffset >= next.length) return;
+    if (sumMm < 0.15 && max5m < 0.12) return;
+    const h = next[hOffset];
+    const radarCode = max5m >= 0.7 || sumMm >= 6 ? 65 : max5m >= 0.25 || sumMm >= 2.0 ? 63 : 61;
+    next[hOffset] = {
+      ...h,
+      code: isRainWmoCode(h.code) ? Math.max(h.code, radarCode) : radarCode,
+      precip: Math.max(h.precip, +sumMm.toFixed(1)),
+      prob: Math.max(h.prob, band.isSurfaceRainingNow && hOffset === 0 ? 95 : 85),
+    };
+  });
+  return next;
+}
+
 export function reconcileDailyWithHourly(
   daily16: DailyForecast[],
   hourly48: HourlyPoint[]

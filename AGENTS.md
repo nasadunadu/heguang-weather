@@ -40,4 +40,14 @@ Web PWA、iOS、Android **严禁各发各的版本号**，统一以 `package.jso
    - `npm run typecheck && npm run build && node --check server/regeo-proxy.mjs && npm run check:secrets`
    - iOS 布局改动必须跑完 `node work/ios-simulator-qa/sim-qa.mjs`（6 机型全 PASS）
    - Android 改动必须确认 `npx cap sync android`、签名校验（`apksigner verify`）、真机覆盖安装不丢数据，并同步更新且核验线上 `version.json`（确保旧版 App 可自动收到弹窗一键下载更新）
-3. **三端同步发布顺序**：合并到 `main` → 更新 `CHANGELOG.md` 与 `public/sw.js` → 提交并打 `vX.Y.Z` Tag → 推送 GitHub & Release（附静态包 + APK）→ 部署 `https://weather.mykkai.com/`。
+3. **三端同步发布顺序**：合并到 `main` → 更新 `CHANGELOG.md` 与 `public/sw.js` → 提交并打 `vX.Y.Z` Tag → 推送 GitHub & Release（附静态包 + APK）→ 部署 `https://weather.mykkai.com/` → 同步更新 `https://k.mykkai.com/heguang/version.json` 与 APK。
+
+---
+
+## 四、底层算法与端侧职责边界（防止多窗口各改一套判雨规则）
+
+| 责任层 | 文件边界 | 归属角色 | 硬规矩 |
+| :--- | :--- | :--- | :--- |
+| **底层气象算法与数据一致性**（三端唯一大脑） | `src/services/`（`weatherApi.ts`、`fusionEngine.ts`、`weatherEvents.ts`、`qweatherApi.ts` 等）+ `server/regeo-proxy.mjs` | **主干算法线程独占** | 所有判雨、多源融合、短临→24h→15天回写全部在 `WeatherBundle` 生成阶段一次算定；UI 组件与端壳层严禁各写一套判雨门槛 |
+| **Web / iOS PWA 表现与模拟验收** | `index.html`、`public/sw.js`、`src/styles/theme.css`、`src/components/`、`work/ios-simulator-qa/` | **主干 / Web-iOS 线** | 消费 `WeatherBundle`，负责 6 机型 iPhone 模拟器验收与线上部署 |
+| **Android 原生壳与 OTA 分发** | `android/`、`capacitor.config.ts`、`src/services/nativeBridge.ts`、`UpdateModal.tsx`、`work/download-page/` | **Android 线**（并行时必开独立 `git worktree`） | 仅做原生桥接、签名出包、真机校验与 `version.json` 更新，不动核心气象算法 |
