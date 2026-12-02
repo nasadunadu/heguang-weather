@@ -179,8 +179,9 @@ export function HomeView({
         ? 'bg-[#efe2c4] text-[#8a6525]'
         : 'bg-[#f4d8cb] text-[#9b492c]';
 
-  const heroText = atm.isDarkText ? 'text-[#182B37]' : 'text-[#F8F6F1]';
-  const heroSub = atm.isDarkText ? 'text-[#334B59]' : 'text-[#DCE7F0]';
+  // 首屏叠在水墨实景上的文字：字色加深/提亮 + hero-ink / hero-snow 贴字柔光，任何场景图下都不与背景融合
+  const heroText = atm.isDarkText ? 'text-[#14232D] hero-ink' : 'text-white hero-snow';
+  const heroSub = atm.isDarkText ? 'text-[#1E3341] hero-ink' : 'text-white hero-snow';
   const glassPill = atm.isDarkText
     ? 'border-white/75 bg-[var(--bg-pill-glass)] text-[var(--ink-primary)]'
     : 'border-white/25 bg-[#0f1f2e]/42 text-[#F6F4EE]';
@@ -192,7 +193,7 @@ export function HomeView({
         className={`absolute top-0 right-0 left-0 z-30 flex items-center justify-between gap-2 px-2.5 pt-safe-hero pb-2 transition-colors duration-200 ${
           scrolled
             ? 'border-b border-[var(--border-hairline)] bg-[rgba(245,242,235,0.95)] text-[#182B37] shadow-[0_2px_10px_-6px_rgba(24,43,55,0.12)]'
-            : `${heroText} ${atm.isDarkText ? '' : '[text-shadow:0_1px_6px_rgba(8,18,32,0.55)]'}`
+            : heroText
         }`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-0.5">
@@ -242,7 +243,7 @@ export function HomeView({
                   );
                 })}
               <span
-                className={`${cities.length > 1 ? 'ml-1' : ''} truncate text-[12px] font-medium opacity-75 ${
+                className={`${cities.length > 1 ? 'ml-1' : ''} truncate text-[12px] font-medium ${
                   scrolled ? 'text-[#334B59]' : heroSub
                 }`}
               >
@@ -380,21 +381,21 @@ export function HomeView({
               </span>
             </div>
 
-            <div className={`mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[16px] ${heroSub}`}>
+            <div className={`mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[16px] font-medium ${heroSub}`}>
               <span>最高 {Math.round(today.tmax)}°</span>
               <span>最低 {Math.round(today.tmin)}°</span>
-              <span className="opacity-45">|</span>
+              <span className="opacity-60">|</span>
               <span>体感 {Math.round(current.apparent)}°</span>
             </div>
 
-            <div className={`mt-1.5 flex items-center gap-2.5 text-[15px] ${heroSub}`}>
+            <div className={`mt-1.5 flex items-center gap-2.5 text-[15px] font-medium ${heroSub}`}>
               <span>
                 {windDirToZh(current.windDir)} {windSpeedToLevel(current.windSpeed)}级
               </span>
-              <span className="opacity-45">|</span>
+              <span className="opacity-60">|</span>
               <span>湿度 {current.humidity}%</span>
               {current.obsAnchored && (
-                <span className="rounded-full bg-white/75 px-2 py-0.5 text-[12px] text-[var(--accent-celadon)]">
+                <span className="rounded-full bg-white/90 px-2 py-0.5 text-[12px] font-medium text-[var(--accent-celadon-deep)] [text-shadow:none]">
                   {current.resolutionKm && current.resolutionKm <= 2 ? '1km 实况' : '实况校准'}
                 </span>
               )}
@@ -416,8 +417,8 @@ export function HomeView({
               <span>
                 {aqi.level} {aqi.cnAqi}
               </span>
-              <span className="opacity-40">·</span>
-              <span className="opacity-85">PM2.5 {aqi.pm25}</span>
+              <span className="opacity-50">·</span>
+              <span>PM2.5 {aqi.pm25}</span>
             </button>
           </div>
         </div>

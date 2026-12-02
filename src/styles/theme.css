@@ -18,19 +18,21 @@
 
   --ink-primary: #1c2e3a;
   --ink-secondary: #536673;
-  --ink-muted: #84939e;
+  /* 辅助文字：在宣纸底 #f5f2eb 上对比度 ≥ 4.5（WCAG AA），原 #84939e 仅 2.8 */
+  --ink-muted: #5f6e78;
 
   --accent-celadon: #2a6478;
   --accent-celadon-deep: #1e4d5e;
   --accent-celadon-soft: #e6f0f3;
-  --accent-terracotta: #c86d44;
+  /* 强调色在浅底上作文字时同样达到可读对比；作按钮底色时白字也更清晰 */
+  --accent-terracotta: #b25f3a;
   --accent-terracotta-soft: #f7eae3;
   --accent-seal: #b54938;
-  --accent-ochre: #c69648;
+  --accent-ochre: #a87a2f;
   --accent-ochre-soft: #f4ebd8;
-  --accent-jade: #4e8c74;
+  --accent-jade: #3f7a63;
   --accent-jade-soft: #e5f1ec;
-  --accent-plum: #7c6794;
+  --accent-plum: #6f5a87;
   --accent-plum-soft: #f0ebf6;
 
   --shadow-card: 0 2px 10px -4px rgba(28, 46, 58, 0.06), 0 1px 2px rgba(28, 46, 58, 0.03);
@@ -99,6 +101,29 @@
 
 .font-serif-editorial {
   font-family: var(--font-serif);
+}
+
+/* 首屏水墨画境上的文字可读性保障：背景图明暗不均（屋顶/水面/天空），单靠字色无法保证对比，
+ * 用多层贴字柔光把文字周围局部提亮（深色字）或压暗（浅色字），不加任何整块渐变遮罩 */
+.hero-ink {
+  text-shadow:
+    0 0 1px rgba(255, 255, 255, 0.95),
+    0 0 4px rgba(255, 255, 255, 0.9),
+    0 0 12px rgba(255, 255, 255, 0.72),
+    0 0 22px rgba(255, 255, 255, 0.45);
+}
+.hero-ink svg {
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 8px rgba(255, 255, 255, 0.6));
+}
+.hero-snow {
+  text-shadow:
+    0 0 1px rgba(5, 12, 20, 0.95),
+    0 0 3px rgba(5, 12, 20, 0.85),
+    0 1px 8px rgba(5, 12, 20, 0.72),
+    0 0 18px rgba(5, 12, 20, 0.55);
+}
+.hero-snow svg {
+  filter: drop-shadow(0 1px 3px rgba(5, 12, 20, 0.65));
 }
 
 .paper-card {
