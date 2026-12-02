@@ -3,6 +3,14 @@
   "version": "1.0.0",
   "description": "和光天气 · 零广告 1km 格点与全球六大数值/AI 模型融合专业气象 PWA",
   "license": "MIT",
+  "homepage": "https://weather.mykkai.com/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nasadunadu/heguang-weather.git"
+  },
+  "bugs": {
+    "url": "https://github.com/nasadunadu/heguang-weather/issues"
+  },
   "type": "module",
   "keywords": [
     "weather",

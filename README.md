@@ -11,15 +11,37 @@
 
 <p align="center">
   <a href="https://weather.mykkai.com/">在线体验</a> ·
+  <a href="#立即使用与下载安装">下载与安装</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#自托管与安全部署">自托管部署</a> ·
+  <a href="https://github.com/nasadunadu/heguang-weather/releases">Release 下载</a> ·
   <a href="./SECURITY.md">安全架构</a> ·
   <a href="./LICENSE">MIT 协议</a>
 </p>
 
+<p align="center">
+  <a href="https://weather.mykkai.com/"><img src="https://img.shields.io/badge/Live%20Demo-weather.mykkai.com-2E6B5E?style=flat-square" alt="Live Demo" /></a>
+  <a href="https://github.com/nasadunadu/heguang-weather/releases/latest"><img src="https://img.shields.io/badge/Release-v1.0.0-1D4ED8?style=flat-square" alt="Release v1.0.0" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Zero%20Ads-Zero%20VIP-D97706?style=flat-square" alt="Zero Ads Zero VIP" />
+  <img src="https://img.shields.io/badge/React%2019-TypeScript%205.8-38BDF8?style=flat-square" alt="React 19 TypeScript 5.8" />
+</p>
+
+---
+
+## 立即使用与下载安装
+
+1. **直接在线体验（推荐，零安装）**：访问 [https://weather.mykkai.com/](https://weather.mykkai.com/) 即可直接使用完整功能。
+2. **手机安装到桌面（推荐，原生级全屏 PWA 体验）**：
+   - **iPhone / iPad（Safari）**：打开 [https://weather.mykkai.com/](https://weather.mykkai.com/) → 点击底部分享按钮 → **「添加到主屏幕」**（已完成 iOS 独立桌面模式、灵动岛安全区与底部视口适配，无顶部遮罩渐变干扰）。
+   - **Android（Chrome / Edge 等）**：打开 [https://weather.mykkai.com/](https://weather.mykkai.com/) → 点击浏览器弹出的 **「安装应用」** 或菜单中的 **「添加到主屏幕」**。
+3. **下载静态构建包直接部署**：前往 [GitHub Releases](https://github.com/nasadunadu/heguang-weather/releases/latest) 下载 `heguang-weather-v1.0.0-dist.tar.gz`，解压到任意 Nginx / Cloudflare Pages / Vercel / 静态空间即可纯静态开箱运行（无需 Node.js 编译，免 API Key）。
+
 ---
 
 ## 核心特性
+
+- **东方四时画境与 9 态动态天气图标**：覆盖晴、多云、阴、轻雾、小雨/暴雨、雷电、降雪、大风、星夜全态独立 SVG 动效，纯净无顶部渐变遮罩。
 
 - **六大权威模型融合 + 5 天实况动态纠偏**：并行拉取 `ECMWF IFS`、`ECMWF AIFS`、`CMA GRAPES`、`JMA`、`NOAA GFS`、`DWD ICON`，基于贝叶斯模型平均（BMA）结合近 5 日 Previous-Runs 实况偏差动态调权，并自动完成日预报与逐小时降水一致性校验。
 - **1km 格点实况与 2 小时雷达短临**（接入和风天气后端代理时自动激活）：1km 实时气象锚定、5 分钟粒度降雨雷达、官方灾害预警与国控空气质量（CN AQI）。
@@ -58,7 +80,7 @@ flowchart LR
 ### 1. 安装依赖并启动前端开发服务
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/nasadunadu/heguang-weather.git
 cd heguang-weather
 npm install
 npm run dev
