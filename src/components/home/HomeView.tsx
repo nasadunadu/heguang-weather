@@ -159,7 +159,7 @@ export function HomeView({
 
         {/* 顶栏：+ 城市抽屉 + 城市名 & 稳定圆点（纯净直透背景、无顶部渐变白边） + 定位/刷新/设置 */}
         <div
-          className={`relative z-10 flex items-center justify-between px-3 pt-safe ${heroText} ${
+          className={`relative z-10 flex items-center justify-between px-3 pt-safe-hero ${heroText} ${
             atm.isDarkText ? '' : '[text-shadow:0_1px_6px_rgba(8,18,32,0.55)]'
           }`}
         >
@@ -246,7 +246,7 @@ export function HomeView({
         {/* 单独高悬于右上方开阔天空的大号艺术天气 ICON 图腾（太阳/多云/阴云/下雨/雷电/下雪/大风/雾/星月） */}
         <div
           className="pointer-events-none absolute right-6 z-[9]"
-          style={{ top: 'calc(var(--safe-top-offset, 12px) + 64px)' }}
+          style={{ top: 'calc(var(--safe-top-offset, 12px) + var(--hero-emblem-top-extra, 64px))' }}
         >
           <HeroWeatherEmblem
             code={current.code}

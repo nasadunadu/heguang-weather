@@ -43,6 +43,7 @@ export function WeatherIcon({
           stroke="#D99842"
           strokeWidth="1.8"
           strokeLinecap="round"
+          className={animated ? 'wx-spin' : ''}
         >
           <line x1="16" y1="4.5" x2="16" y2="7.2" />
           <line x1="16" y1="24.8" x2="16" y2="27.5" />
@@ -98,7 +99,7 @@ export function WeatherIcon({
           className={animated ? 'wx-float' : ''}
         />
         {kind === 'fog' && (
-          <g stroke="#9EB0BC" strokeWidth="1.6" strokeLinecap="round">
+          <g stroke="#9EB0BC" strokeWidth="1.6" strokeLinecap="round" className={animated ? 'wx-float' : ''}>
             <line x1="8" y1="25.8" x2="22" y2="25.8" />
             <line x1="11" y1="28.6" x2="24" y2="28.6" />
           </g>

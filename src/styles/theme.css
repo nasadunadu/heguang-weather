@@ -38,6 +38,8 @@
 
   --target-size: 32px;
   --safe-top-offset: max(12px, env(safe-area-inset-top, 0px));
+  --hero-top-extra: 6px;
+  --hero-emblem-top-extra: 64px;
   --ios-standalone-gap: 0px;
   --font-serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -47,10 +49,14 @@
 @media (display-mode: standalone) {
   :root {
     --safe-top-offset: max(44px, env(safe-area-inset-top, 0px));
+    --hero-top-extra: 22px;
+    --hero-emblem-top-extra: 80px;
   }
 }
 [data-standalone="true"] {
   --safe-top-offset: max(44px, env(safe-area-inset-top, 0px));
+  --hero-top-extra: 22px;
+  --hero-emblem-top-extra: 80px;
 }
 
 /* iOS 26/27 Standalone 顶部系统渐进模糊（Progressive Blur）消除层：
@@ -195,6 +201,9 @@ dialog.wg-dialog[open] {
 .pt-safe {
   padding-top: calc(var(--safe-top-offset, 12px) + 6px);
 }
+.pt-safe-hero {
+  padding-top: calc(var(--safe-top-offset, 12px) + var(--hero-top-extra, 6px));
+}
 .pb-safe-tab {
   padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
 }
@@ -267,10 +276,149 @@ dialog.wg-dialog[open] {
 
 @media (prefers-reduced-motion: reduce) {
   .wx-spin, .wx-float, .wx-rain-1, .wx-rain-2, .wx-rain-3,
-  .wx-snow-1, .wx-snow-2, .wx-snow-3, .wx-twinkle, .wx-flash {
+  .wx-snow-1, .wx-snow-2, .wx-snow-3, .wx-twinkle, .wx-flash,
+  .hero-sun-spin, .hero-sun-breathe, .hero-sun-core, .hero-bokeh-1, .hero-bokeh-2,
+  .hero-fog-sun, .hero-fog-1, .hero-fog-2, .hero-fog-3,
+  .hero-cloud-drift, .hero-cloud-drift-rev,
+  .hero-rain-1, .hero-rain-2, .hero-rain-3, .hero-rain-4,
+  .hero-rain-fast-1, .hero-rain-fast-2, .hero-rain-fast-3, .hero-rain-fast-4,
+  .hero-lightning,
+  .hero-snow-spin, .hero-snow-sway, .hero-snow-f1, .hero-snow-f2, .hero-snow-f3, .hero-snow-f4,
+  .hero-wind-1, .hero-wind-2, .hero-wind-3, .hero-leaf-1, .hero-leaf-2,
+  .hero-moon-rock, .hero-star-1, .hero-star-2, .hero-star-3 {
     animation: none !important;
   }
 }
+
+/* ==================== HeroWeatherEmblem 全天象微动效（iOS WebKit fill-box 安全轴） ==================== */
+@keyframes hero-sun-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes hero-sun-breathe {
+  0%, 100% { transform: scale(0.93); opacity: 0.68; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+@keyframes hero-sun-core {
+  0%, 100% { transform: scale(0.97); }
+  50% { transform: scale(1.03); }
+}
+@keyframes hero-bokeh-float {
+  0%, 100% { transform: translateY(0px) scale(0.88); opacity: 0.45; }
+  50% { transform: translateY(-4px) scale(1.15); opacity: 0.9; }
+}
+@keyframes hero-fog-sun {
+  0%, 100% { transform: translateY(0px); opacity: 0.58; }
+  50% { transform: translateY(-3.5px); opacity: 0.88; }
+}
+@keyframes hero-fog-1 {
+  0%, 100% { transform: translateX(-5px); opacity: 0.52; }
+  50% { transform: translateX(6px); opacity: 0.9; }
+}
+@keyframes hero-fog-2 {
+  0%, 100% { transform: translateX(6px); opacity: 0.45; }
+  50% { transform: translateX(-6px); opacity: 0.82; }
+}
+@keyframes hero-fog-3 {
+  0%, 100% { transform: translateX(-4px); opacity: 0.35; }
+  50% { transform: translateX(5px); opacity: 0.72; }
+}
+@keyframes hero-cloud-drift {
+  0%, 100% { transform: translate(0px, 0px); }
+  50% { transform: translate(3px, -1.8px); }
+}
+@keyframes hero-cloud-drift-rev {
+  0%, 100% { transform: translate(0px, 0px); }
+  50% { transform: translate(-3.5px, 1.5px); }
+}
+@keyframes hero-rain-drop {
+  0% { transform: translate(2px, -8px); opacity: 0; }
+  18% { opacity: 1; }
+  78% { opacity: 0.92; }
+  100% { transform: translate(-5px, 15px); opacity: 0; }
+}
+@keyframes hero-lightning {
+  0%, 58%, 100% { opacity: 0.28; transform: scale(0.96); }
+  63% { opacity: 1; transform: scale(1.06); }
+  69% { opacity: 0.35; transform: scale(0.98); }
+  75% { opacity: 1; transform: scale(1.04); }
+  84% { opacity: 0.3; transform: scale(0.97); }
+}
+@keyframes hero-snow-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes hero-snow-sway {
+  0%, 100% { transform: translate(-2.5px, -1.5px); }
+  50% { transform: translate(2.5px, 2.5px); }
+}
+@keyframes hero-snow-fall {
+  0% { transform: translate(0px, -6px); opacity: 0; }
+  20% { transform: translate(3px, 1px); opacity: 1; }
+  65% { transform: translate(-3px, 10px); opacity: 0.92; }
+  100% { transform: translate(2px, 18px); opacity: 0; }
+}
+@keyframes hero-wind-stream {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes hero-leaf-fly {
+  0% { transform: translate(-22px, -4px) rotate(-18deg); opacity: 0; }
+  18% { opacity: 0.95; }
+  55% { transform: translate(-2px, 3px) rotate(18deg); opacity: 0.95; }
+  85% { opacity: 0.8; }
+  100% { transform: translate(14px, -4px) rotate(58deg); opacity: 0; }
+}
+@keyframes hero-moon-rock {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes hero-star-twinkle {
+  0%, 100% { transform: scale(0.75); opacity: 0.35; }
+  50% { transform: scale(1.25); opacity: 1; }
+}
+
+.hero-sun-spin { transform-box: fill-box; transform-origin: center; animation: hero-sun-spin 14s linear infinite; }
+.hero-sun-breathe { transform-box: fill-box; transform-origin: center; animation: hero-sun-breathe 3.6s ease-in-out infinite; }
+.hero-sun-core { transform-box: fill-box; transform-origin: center; animation: hero-sun-core 3.6s ease-in-out infinite; }
+.hero-bokeh-1 { transform-box: fill-box; transform-origin: center; animation: hero-bokeh-float 3s ease-in-out infinite; }
+.hero-bokeh-2 { transform-box: fill-box; transform-origin: center; animation: hero-bokeh-float 3.8s ease-in-out 0.9s infinite; }
+
+.hero-fog-sun { transform-box: fill-box; transform-origin: center; animation: hero-fog-sun 4.2s ease-in-out infinite; }
+.hero-fog-1 { animation: hero-fog-1 4.2s ease-in-out infinite; }
+.hero-fog-2 { animation: hero-fog-2 5s ease-in-out infinite; }
+.hero-fog-3 { animation: hero-fog-3 3.6s ease-in-out infinite; }
+
+.hero-cloud-drift { animation: hero-cloud-drift 4.6s ease-in-out infinite; }
+.hero-cloud-drift-rev { animation: hero-cloud-drift-rev 5.4s ease-in-out infinite; }
+
+.hero-rain-1 { animation: hero-rain-drop 1.15s linear infinite; }
+.hero-rain-2 { animation: hero-rain-drop 1.15s linear 0.38s infinite; }
+.hero-rain-3 { animation: hero-rain-drop 1.15s linear 0.76s infinite; }
+.hero-rain-4 { animation: hero-rain-drop 1s linear 0.56s infinite; }
+.hero-rain-fast-1 { animation: hero-rain-drop 0.9s linear infinite; }
+.hero-rain-fast-2 { animation: hero-rain-drop 0.9s linear 0.3s infinite; }
+.hero-rain-fast-3 { animation: hero-rain-drop 0.9s linear 0.6s infinite; }
+.hero-rain-fast-4 { animation: hero-rain-drop 0.9s linear 0.45s infinite; }
+.hero-lightning { transform-box: fill-box; transform-origin: center; animation: hero-lightning 2.6s ease-in-out infinite; }
+
+.hero-snow-spin { transform-box: fill-box; transform-origin: center; animation: hero-snow-spin 7.5s linear infinite; }
+.hero-snow-sway { animation: hero-snow-sway 3.4s ease-in-out infinite; }
+.hero-snow-f1 { animation: hero-snow-fall 2.4s ease-in-out infinite; }
+.hero-snow-f2 { animation: hero-snow-fall 2.6s ease-in-out 0.65s infinite; }
+.hero-snow-f3 { animation: hero-snow-fall 2.2s ease-in-out 1.25s infinite; }
+.hero-snow-f4 { animation: hero-snow-fall 2.7s ease-in-out 1.85s infinite; }
+
+.hero-wind-1 { stroke-dasharray: 64 36; animation: hero-wind-stream 1.75s linear infinite; }
+.hero-wind-2 { stroke-dasharray: 64 36; animation: hero-wind-stream 1.45s linear 0.35s infinite; }
+.hero-wind-3 { stroke-dasharray: 64 36; animation: hero-wind-stream 2s linear 0.7s infinite; }
+.hero-leaf-1 { transform-box: fill-box; transform-origin: center; animation: hero-leaf-fly 2.1s ease-in-out infinite; }
+.hero-leaf-2 { transform-box: fill-box; transform-origin: center; animation: hero-leaf-fly 2.4s ease-in-out 1.05s infinite; }
+
+.hero-moon-rock { transform-box: fill-box; transform-origin: center; animation: hero-moon-rock 5.2s ease-in-out infinite; }
+.hero-star-1 { transform-box: fill-box; transform-origin: center; animation: hero-star-twinkle 2.2s ease-in-out infinite; }
+.hero-star-2 { transform-box: fill-box; transform-origin: center; animation: hero-star-twinkle 2.9s ease-in-out 0.7s infinite; }
+.hero-star-3 { transform-box: fill-box; transform-origin: center; animation: hero-star-twinkle 3.4s ease-in-out 1.3s infinite; }
 
 /* Desktop iPhone 16 Pro showcase frame (402 x 874 pt ratio) */
 @media (min-width: 520px) {
