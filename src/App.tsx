@@ -1,4 +1,4 @@
-import { Calendar, CalendarRange, Layers, Sun } from 'lucide-react';
+import { Calendar, CalendarRange, Sparkles, Sun } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Day15View } from './components/day15/Day15View';
@@ -8,13 +8,25 @@ import { AndroidInstallPrompt } from './components/modals/AndroidInstallPrompt';
 import { CityDrawer } from './components/modals/CityDrawer';
 import { HourlyDetailModal } from './components/modals/HourlyDetailModal';
 import { SettingsModal } from './components/modals/SettingsModal';
-import { MultiSourceView } from './components/multisource/MultiSourceView';
+import { UpdateModal } from './components/modals/UpdateModal';
+import { ScenicView } from './components/scenic/ScenicView';
 import { resolveAtmosphere } from './constants/atmosphere';
 import { useAppState } from './hooks/useAppState';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { useSwipeBack } from './hooks/useSwipeBack';
+import {
+  checkForAppUpdate,
+  getSkippedUpdateCode,
+  isNativeAndroid,
+  isNativeApp,
+  markUpdateCodeSkipped,
+  openNativeDownloadUrl,
+  registerNativeBackHandler,
+  syncNativeSystemBars,
+  type AppUpdateInfo,
+} from './services/nativeBridge';
 
-type TabId = 'home' | 'day15' | 'day40' | 'multi';
+type TabId = 'home' | 'day15' | 'day40' | 'scenic';
 
 export default function App() {
   const {
@@ -34,6 +46,7 @@ export default function App() {
     loadingById,
     locating,
     geoNotice,
+    setGeoNotice,
     refreshWeather,
     locateCurrentPosition,
   } = useAppState();
@@ -44,6 +57,9 @@ export default function App() {
   const [hourlyOpen, setHourlyOpen] = useState(false);
   const [citiesOpen, setCitiesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const {
     env: pwaEnv,
@@ -57,7 +73,14 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme);
+    const nativeAndroid = isNativeAndroid();
+    if (nativeAndroid) {
+      document.documentElement.setAttribute('data-platform', 'android-native');
+    } else {
+      document.documentElement.removeAttribute('data-platform');
+    }
     const isStandalone =
+      nativeAndroid ||
       window.matchMedia('(display-mode: standalone)').matches ||
       Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
     document.documentElement.setAttribute('data-standalone', isStandalone ? 'true' : 'false');
@@ -70,14 +93,22 @@ export default function App() {
     const syncStandaloneGap = () => {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (!isIos || !isStandalone || window.innerWidth > window.screen.width) {
+      if (!isIos || !isStandalone || window.innerWidth > window.innerHeight) {
         document.documentElement.style.setProperty('--ios-standalone-gap', '0px');
+        document.documentElement.style.removeProperty('--ios-standalone-height');
         return;
       }
-      // iOS 26/27 Standalone + black-translucent 下 innerHeight 常比 screen.height 少一个 safe-area-inset-top（如 62pt）
-      const rawGap = Math.round(window.screen.height - window.innerHeight);
+      // iOS 26/27 Standalone 旧桌面图标下 innerHeight 常比 screen.height 少一个 safe-area-inset-top（如 62pt）
+      // 仅在 .mobile-full-shell 单点锁定精确物理屏高，绝不在 html/body 与壳层重复累加导致底栏被挤出视口
+      const physicalHeight = Math.round(window.screen.height);
+      const rawGap = Math.round(physicalHeight - window.innerHeight);
       const gap = rawGap > 0 && rawGap <= 96 ? rawGap : 0;
       document.documentElement.style.setProperty('--ios-standalone-gap', `${gap}px`);
+      if (gap > 0) {
+        document.documentElement.style.setProperty('--ios-standalone-height', `${physicalHeight}px`);
+      } else {
+        document.documentElement.style.removeProperty('--ios-standalone-height');
+      }
     };
 
     syncStandaloneGap();
@@ -112,6 +143,7 @@ export default function App() {
     document.documentElement.style.backgroundColor = topThemeColor;
     document.body.style.backgroundColor = topThemeColor;
     document.documentElement.style.colorScheme = isDarkTop ? 'dark' : 'light';
+    void syncNativeSystemBars(isDarkTop);
   }, [topThemeColor, isDarkTop]);
 
   const navigateTo = useCallback((next: TabId) => {
@@ -124,6 +156,10 @@ export default function App() {
   }, []);
 
   const goBack = useCallback(() => {
+    if (updateOpen) {
+      setUpdateOpen(false);
+      return;
+    }
     if (hourlyOpen) {
       setHourlyOpen(false);
       return;
@@ -146,9 +182,58 @@ export default function App() {
       return nextStack;
     });
     subScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [citiesOpen, hourlyOpen, settingsOpen]);
+  }, [citiesOpen, hourlyOpen, settingsOpen, updateOpen]);
 
   const canGoBack = tab !== 'home' || navStack.length > 1;
+
+  // 安卓原生端启动后静默检查一次新版本（延迟 2.2s，绝不影响冷启速度）
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    const timer = window.setTimeout(() => {
+      void checkForAppUpdate().then((res) => {
+        if (res && res.hasUpdate && res.latestCode !== getSkippedUpdateCode()) {
+          setUpdateInfo(res);
+          setUpdateOpen(true);
+        }
+      });
+    }, 2200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handleManualCheckUpdate = useCallback(async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const res = await checkForAppUpdate();
+      if (!res) {
+        setGeoNotice('暂未连上更新服务，请稍后重试');
+        return;
+      }
+      if (res.hasUpdate) {
+        setSettingsOpen(false);
+        setUpdateInfo(res);
+        setUpdateOpen(true);
+      } else {
+        setGeoNotice(`当前已是最新版本（v${res.currentVersion}）`);
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }, [checkingUpdate, setGeoNotice]);
+
+  // 接管安卓原生侧滑返回 / 返回键（优先关弹窗与子页，首页二次侧滑退出）
+  useEffect(() => {
+    return registerNativeBackHandler(
+      () => {
+        if (updateOpen || hourlyOpen || citiesOpen || settingsOpen || tab !== 'home') {
+          goBack();
+          return true;
+        }
+        return false;
+      },
+      () => setGeoNotice('再滑一次退出和光天气')
+    );
+  }, [citiesOpen, goBack, hourlyOpen, setGeoNotice, settingsOpen, tab, updateOpen]);
 
   const { dragOffset, handlers: swipeHandlers } = useSwipeBack({
     enabled: tab !== 'home' && !hourlyOpen && !citiesOpen && !settingsOpen,
@@ -170,7 +255,7 @@ export default function App() {
     { id: 'home', label: '今日', icon: Sun },
     { id: 'day15', label: '15天', icon: Calendar },
     { id: 'day40', label: '40天', icon: CalendarRange },
-    { id: 'multi', label: '多源', icon: Layers },
+    { id: 'scenic', label: '观景', icon: Sparkles },
   ];
 
   const appInner = (
@@ -225,7 +310,7 @@ export default function App() {
               onOpenHourlyDetail={() => setHourlyOpen(true)}
               onGoDay15={handleGoDay15}
               onGoDay40={() => navigateTo('day40')}
-              onGoMultiSource={() => navigateTo('multi')}
+              onGoScenic={() => navigateTo('scenic')}
             />
           </div>
         ) : (
@@ -248,7 +333,7 @@ export default function App() {
                 onOpenCities={() => setCitiesOpen(true)}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onRefresh={() => refreshWeather(true)}
-                onGoMultiSource={() => navigateTo('multi')}
+                onGoScenic={() => navigateTo('scenic')}
               />
             )}
 
@@ -264,8 +349,8 @@ export default function App() {
               />
             )}
 
-            {tab === 'multi' && (
-              <MultiSourceView
+            {tab === 'scenic' && (
+              <ScenicView
                 bundle={bundle}
                 canGoBack={canGoBack}
                 loading={loading}
@@ -273,6 +358,7 @@ export default function App() {
                 onOpenCities={() => setCitiesOpen(true)}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onRefresh={() => refreshWeather(true)}
+                onQuickAddCity={addCity}
               />
             )}
           </div>
@@ -336,9 +422,36 @@ export default function App() {
         pwaInstalled={pwaInstalled}
         canNativeInstall={canNativeInstall}
         androidGuide={androidGuide}
+        checkingUpdate={checkingUpdate}
+        onCheckUpdate={handleManualCheckUpdate}
         onTriggerNativeInstall={triggerNativeInstall}
         onSave={updateSettings}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      {/* 安卓新版本检测与一键下载更新弹窗 */}
+      <UpdateModal
+        open={updateOpen}
+        info={updateInfo}
+        onDownload={() => {
+          if (updateInfo?.apkUrl) {
+            setUpdateOpen(false);
+            setGeoNotice('正在拉起浏览器下载新版本安装包...');
+            void openNativeDownloadUrl(updateInfo.apkUrl);
+          }
+        }}
+        onOpenPage={() => {
+          if (updateInfo?.pageUrl) {
+            setUpdateOpen(false);
+            void openNativeDownloadUrl(updateInfo.pageUrl);
+          }
+        }}
+        onSkip={() => {
+          if (updateInfo?.latestCode) {
+            markUpdateCodeSkipped(updateInfo.latestCode);
+          }
+          setUpdateOpen(false);
+        }}
       />
 
       {/* 安卓浏览器专属：原生一键安装 + 微信/国产浏览器智能分流轻提示 */}
@@ -351,7 +464,7 @@ export default function App() {
     </div>
   );
 
-  if (settings.showDesktopFrame) {
+  if (settings.showDesktopFrame && !isNativeApp()) {
     return (
       <MotionConfig reducedMotion="user">
         <div className="ios-blur-fix" style={{ backgroundColor: topThemeColor }} aria-hidden="true" />

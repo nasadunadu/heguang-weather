@@ -34,6 +34,9 @@ jobs:
       - name: Verify proxy syntax
         run: node --check server/regeo-proxy.mjs
 
+      - name: Verify cross-platform version sync
+        run: npm run check:version
+
       - name: Secret & sensitive string scan
         run: npm run check:secrets
 

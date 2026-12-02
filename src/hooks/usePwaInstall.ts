@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { isNativeApp } from '../services/nativeBridge';
 
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -13,6 +14,7 @@ export type AndroidBrand = 'huawei' | 'honor' | 'xiaomi' | 'oppo' | 'vivo' | 'sa
 export interface PwaEnvInfo {
   os: PwaOs;
   isStandalone: boolean;
+  isNativeApp?: boolean;
   inApp: InAppKind;
   androidBrand: AndroidBrand;
   brandLabel: string;
@@ -31,6 +33,7 @@ function detectRawEnv(): PwaEnvInfo {
     return {
       os: 'desktop',
       isStandalone: false,
+      isNativeApp: false,
       inApp: null,
       androidBrand: 'other',
       brandLabel: '安卓手机',
@@ -39,7 +42,9 @@ function detectRawEnv(): PwaEnvInfo {
   }
 
   const ua = navigator.userAgent || '';
+  const nativeApp = isNativeApp();
   const isStandalone =
+    nativeApp ||
     window.matchMedia('(display-mode: standalone)').matches ||
     Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
 
@@ -76,8 +81,9 @@ function detectRawEnv(): PwaEnvInfo {
     brandLabel = '三星';
   }
 
-  let browserLabel = '当前浏览器';
-  if (inApp === 'wechat') browserLabel = '微信内置浏览器';
+  let browserLabel = nativeApp ? '安卓原生客户端' : '当前浏览器';
+  if (nativeApp) browserLabel = '安卓原生客户端';
+  else if (inApp === 'wechat') browserLabel = '微信内置浏览器';
   else if (inApp === 'qq') browserLabel = 'QQ 内置浏览器';
   else if (inApp === 'dingtalk') browserLabel = '钉钉内置浏览器';
   else if (/EdgA|EdgiOS|Edg\//i.test(ua)) browserLabel = 'Edge 浏览器';
@@ -91,7 +97,7 @@ function detectRawEnv(): PwaEnvInfo {
   else if (/CriOS|Chrome\//i.test(ua)) browserLabel = 'Chrome 浏览器';
   else if (/Safari\//i.test(ua) && isIos) browserLabel = 'Safari 浏览器';
 
-  return { os, isStandalone, inApp, androidBrand, brandLabel, browserLabel };
+  return { os, isStandalone, isNativeApp: nativeApp, inApp, androidBrand, brandLabel, browserLabel };
 }
 
 export function getAndroidInstallGuide(env: PwaEnvInfo): AndroidInstallGuide {

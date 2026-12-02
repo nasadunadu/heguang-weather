@@ -1,5 +1,6 @@
 import type { AirQuality, MinutelyRainData, WeatherAlert } from '../types/weather';
 import { computeCnAqi } from '../utils/format';
+import { fetchAppApiJson } from './nativeBridge';
 
 export interface QWeatherObs {
   temp: number;
@@ -103,40 +104,34 @@ export async function fetchQWeatherOverlay(
 
   const t0 = performance.now();
 
-  // 1. 首选同源服务端 /api/qweather 代理
+  // 1. 首选服务端 /api/qweather 代理（Web 同源 / Android 原生走 CapacitorHttp）
   try {
-    const res = await fetch(`/api/qweather?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, {
-      headers: { 'X-Requested-With': 'HeguangWeather' },
-      signal: AbortSignal.timeout(4800),
-    });
-    if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-      const json = (await res.json()) as {
-        available?: boolean;
-        obs?: QWeatherObs | null;
-        hourly24?: QWeatherHourlyPoint[];
-        minutely?: MinutelyRainData | null;
-        alerts?: WeatherAlert[];
-        aqi?: { cnAqi?: number; pm25?: number | null; pm10?: number | null; ozone?: number | null; no2?: number | null } | null;
-        gridMeta?: { resolutionKm?: number; radarMode?: 'active' | 'eco' };
-        cached?: boolean;
+    const json = await fetchAppApiJson<{
+      available?: boolean;
+      obs?: QWeatherObs | null;
+      hourly24?: QWeatherHourlyPoint[];
+      minutely?: MinutelyRainData | null;
+      alerts?: WeatherAlert[];
+      aqi?: { cnAqi?: number; pm25?: number | null; pm10?: number | null; ozone?: number | null; no2?: number | null } | null;
+      gridMeta?: { resolutionKm?: number; radarMode?: 'active' | 'eco' };
+      cached?: boolean;
+    }>(`/api/qweather?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, 4800);
+    if (json?.available) {
+      const obs = json.obs ?? null;
+      const resolutionKm = json.gridMeta?.resolutionKm ?? obs?.resolutionKm ?? 1;
+      const radarMode = json.gridMeta?.radarMode ?? json.minutely?.radarMode;
+      return {
+        obs,
+        obsTemp: obs && Number.isFinite(obs.temp) ? obs.temp : null,
+        hourly24: Array.isArray(json.hourly24) ? json.hourly24 : [],
+        minutely: json.minutely ? { ...json.minutely, gridKm: json.minutely.gridKm ?? 1, radarMode } : null,
+        alerts: Array.isArray(json.alerts) ? json.alerts : [],
+        aqi: buildCnAqiFromRaw(json.aqi ?? null),
+        resolutionKm,
+        radarMode,
+        ms: Math.round(performance.now() - t0),
+        cached: Boolean(json.cached),
       };
-      if (json?.available) {
-        const obs = json.obs ?? null;
-        const resolutionKm = json.gridMeta?.resolutionKm ?? obs?.resolutionKm ?? 1;
-        const radarMode = json.gridMeta?.radarMode ?? json.minutely?.radarMode;
-        return {
-          obs,
-          obsTemp: obs && Number.isFinite(obs.temp) ? obs.temp : null,
-          hourly24: Array.isArray(json.hourly24) ? json.hourly24 : [],
-          minutely: json.minutely ? { ...json.minutely, gridKm: json.minutely.gridKm ?? 1, radarMode } : null,
-          alerts: Array.isArray(json.alerts) ? json.alerts : [],
-          aqi: buildCnAqiFromRaw(json.aqi ?? null),
-          resolutionKm,
-          radarMode,
-          ms: Math.round(performance.now() - t0),
-          cached: Boolean(json.cached),
-        };
-      }
     }
   } catch {
     // 代理不可用时静默降级

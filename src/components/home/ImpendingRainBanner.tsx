@@ -27,14 +27,14 @@ export function ImpendingRainBanner({
   const isUrgent = notice?.urgency === 'now' || notice?.urgency === 'radar' || notice?.urgency === 'soon12h';
 
   return (
-    <AnimatePresence>
+    <AnimatePresence initial={false}>
       {show && notice && (
         <motion.div
-          key={`${notice.urgency}-${notice.clockLabel}-${notice.hourIndex}`}
-          initial={{ opacity: 0, y: -14, scale: 0.96 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -10, scale: 0.96 }}
-          transition={{ type: 'spring', stiffness: 360, damping: 28, delay: 0.16 }}
+          key="impending-rain-banner"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2, ease: 'easeOut' }}
           className="pointer-events-auto relative z-10 px-4"
         >
           <div

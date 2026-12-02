@@ -38,18 +38,26 @@ export function MinutelyRadarCard({
   minutely,
 }: MinutelyRadarCardProps) {
   const points = minutely.points.slice(0, 24);
-  const hasRain = useMemo(() => points.some((p) => p.precip > 0), [points]);
+  const effectiveThreshold = current.humidity < 70 && current.precip <= 0.05 ? 0.2 : 0.1;
+  const hasRain = useMemo(
+    () => points.some((p) => p.precip >= effectiveThreshold),
+    [points, effectiveThreshold]
+  );
+  const hasWeakEcho = useMemo(
+    () => !hasRain && points.some((p) => p.precip > 0),
+    [hasRain, points]
+  );
   const [expanded, setExpanded] = useState<boolean>(hasRain);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
   const spotName = extractSpotShortName(locationName);
 
-  // 分析 2 小时 5 分钟雷达起止与行动建议
+  // 分析 2 小时 5 分钟雷达起止与行动建议（过滤干空气悬雨杂波，起雨雨强按起雨 15 分钟窗口判定）
   const analysis = useMemo(() => {
     const maxMm = points.reduce((m, p) => Math.max(m, p.precip), 0);
-    const firstRainIdx = points.findIndex((p) => p.precip > 0);
+    const firstRainIdx = points.findIndex((p) => p.precip >= effectiveThreshold);
 
-    // 若 2h 无雨，检查未来 3–6 小时是否有明显降水
+    // 若 2h 无有效降雨，检查未来 3–6 小时是否有明显降水
     let laterRainHour: number | null = null;
     if (!hasRain) {
       for (let i = 2; i < Math.min(7, hourly48.length); i++) {
@@ -62,16 +70,28 @@ export function MinutelyRadarCard({
 
     if (!hasRain || firstRainIdx < 0) {
       return {
-        maxMm: 0,
-        headline: `${spotName} · 1km 内未来 2 小时无降水`,
-        advice: laterRainHour ? `约 ${laterRainHour} 小时后有降水可能` : '',
+        maxMm,
+        headline: hasWeakEcho
+          ? `${spotName} · 1km 内仅弱云层回波（暂未落地）`
+          : `${spotName} · 1km 内未来 2 小时无降水`,
+        advice: hasWeakEcho
+          ? `当前湿度 ${current.humidity}% 偏干，实测无落地雨${laterRainHour ? ` · 约 ${laterRainHour} 小时后有降水可能` : ''}`
+          : laterRainHour
+            ? `约 ${laterRainHour} 小时后有降水可能`
+            : '',
       };
     }
 
-    const peakLabel = classifyRain5m(maxMm).label;
+    const onsetMax = points
+      .slice(firstRainIdx, firstRainIdx + 3)
+      .reduce((m, p) => Math.max(m, p.precip), 0);
+    const onsetLabel = classifyRain5m(onsetMax).label;
     let stopIdx = -1;
     for (let i = firstRainIdx + 1; i < points.length; i++) {
-      if (points[i].precip <= 0 && (i + 1 >= points.length || points[i + 1].precip <= 0)) {
+      if (
+        points[i].precip < effectiveThreshold &&
+        (i + 1 >= points.length || points[i + 1].precip < effectiveThreshold)
+      ) {
         stopIdx = i;
         break;
       }
@@ -82,13 +102,13 @@ export function MinutelyRadarCard({
         const stopMin = stopIdx * 5;
         return {
           maxMm,
-          headline: `${spotName}正在下${peakLabel}，预计约 ${stopMin} 分钟后渐停`,
+          headline: `${spotName}正在下${onsetLabel}，预计约 ${stopMin} 分钟后渐停`,
           advice: stopMin <= 40 ? '可稍候片刻再出门' : '短时持续降水，出门请带伞',
         };
       }
       return {
         maxMm,
-        headline: `${spotName} 1km 内未来 2 小时持续${peakLabel}`,
+        headline: `${spotName} 1km 内未来 2 小时持续${onsetLabel}`,
         advice: '出门请备好雨具',
       };
     }
@@ -98,17 +118,17 @@ export function MinutelyRadarCard({
       const durMin = (stopIdx - firstRainIdx) * 5;
       return {
         maxMm,
-        headline: `${spotName}约 ${startMin} 分钟后转${peakLabel}，持续约 ${durMin} 分钟`,
+        headline: `${spotName}约 ${startMin} 分钟后转${onsetLabel}，持续约 ${durMin} 分钟`,
         advice: startMin >= 15 ? `建议 ${startMin} 分钟内出发或带伞` : '降雨临近，出门请带伞',
       };
     }
 
     return {
       maxMm,
-      headline: `${spotName}约 ${startMin} 分钟后转${peakLabel}`,
+      headline: `${spotName}约 ${startMin} 分钟后转${onsetLabel}`,
       advice: startMin >= 20 ? `趁无雨窗口尽快出发，或随身带伞` : '降雨临近，出门请带伞',
     };
-  }, [hasRain, hourly48, points, spotName]);
+  }, [current.humidity, effectiveThreshold, hasRain, hasWeakEcho, hourly48, points, spotName]);
 
   const activePoint = selectedIdx !== null ? points[selectedIdx] : null;
   const scaleMax = Math.max(0.45, analysis.maxMm * 1.15);

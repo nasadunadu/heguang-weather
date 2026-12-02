@@ -2,6 +2,28 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/theme.css';
 import App from './App';
+import { isNativeAndroid, isNativeApp } from './services/nativeBridge';
+
+// 首帧渲染前同步写入平台标记与缓存的物理安全区高度，彻底消除冷启动顶栏/底栏二次跳动
+if (typeof document !== 'undefined' && isNativeAndroid()) {
+  const rootEl = document.documentElement;
+  rootEl.setAttribute('data-platform', 'android-native');
+  rootEl.setAttribute('data-standalone', 'true');
+  try {
+    const raw = localStorage.getItem('hgtc_android_insets_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw) as { top?: number; bottom?: number };
+      if (typeof parsed.top === 'number' && parsed.top >= 20 && parsed.top <= 80) {
+        rootEl.style.setProperty('--android-safe-top', `${parsed.top}px`);
+      }
+      if (typeof parsed.bottom === 'number' && parsed.bottom >= 0 && parsed.bottom <= 80) {
+        rootEl.style.setProperty('--android-safe-bottom', `${parsed.bottom}px`);
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -9,7 +31,7 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>
 );
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+if (!isNativeApp() && 'serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     const hadController = Boolean(navigator.serviceWorker.controller);
     let reloaded = false;

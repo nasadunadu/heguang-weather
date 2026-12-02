@@ -1,0 +1,43 @@
+# 和光天气（Heguang Weather）多窗口协作与版本治理规范
+
+本仓库为 **Web PWA + iOS Standalone + Android Capacitor** 三端同源仓。任何新开的 AI 线程或开发者在本目录动工前，**必须先读本文件与 `TASKS.md`**。
+
+---
+
+## 一、防撞车铁律（多窗口并行开发必守）
+
+1. **禁止双线程同改主目录 `main`**：
+   - 仓库主目录（`main`）仅用于**单线程顺序开发、合入验收与正式发布**。
+   - 如需与另一条线程并行开发（例如一边修 iOS、一边做 Android），**必须使用独立 `git worktree` 与独立分支**：
+     ```bash
+     git worktree add ../heguang-wt-ios -b fix/ios-layout
+     git worktree add ../heguang-wt-android -b feat/android-updater
+     ```
+2. **开工先查脏状态与任务认领**：
+   - 动代码前必须先跑 `git status --short`，若发现主目录已有未提交改动且不属于本线程，**禁止直接覆盖或混入提交**，先核对 `TASKS.md`。
+   - 修改共享高频文件（`src/App.tsx`、`src/styles/theme.css`、`src/components/home/HomeView.tsx`、`src/services/weatherApi.ts`）前，先在 `TASKS.md` 标明归属。
+
+---
+
+## 二、单一版本真相源（三端强一致）
+
+Web PWA、iOS、Android **严禁各发各的版本号**，统一以 `package.json` 的 SemVer 为准：
+
+| 同步点 | 对应文件 / 位置 | 要求 |
+| :--- | :--- | :--- |
+| **主版本号** | `package.json` → `version` | 三端唯一真相源（如 `1.2.0`） |
+| **Android 壳版本** | `android/app/build.gradle` → `versionName` / `versionCode` | `versionName` 必须等于 `package.json`，每次发版 `versionCode + 1` |
+| **Android 更新清单** | `work/download-page/version.json` → `https://k.mykkai.com/heguang/version.json` | 每次发布新 APK 必须同步更新 `version`、`versionCode`、`apkUrl` 与 `notes` |
+| **PWA 缓存版本** | `public/sw.js` → `CACHE_NAME` | 每次线上部署递增（如 `hgtc-shell-v33`） |
+| **变更日志与标签** | `CHANGELOG.md` + Git Tag `vX.Y.Z` | 每次发布先写清三端改动再打 Tag |
+
+---
+
+## 三、发布门禁（禁止脏工作区上线）
+
+1. **只从干净的 `main` 提交发布**：部署 `https://weather.mykkai.com/`、打 Android APK 或发 GitHub Release 前，`git status --short` 必须为空。
+2. **发版前必须全部通过**：
+   - `npm run typecheck && npm run build && node --check server/regeo-proxy.mjs && npm run check:secrets`
+   - iOS 布局改动必须跑完 `node work/ios-simulator-qa/sim-qa.mjs`（6 机型全 PASS）
+   - Android 改动必须确认 `npx cap sync android`、签名校验（`apksigner verify`）、真机覆盖安装不丢数据，并同步更新且核验线上 `version.json`（确保旧版 App 可自动收到弹窗一键下载更新）
+3. **三端同步发布顺序**：合并到 `main` → 更新 `CHANGELOG.md` 与 `public/sw.js` → 提交并打 `vX.Y.Z` Tag → 推送 GitHub & Release（附静态包 + APK）→ 部署 `https://weather.mykkai.com/`。

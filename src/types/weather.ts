@@ -52,6 +52,11 @@ export interface HourlyPoint {
   code: number;
   isDay: boolean;
   aqi: number;
+  cloudCover?: number;
+  cloudLow?: number;
+  cloudMid?: number;
+  cloudHigh?: number;
+  visibilityKm?: number;
 }
 
 export interface DailyForecast {
@@ -161,6 +166,53 @@ export interface SourceHealthItem {
   note: string;
 }
 
+export interface TideHourlyPoint {
+  hour: number;
+  hhmm: string;
+  heightM: number;
+  waveM: number | null;
+  seaTempC: number | null;
+}
+
+export interface TideExtremum {
+  type: 'high' | 'low';
+  hhmm: string;
+  minutesInDay: number;
+  heightM: number;
+}
+
+export interface TideDayForecast {
+  date: string;
+  dayLabel: string;
+  points: TideHourlyPoint[];
+  extrema: TideExtremum[];
+  minHeightM: number;
+  maxHeightM: number;
+  rangeM: number;
+  avgWaveM: number | null;
+  maxWaveM: number | null;
+  seaTempC: number | null;
+  foragingWindow: {
+    startMin: number;
+    endMin: number;
+    label: string;
+    lowTideTime: string;
+    lowTideHeightM: number;
+    grade: 'great' | 'good' | 'caution' | 'night';
+    gradeLabel: string;
+    tip: string;
+  } | null;
+}
+
+export interface CoastalTideData {
+  currentHeightM: number;
+  trend: 'rising' | 'falling';
+  nextTurnLabel: string;
+  currentWaveM: number | null;
+  currentSeaTempC: number | null;
+  days: TideDayForecast[];
+}
+
 export interface WeatherBundle {
   location: CityLocation;
   timezone: string;
@@ -184,6 +236,7 @@ export interface WeatherBundle {
   };
   minutelyRain: MinutelyRainData | null;
   alerts: WeatherAlert[];
+  coastalTide?: CoastalTideData | null;
   sourceHealth: SourceHealthItem[];
 }
 

@@ -352,7 +352,7 @@ export function CityDrawer({
                   </motion.button>
                 </div>
 
-                <p className="px-5 pb-6 text-[12px] leading-relaxed text-[var(--ink-muted)]">
+                <p className="px-5 pb-safe-tab text-[12px] leading-relaxed text-[var(--ink-muted)]">
                   提示：已添加城市会自动持久保存在本机，回到首页左右滑动即可按上方顺序丝滑切换天气。
                 </p>
               </div>

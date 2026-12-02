@@ -32,10 +32,14 @@
 ## 立即使用与下载安装
 
 1. **直接在线体验（推荐，零安装）**：访问 [https://weather.mykkai.com/](https://weather.mykkai.com/) 即可直接使用完整功能。
-2. **手机安装到桌面（推荐，原生级全屏 PWA 体验）**：
+2. **Android 原生 APK 直装（推荐：一加 / 小米 / OPPO / vivo / 荣耀 / Pixel）**：
+   - 前往 [GitHub Releases](https://github.com/nasadunadu/heguang-weather/releases/latest) 下载 `heguang-weather-v1.2.1-android.apk`。
+   - **已重点适配**：一加 Ace 5（ColorOS 15 / Android 15 1.5K 120Hz 居中挖孔全屏 Edge-to-Edge 与手势条）、系统侧滑返回、无 Google Play Services 依赖的国产安卓原生定位（直调系统网络定位 + 北斗/GPS）。
+   - **国产机型安装提示**：微信内不支持直下 APK，请点右上角「在浏览器打开」下载；安装时若系统提示“未备案/未经安全检测”，一加/OPPO/vivo 点「仍要安装」并验证锁屏密码即可，小米若按钮变灰可临时开启**飞行模式**完成安装后再关闭。纯血鸿蒙（HarmonyOS NEXT）请直接使用下方 PWA 添加到桌面。
+3. **手机 PWA 添加到桌面（全平台通用，含 iPhone & 鸿蒙）**：
    - **iPhone / iPad（Safari）**：打开 [https://weather.mykkai.com/](https://weather.mykkai.com/) → 点击底部分享按钮 → **「添加到主屏幕」**（已完成 iOS 独立桌面模式、灵动岛安全区与底部视口适配，无顶部遮罩渐变干扰）。
-   - **Android（Chrome / Edge 等）**：打开 [https://weather.mykkai.com/](https://weather.mykkai.com/) → 点击浏览器弹出的 **「安装应用」** 或菜单中的 **「添加到主屏幕」**。
-3. **下载静态构建包直接部署**：前往 [GitHub Releases](https://github.com/nasadunadu/heguang-weather/releases/latest) 下载 `heguang-weather-v1.0.0-dist.tar.gz`，解压到任意 Nginx / Cloudflare Pages / Vercel / 静态空间即可纯静态开箱运行（无需 Node.js 编译，免 API Key）。
+   - **Android / 鸿蒙浏览器**：打开 [https://weather.mykkai.com/](https://weather.mykkai.com/) → 点击浏览器弹出的 **「安装应用」** 或菜单中的 **「添加到主屏幕」**。
+4. **下载静态构建包直接部署**：前往 [GitHub Releases](https://github.com/nasadunadu/heguang-weather/releases/latest) 下载 `heguang-weather-v1.0.0-dist.tar.gz`，解压到任意 Nginx / Cloudflare Pages / Vercel / 静态空间即可纯静态开箱运行（无需 Node.js 编译，免 API Key）。
 
 ---
 
@@ -133,6 +137,7 @@ npm run server
 | 样式与动效 | Tailwind CSS v4 + Motion + Lucide Icons |
 | 后端代理 | Node.js 原生 `http` + `fetch`（零外部依赖） |
 | 离线与安装 | Service Worker + Web App Manifest + IndexedDB |
+| Android 原生壳 | Capacitor 6（Android 15 Edge-to-Edge + 无 GMS 原生定位插件） |
 
 ---
 

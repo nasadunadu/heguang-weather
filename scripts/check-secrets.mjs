@@ -11,11 +11,12 @@ import path from 'node:path';
 const ROOT = process.cwd();
 const IGNORED_DIRS = new Set(['.git', 'node_modules', 'dist', 'work', 'coverage']);
 const IGNORED_PREFIXES = ['docs/handoff/', 'public/scenes/', 'public/data/'];
-const BINARY_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.woff', '.woff2', '.ttf', '.pdf', '.zip']);
+const BINARY_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.woff', '.woff2', '.ttf', '.pdf', '.zip', '.jar', '.apk', '.aab']);
 
 const FORBIDDEN_FILE_PATTERNS = [
   /(^|\/)\.env($|\.(?!example$).*)/i,
-  /\.(pem|key|p12|pfx)$/i,
+  /\.(pem|key|p12|pfx|jks|keystore)$/i,
+  /(^|\/)keystore\.properties$/i,
   /\.tsbuildinfo$/i,
 ];
 

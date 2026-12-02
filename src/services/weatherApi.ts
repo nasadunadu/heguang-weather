@@ -23,6 +23,7 @@ import {
   type HourlyModelsRaw,
   type PreviousRunsRaw,
 } from './fusionEngine';
+import { fetchCoastalTide } from './marineApi';
 import { fetchQWeatherOverlay, type QWeatherOverlay } from './qweatherApi';
 
 const TTL_MAIN = 10 * 60 * 1000;      // 10 分钟：实况/逐时/AQI
@@ -53,6 +54,16 @@ async function cachedFetch<T>(
   return { ...res, cached: false };
 }
 
+export function getCachedWeatherBundle(
+  location: CityLocation,
+  settings: UserSettings
+): WeatherBundle | null {
+  const bucket = coordBucket(location.lat, location.lon);
+  const bundleKey = `bundle_${bucket}_${settings.qweatherKey ? 'qw' : 'om'}`;
+  const hit = getStaleCache<WeatherBundle>(bundleKey);
+  return hit ? { ...hit, location, fromCache: true } : null;
+}
+
 /**
  * 两阶段渐进秒开拉取引擎：
  * - Phase 1（最快 ~1s）：先拉取主力 Forecast + CAMS AQI（+ 可选和风），立即通过 onPartial 上屏真实温度与24h/15天
@@ -78,7 +89,7 @@ export async function loadWeatherBundle(
   const forecastUrl =
     `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     `&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m` +
-    `&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_direction_10m,is_day` +
+    `&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_direction_10m,is_day,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility` +
     `&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_direction_10m_dominant` +
     `&past_days=1&forecast_days=16&timezone=auto`;
 
@@ -235,6 +246,7 @@ export async function loadWeatherBundle(
   let hourly48: HourlyPoint[] = [];
   for (let i = startIdx; i < Math.min(startIdx + 48, hTimes.length); i++) {
     const tStr = hTimes[i];
+    const visRaw = fj.hourly.visibility?.[i];
     hourly48.push({
       time: tStr,
       hourLabel: i === startIdx ? '现在' : tStr.slice(11, 16),
@@ -249,6 +261,11 @@ export async function loadWeatherBundle(
       code: fj.hourly.weather_code?.[i] ?? 2,
       isDay: (fj.hourly.is_day?.[i] ?? 1) === 1,
       aqi: hourlyAqiMap.get(tStr) ?? aqi.cnAqi,
+      cloudCover: typeof fj.hourly.cloud_cover?.[i] === 'number' ? Math.round(fj.hourly.cloud_cover[i]) : undefined,
+      cloudLow: typeof fj.hourly.cloud_cover_low?.[i] === 'number' ? Math.round(fj.hourly.cloud_cover_low[i]) : undefined,
+      cloudMid: typeof fj.hourly.cloud_cover_mid?.[i] === 'number' ? Math.round(fj.hourly.cloud_cover_mid[i]) : undefined,
+      cloudHigh: typeof fj.hourly.cloud_cover_high?.[i] === 'number' ? Math.round(fj.hourly.cloud_cover_high[i]) : undefined,
+      visibilityKm: typeof visRaw === 'number' && Number.isFinite(visRaw) ? +(visRaw / 1000).toFixed(1) : undefined,
     });
   }
 
@@ -269,6 +286,30 @@ export async function loadWeatherBundle(
   let resolutionKm: number | undefined = undefined;
   let minutelyRain = null;
   let alerts = [] as WeatherBundle['alerts'];
+  let effectiveObsCode: number | null = null;
+
+  /**
+   * 物理地面实况纠偏：和风 1km 格点在低湿高空悬雨(virga)/弱雷达杂波下常标为「小雨」，
+   * 但地面实测降水量为 0 且相对湿度 < 70%（雨滴未落地即蒸发）。此时降级为真实云量天象，避免「窗外无雨却满屏下雨」。
+   */
+  const sanitizeSurfaceRainCode = (
+    code: number,
+    precip: number,
+    humidity: number,
+    cloud: number,
+    minutely: WeatherBundle['minutelyRain']
+  ): number => {
+    const isRainCode = (code >= 51 && code <= 67) || (code >= 80 && code <= 82);
+    if (!isRainCode || precip > 0.05) return code;
+    const nowMm = minutely?.points?.[0]?.precip ?? 0;
+    const nextMm = minutely?.points?.[1]?.precip ?? 0;
+    const dryAirNoGroundRain = humidity < 70 && nowMm < 0.2;
+    const traceEchoOnly = nowMm < 0.1 && nextMm < 0.15;
+    if (dryAirNoGroundRain || traceEchoOnly) {
+      return cloud >= 75 ? 3 : cloud >= 40 ? 2 : 1;
+    }
+    return code;
+  };
 
   if (qw) {
     resolutionKm = qw.resolutionKm ?? qw.obs?.resolutionKm ?? 1;
@@ -282,7 +323,14 @@ export async function loadWeatherBundle(
       if (qw.obs.pressure != null) currentPressure = +qw.obs.pressure.toFixed(1);
       if (qw.obs.cloud != null) currentCloud = Math.round(qw.obs.cloud);
       currentPrecip = +qw.obs.precip.toFixed(1);
-      currentCode = qw.obs.wmoCode;
+      effectiveObsCode = sanitizeSurfaceRainCode(
+        qw.obs.wmoCode,
+        currentPrecip,
+        currentHumidity,
+        currentCloud,
+        qw.minutely
+      );
+      currentCode = effectiveObsCode;
       obsAnchored = true;
     } else if (qw.obsTemp != null) {
       currentTemp = +qw.obsTemp.toFixed(1);
@@ -296,7 +344,7 @@ export async function loadWeatherBundle(
       [],
       qw.hourly24,
       qw.obsTemp,
-      qw.obs?.wmoCode ?? null,
+      effectiveObsCode,
       qw.obs?.humidity ?? null,
       qw.obs?.windSpeed ?? null,
       qw.obs?.windDir ?? null,
@@ -421,8 +469,16 @@ export async function loadWeatherBundle(
     });
   }
 
-  // ========== PHASE 2: 等待 6 模型合包、48h 5模型逐时、5日回测与 EC46 完成并精修 ==========
-  const [mRes, hmRes, sRes, pRes] = await Promise.allSettled([mPromise, hmPromise, sPromise, pPromise]);
+  // ========== PHASE 2: 等待 6 模型合包、48h 5模型逐时、5日回测、EC46 与沿海潮汐完成并精修 ==========
+  const marinePromise = fetchCoastalTide(lat, lon, baseDaily16, forceRefresh);
+  const [mRes, hmRes, sRes, pRes, marineRes] = await Promise.allSettled([
+    mPromise,
+    hmPromise,
+    sPromise,
+    pPromise,
+    marinePromise,
+  ]);
+  const coastalTide = marineRes.status === 'fulfilled' ? marineRes.value : null;
   const sourceHealth = [...baseHealth];
 
   const modelsMap = {} as Record<ModelKey, ModelDailySeries>;
@@ -496,7 +552,7 @@ export async function loadWeatherBundle(
     updatedCalibration,
     qw?.hourly24 ?? [],
     qw?.obsTemp ?? null,
-    qw?.obs?.wmoCode ?? null,
+    effectiveObsCode,
     qw?.obs?.humidity ?? null,
     qw?.obs?.windSpeed ?? null,
     qw?.obs?.windDir ?? null,
@@ -585,6 +641,7 @@ export async function loadWeatherBundle(
     consensus,
     minutelyRain,
     alerts,
+    coastalTide,
     sourceHealth,
   };
 

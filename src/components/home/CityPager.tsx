@@ -19,7 +19,7 @@ interface CityPagerProps {
   onOpenHourlyDetail: () => void;
   onGoDay15: (date?: string) => void;
   onGoDay40: () => void;
-  onGoMultiSource: () => void;
+  onGoScenic: () => void;
 }
 
 /**
@@ -43,7 +43,7 @@ export function CityPager({
   onOpenHourlyDetail,
   onGoDay15,
   onGoDay40,
-  onGoMultiSource,
+  onGoScenic,
 }: CityPagerProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const settleTimerRef = useRef<number | null>(null);
@@ -183,7 +183,7 @@ export function CityPager({
               onOpenHourlyDetail={onOpenHourlyDetail}
               onGoDay15={onGoDay15}
               onGoDay40={onGoDay40}
-              onGoMultiSource={onGoMultiSource}
+              onGoScenic={onGoScenic}
             />
           </div>
         );

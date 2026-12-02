@@ -1,4 +1,4 @@
-import { CheckCircle2, Download, Palette, Smartphone } from 'lucide-react';
+import { CheckCircle2, Download, Palette, RefreshCw, Smartphone } from 'lucide-react';
 import type { AndroidInstallGuide, PwaEnvInfo } from '../../hooks/usePwaInstall';
 import type { UserSettings } from '../../types/weather';
 import { ModalSheet } from '../common/ModalSheet';
@@ -10,6 +10,8 @@ interface SettingsModalProps {
   pwaInstalled: boolean;
   canNativeInstall: boolean;
   androidGuide: AndroidInstallGuide;
+  checkingUpdate?: boolean;
+  onCheckUpdate?: () => void;
   onTriggerNativeInstall: () => Promise<'accepted' | 'dismissed' | 'unavailable'>;
   onSave: (patch: Partial<UserSettings>) => void;
   onClose: () => void;
@@ -22,6 +24,8 @@ export function SettingsModal({
   pwaInstalled,
   canNativeInstall,
   androidGuide,
+  checkingUpdate,
+  onCheckUpdate,
   onTriggerNativeInstall,
   onSave,
   onClose,
@@ -78,7 +82,24 @@ export function SettingsModal({
             )}
           </div>
 
-          {pwaEnv.os === 'android' ? (
+          {pwaEnv.isNativeApp ? (
+            <div className="space-y-2.5">
+              <p className="rounded-xl bg-[var(--bg-card-soft)] p-3 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
+                当前为 <strong>和光天气安卓原生客户端（v1.2.1）</strong>，已适配全面屏挖孔、零 GMS 原生定位、朝霞晚霞预报与沿海潮汐赶海，零广告零商业追踪。
+              </p>
+              {onCheckUpdate && (
+                <button
+                  type="button"
+                  onClick={onCheckUpdate}
+                  disabled={checkingUpdate}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#cde0e6] bg-[var(--bg-card-tint)] px-4 py-2.5 text-[13px] font-semibold text-[var(--accent-celadon-deep)] transition active:scale-[0.985] disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-4 w-4 ${checkingUpdate ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <span>{checkingUpdate ? '正在检查新版本…' : '检查新版本'}</span>
+                </button>
+              )}
+            </div>
+          ) : pwaEnv.os === 'android' ? (
             <div className="space-y-2.5">
               {canNativeInstall && !pwaInstalled ? (
                 <>

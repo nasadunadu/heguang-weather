@@ -49,14 +49,25 @@
 @media (display-mode: standalone) {
   :root {
     --safe-top-offset: max(44px, env(safe-area-inset-top, 0px));
-    --hero-top-extra: 22px;
-    --hero-emblem-top-extra: 80px;
+    --hero-top-extra: 36px;
+    --hero-emblem-top-extra: 92px;
   }
 }
 [data-standalone="true"] {
   --safe-top-offset: max(44px, env(safe-area-inset-top, 0px));
-  --hero-top-extra: 22px;
-  --hero-emblem-top-extra: 80px;
+  --hero-top-extra: 36px;
+  --hero-emblem-top-extra: 92px;
+}
+
+/* Android 原生壳（一加 Ace 5 ColorOS 15 / 小米澎湃 OS 等 Edge-to-Edge 居中挖孔与手势条适配）：
+ * 由 MainActivity WindowInsetsListener 实时注入物理准确的 --android-safe-top / --android-safe-bottom */
+[data-platform="android-native"] {
+  --safe-top-offset: max(var(--android-safe-top, 36px), env(safe-area-inset-top, 0px));
+  --hero-top-extra: 10px;
+  --hero-emblem-top-extra: 54px;
+}
+[data-platform="android-native"] .ios-blur-fix {
+  display: none !important;
 }
 
 /* iOS 26/27 Standalone 顶部系统渐进模糊（Progressive Blur）消除层：
@@ -205,21 +216,22 @@ dialog.wg-dialog[open] {
   padding-top: calc(var(--safe-top-offset, 12px) + var(--hero-top-extra, 6px));
 }
 .pb-safe-tab {
-  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(10px, var(--android-safe-bottom, env(safe-area-inset-bottom, 0px)));
 }
 .pb-content-safe {
-  padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(86px + max(0px, var(--android-safe-bottom, env(safe-area-inset-bottom, 0px))));
 }
 
 /* Mobile full-bleed container:
- * iOS 26/27 Standalone + black-translucent 下 WebKit 会把 fixed 视口扣掉 safe-area-inset-top (如 62pt)，
- * 通过运行时实测的 --ios-standalone-gap 精准补回物理屏高，彻底消除底栏下方空白条 */
+ * iOS 26/27 Standalone 旧图标下 WebKit 会把 fixed 视口扣掉 safe-area-inset-top (如 62pt)；
+ * 仅在 .mobile-full-shell 单点锁定 --ios-standalone-height（精确等于物理 screen.height），
+ * html/body 保持 100% 不做二次叠加，彻底杜绝底栏被挤出屏幕或底部留白 */
 @media (max-width: 519px) {
   html,
   body {
     overflow: hidden;
     overscroll-behavior: none;
-    height: calc(100% + var(--ios-standalone-gap, 0px));
+    height: 100%;
   }
 
   .mobile-full-shell {
@@ -227,9 +239,8 @@ dialog.wg-dialog[open] {
     top: 0;
     right: 0;
     left: 0;
-    bottom: calc(-1 * var(--ios-standalone-gap, 0px));
     width: 100%;
-    height: calc(100% + var(--ios-standalone-gap, 0px)) !important;
+    height: var(--ios-standalone-height, 100%) !important;
     min-height: 0 !important;
   }
 }

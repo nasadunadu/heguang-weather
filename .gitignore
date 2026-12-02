@@ -13,6 +13,15 @@ coverage/
 *.key
 *.crt
 *.p12
+*.jks
+*.keystore
+android/keystore.properties
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/captures/
+android/.cxx/
 
 # Logs & OS Artifacts
 *.log

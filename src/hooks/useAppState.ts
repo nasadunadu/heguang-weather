@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_CITIES, DEFAULT_SEED_ID } from '../constants/weather';
-import { clearWeatherCache } from '../services/cache';
 import {
   fetchCitiesSnapshots,
   loadCitiesFromIdb,
@@ -10,7 +9,7 @@ import {
 } from '../services/cityStorage';
 import { buildFallbackBundle } from '../services/fallbackSnapshot';
 import { requestBrowserPosition, reverseGeocode } from '../services/geoApi';
-import { loadWeatherBundle } from '../services/weatherApi';
+import { getCachedWeatherBundle, loadWeatherBundle } from '../services/weatherApi';
 import type { CityLocation, UserSettings, WeatherBundle } from '../types/weather';
 
 const CITIES_KEY = 'hgtc_cities_v1';
@@ -137,10 +136,13 @@ export function useAppState() {
 
   const activeCity = cities.find((c) => c.id === activeCityId) || cities[0];
 
-  // 每座城市独立持有一份完整气象 Bundle 缓存，滑切城市彻底零跳动！
-  const [bundlesById, setBundlesById] = useState<Record<string, WeatherBundle>>(() => ({
-    [activeCity.id]: buildFallbackBundle(activeCity),
-  }));
+  // 每座城市独立持有一份完整气象 Bundle 缓存，冷启动优先同步水合本地缓存，杜绝“先闪假晴天再跳真天气”！
+  const [bundlesById, setBundlesById] = useState<Record<string, WeatherBundle>>(() => {
+    const cached = getCachedWeatherBundle(activeCity, settings);
+    return {
+      [activeCity.id]: cached || buildFallbackBundle(activeCity),
+    };
+  });
   const [citySnapshots, setCitySnapshots] = useState<Record<string, CitySnapshot>>({});
   const [loadingById, setLoadingById] = useState<Record<string, boolean>>({});
   const [locating, setLocating] = useState(false);
@@ -280,12 +282,14 @@ export function useAppState() {
       if (!force && inflightRef.current.has(key)) return;
       inflightRef.current.add(key);
       setLoadingById((prev) => ({ ...prev, [city.id]: true }));
-      if (force) {
-        clearWeatherCache(city.lat, city.lon);
-      }
       try {
         const data = await loadWeatherBundle(city, settings, force, (partial) => {
-          setBundlesById((prev) => ({ ...prev, [city.id]: partial }));
+          // 若当前已有该城实况缓存（含 1km 雷达/预警），强制刷新时跳过中间半成品覆盖，避免通知条 1→2→1 抖动
+          setBundlesById((prev) => {
+            const existing = prev[city.id];
+            if (existing?.isLive && force) return prev;
+            return { ...prev, [city.id]: partial };
+          });
         });
         setBundlesById((prev) => ({ ...prev, [city.id]: data }));
         lastWeatherSyncAtRef.current = Date.now();
@@ -341,31 +345,41 @@ export function useAppState() {
           lon: +pos.lon.toFixed(4),
           isCurrentGps: true,
         };
-        setCities((prev) => {
-          const nonGps = prev.filter((c) => !c.isCurrentGps && c.id !== DEFAULT_SEED_ID);
-          const onlyOldDemo =
-            nonGps.length > 0 &&
-            nonGps.some((c) => c.id === 'yuhang-wl' || c.id === 'hangzhou-xihu') &&
-            nonGps.every((c) => LEGACY_DEMO_IDS.has(c.id));
-          const rest = onlyOldDemo ? [] : nonGps;
-          const next = [gpsCity, ...rest];
-          try {
-            localStorage.setItem(DEMO_CLEANED_KEY, '1');
-          } catch {
-            // ignore
-          }
-          void saveCitiesPersistent(next, switchToGps ? gpsCity.id : activeCityId);
-          return next;
-        });
-        setBundlesById((prev) => {
-          const existing = prev[gpsCity.id];
-          if (!existing) return prev;
-          return { ...prev, [gpsCity.id]: { ...existing, location: gpsCity } };
-        });
-        if (switchToGps) {
+        const prevGps = cities.find((c) => c.isCurrentGps);
+        const sameSpot =
+          Boolean(prevGps) &&
+          Math.abs((prevGps?.lat ?? 999) - gpsCity.lat) < 0.003 &&
+          Math.abs((prevGps?.lon ?? 999) - gpsCity.lon) < 0.003 &&
+          prevGps?.name === gpsCity.name;
+        const recentlySynced = Date.now() - lastWeatherSyncAtRef.current < 30 * 1000;
+
+        if (!sameSpot) {
+          setCities((prev) => {
+            const nonGps = prev.filter((c) => !c.isCurrentGps && c.id !== DEFAULT_SEED_ID);
+            const onlyOldDemo =
+              nonGps.length > 0 &&
+              nonGps.some((c) => c.id === 'yuhang-wl' || c.id === 'hangzhou-xihu') &&
+              nonGps.every((c) => LEGACY_DEMO_IDS.has(c.id));
+            const rest = onlyOldDemo ? [] : nonGps;
+            const next = [gpsCity, ...rest];
+            try {
+              localStorage.setItem(DEMO_CLEANED_KEY, '1');
+            } catch {
+              // ignore
+            }
+            void saveCitiesPersistent(next, switchToGps ? gpsCity.id : activeCityId);
+            return next;
+          });
+          setBundlesById((prev) => {
+            const existing = prev[gpsCity.id];
+            if (!existing) return prev;
+            return { ...prev, [gpsCity.id]: { ...existing, location: gpsCity } };
+          });
+        }
+        if (switchToGps && activeCityId !== gpsCity.id) {
           setActiveCityId(gpsCity.id);
         }
-        if (forceRefreshAfter) {
+        if (forceRefreshAfter && !(silent && sameSpot && recentlySynced)) {
           void fetchCityBundle(gpsCity, true, true);
         }
         if (!silent) {
@@ -387,7 +401,7 @@ export function useAppState() {
         setLocating(false);
       }
     },
-    [activeCityId, fetchCityBundle, settings.amapKey]
+    [activeCityId, cities, fetchCityBundle, settings.amapKey]
   );
 
   // 打开页面即同步当前地理位置 + 刷新最新天气（静默不弹窗；若来自他人分享链接则保留分享城市）

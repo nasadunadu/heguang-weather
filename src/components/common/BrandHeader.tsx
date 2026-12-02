@@ -53,12 +53,12 @@ export function BrandHeader({
   if (mode === 'compact') {
     return (
       <header className="sticky top-0 z-20 border-b border-[var(--border-hairline)] bg-[rgba(245,242,235,0.92)] pt-safe backdrop-blur-md">
-        <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <div className="flex items-center justify-between gap-1.5 px-2.5 py-2">
           <button
             type="button"
             onClick={onBack}
             aria-label="返回上一页"
-            className="icon-hit gap-0.5 rounded-full px-2 text-xs font-medium text-[var(--accent-celadon)] hover:bg-[var(--accent-celadon-soft)]"
+            className="icon-hit shrink-0 gap-0.5 rounded-full px-2 text-xs font-medium text-[var(--accent-celadon)] hover:bg-[var(--accent-celadon-soft)]"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             <span>{canGoBack ? '返回' : '今日'}</span>
@@ -68,15 +68,15 @@ export function BrandHeader({
             type="button"
             onClick={onOpenCities}
             aria-label="切换城市"
-            className="flex min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium text-[var(--ink-primary)] hover:bg-white/70"
+            className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-2 py-1 text-[13px] font-medium text-[var(--ink-primary)] hover:bg-white/70"
           >
-            <span className="truncate">{location.name}</span>
+            <span className="min-w-0 truncate">{location.name}</span>
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--accent-celadon)]" aria-hidden="true" />
             <WeatherIcon code={current.code} isNight={!current.isDay} size={16} />
-            <span className="font-semibold">{Math.round(current.temp)}°</span>
+            <span className="shrink-0 font-semibold">{Math.round(current.temp)}°</span>
           </button>
 
-          <div className="flex items-center">
+          <div className="flex shrink-0 items-center">
             <button
               type="button"
               onClick={onRefresh}

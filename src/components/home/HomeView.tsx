@@ -10,6 +10,7 @@ import {
 import { useMemo, useRef, useState } from 'react';
 import { resolveAtmosphere } from '../../constants/atmosphere';
 import { getWmoInfo } from '../../constants/weather';
+import { computeSunGlowForecast } from '../../services/sunGlowEngine';
 import { detectImpendingRain, detectUpcomingWeatherChanges } from '../../services/weatherEvents';
 import type { CityLocation, WeatherBundle } from '../../types/weather';
 import {
@@ -28,6 +29,7 @@ import { ImpendingRainBanner } from './ImpendingRainBanner';
 import { LifestyleCard } from './LifestyleCard';
 import { MinutelyRadarCard } from './MinutelyRadarCard';
 import { SunArcCard } from './SunArcCard';
+import { SunGlowBanner } from './SunGlowBanner';
 import { WeatherChangeBanner } from './WeatherChangeBanner';
 
 interface HomeViewProps {
@@ -45,7 +47,7 @@ interface HomeViewProps {
   onOpenHourlyDetail: () => void;
   onGoDay15: (date?: string) => void;
   onGoDay40: () => void;
-  onGoMultiSource: () => void;
+  onGoScenic: () => void;
 }
 
 export function HomeView({
@@ -63,6 +65,7 @@ export function HomeView({
   onOpenHourlyDetail,
   onGoDay15,
   onGoDay40,
+  onGoScenic,
 }: HomeViewProps) {
   const { location, current, aqi, daily16, hourly48, yesterday, daily40, stats40, minutelyRain, alerts } = bundle;
   const today = daily16[0];
@@ -75,16 +78,23 @@ export function HomeView({
   const [activeHourIdx, setActiveHourIdx] = useState<number>(0);
   const [hourlyFocusTrigger, setHourlyFocusTrigger] = useState<number>(0);
   const [rainBannerDismissKey, setRainBannerDismissKey] = useState<string>('');
+  const [sunBannerDismissKey, setSunBannerDismissKey] = useState<string>('');
   const [homeDay15Mode, setHomeDay15Mode] = useState<Day15ChartMode>('line');
   const hourlySectionRef = useRef<HTMLElement | null>(null);
 
   const impendingRain = useMemo(
-    () => detectImpendingRain(hourly48, minutelyRain),
-    [hourly48, minutelyRain]
+    () => detectImpendingRain(hourly48, minutelyRain, current.humidity, current.precip),
+    [hourly48, minutelyRain, current.humidity, current.precip]
   );
   const rainNoticeKey = impendingRain
     ? `${location.id}:${impendingRain.urgency}:${impendingRain.clockLabel}:${impendingRain.hourIndex}`
     : '';
+
+  const sunGlow = useMemo(
+    () => computeSunGlowForecast(daily16, hourly48, aqi),
+    [daily16, hourly48, aqi]
+  );
+  const sunNoticeKey = sunGlow.heroAlert ? `${location.id}:${sunGlow.heroAlert.id}` : '';
 
   const handleJumpToRainHour = (hourIdx: number) => {
     setActiveHourIdx(hourIdx);
@@ -92,10 +102,19 @@ export function HomeView({
     hourlySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
+  const handleJumpToSunCard = () => {
+    onGoScenic();
+  };
+
   const upcomingChanges = useMemo(
     () => detectUpcomingWeatherChanges(daily16, stats40.coolingEvents),
     [daily16, stats40.coolingEvents]
   );
+
+  const showRainBanner = Boolean(isActive && impendingRain && rainNoticeKey !== rainBannerDismissKey);
+  const showSunBanner = Boolean(isActive && sunGlow.heroAlert && sunNoticeKey !== sunBannerDismissKey);
+  // 首屏悬浮槽严格最多同屏 2 条通知（降雨 / 火烧云晚霞优先），绝不堆叠挤压顶部图腾
+  const showChangeBanner = !(showRainBanner && showSunBanner);
 
   const selectedHour = hourly48[activeHourIdx] || hourly48[0];
 
@@ -125,9 +144,9 @@ export function HomeView({
 
   return (
     <div className="relative pb-content-safe">
-      {/* ==================== 1. 黄金比例超大风景首屏（第一屏仅大风景 + 底部紧凑今明） ==================== */}
+      {/* ==================== 1. 黄金比例锁定高度首屏（0/1/2 条通知绝不撑高或跳动页面） ==================== */}
       <section
-        className="relative flex min-h-[max(520px,calc(100vh+var(--ios-standalone-gap,0px)-232px))] flex-col justify-between overflow-hidden sm:min-h-[684px]"
+        className="relative flex h-[max(596px,calc(100vh+var(--ios-standalone-gap,0px)-232px))] flex-col justify-between overflow-hidden sm:h-[684px]"
         style={{ backgroundColor: atm.solidBackdrop }}
       >
         {/* 六大天象专属水墨实景背景（晴/多云/阴/雨/雪/大风/夜空截然不同） */}
@@ -159,34 +178,34 @@ export function HomeView({
 
         {/* 顶栏：+ 城市抽屉 + 城市名 & 稳定圆点（纯净直透背景、无顶部渐变白边） + 定位/刷新/设置 */}
         <div
-          className={`relative z-10 flex items-center justify-between px-3 pt-safe-hero ${heroText} ${
+          className={`relative z-10 flex items-center justify-between gap-2 px-2.5 pt-safe-hero ${heroText} ${
             atm.isDarkText ? '' : '[text-shadow:0_1px_6px_rgba(8,18,32,0.55)]'
           }`}
         >
-          <div className="flex min-w-0 items-center gap-1">
+          <div className="flex min-w-0 flex-1 items-center gap-0.5">
             <button
               type="button"
               onClick={onOpenCities}
               aria-label="打开城市列表抽屉"
-              className="icon-hit rounded-full hover:bg-white/20"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-white/20"
             >
               <Plus className="h-6 w-6" aria-hidden="true" />
             </button>
 
-            <div className="flex min-w-0 flex-col items-start">
+            <div className="flex min-w-0 flex-1 flex-col items-start">
               <button
                 type="button"
                 onClick={onOpenCities}
-                className="flex min-w-0 items-center gap-1.5 text-left"
+                className="flex max-w-full items-center gap-1 text-left"
               >
-                <span className="max-w-[225px] truncate text-[18px] font-semibold tracking-tight">
+                <span className="min-w-0 truncate text-[17.5px] font-semibold tracking-tight">
                   {location.name}
                 </span>
-                <MapPin className="h-4 w-4 shrink-0 opacity-85" aria-hidden="true" />
+                <MapPin className="h-3.5 w-3.5 shrink-0 opacity-85" aria-hidden="true" />
               </button>
 
               {/* 固定圆点指示器：仅在关注 >= 2 座城市时展示，单城时不显示多余圆点 */}
-              <div className="mt-0.5 flex items-center gap-1.5">
+              <div className="mt-0.5 flex max-w-full items-center gap-1.5 overflow-hidden">
                 {cities.length > 1 &&
                   cities.slice(0, 8).map((c, idx) => {
                     const isDotAct = idx === cityIndex;
@@ -196,7 +215,7 @@ export function HomeView({
                         type="button"
                         onClick={() => onSelectCityId(c.id)}
                         aria-label={`切换至 ${c.name}`}
-                        className="py-1"
+                        className="shrink-0 py-1"
                       >
                         <span
                           className={`block h-1.5 rounded-full transition-colors ${
@@ -208,19 +227,19 @@ export function HomeView({
                       </button>
                     );
                   })}
-                <span className={`${cities.length > 1 ? 'ml-1' : ''} text-[12px] font-medium opacity-75 ${heroSub}`}>
+                <span className={`${cities.length > 1 ? 'ml-1' : ''} truncate text-[12px] font-medium opacity-75 ${heroSub}`}>
                   {atm.label} · 和光天气
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center">
+          <div className="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
               onClick={onLocate}
               aria-label="GPS 重新定位"
-              className="icon-hit rounded-full hover:bg-white/20"
+              className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
             >
               <Crosshair className={`h-[19px] w-[19px] ${locating ? 'animate-pulse' : ''}`} aria-hidden="true" />
             </button>
@@ -228,7 +247,7 @@ export function HomeView({
               type="button"
               onClick={onRefresh}
               aria-label="刷新实时气象"
-              className="icon-hit rounded-full hover:bg-white/20"
+              className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
             >
               <RefreshCw className={`h-[18px] w-[18px] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             </button>
@@ -236,7 +255,7 @@ export function HomeView({
               type="button"
               onClick={onOpenSettings}
               aria-label="设置"
-              className="icon-hit rounded-full hover:bg-white/20"
+              className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
             >
               <Settings className="h-[19px] w-[19px]" aria-hidden="true" />
             </button>
@@ -256,8 +275,8 @@ export function HomeView({
           />
         </div>
 
-        {/* 首屏中腰黄金位：临期下雨播报浮出条（未来 12h/24h 首雨自动弹出预告） + 重要天气变化提示条 */}
-        <div className="relative z-10 mt-auto mb-3 space-y-2 pt-24">
+        {/* 首屏中腰独立悬浮槽：脱离文档流锚定于大温区上方，0 / 1 / 2 条通知（降雨 + 火烧云/晚霞 + 变温）切换 0px 位移 */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-[284px] z-10 flex flex-col justify-end gap-2">
           {isActive && (
             <ImpendingRainBanner
               notice={impendingRain}
@@ -267,15 +286,26 @@ export function HomeView({
               onDismiss={() => setRainBannerDismissKey(rainNoticeKey)}
             />
           )}
-          <WeatherChangeBanner
-            alerts={upcomingChanges}
-            isDarkText={atm.isDarkText}
-            onSelectDate={(dt) => onGoDay15(dt)}
-          />
+          {isActive && (
+            <SunGlowBanner
+              event={sunGlow.heroAlert}
+              dismissed={Boolean(sunNoticeKey && sunBannerDismissKey === sunNoticeKey)}
+              isDarkText={atm.isDarkText}
+              onJumpToSunCard={handleJumpToSunCard}
+              onDismiss={() => setSunBannerDismissKey(sunNoticeKey)}
+            />
+          )}
+          {showChangeBanner && (
+            <WeatherChangeBanner
+              alerts={upcomingChanges}
+              isDarkText={atm.isDarkText}
+              onSelectDate={(dt) => onGoDay15(dt)}
+            />
+          )}
         </div>
 
-        {/* 开阔大实况信息区：超大 116px 主温 + 32px 天气字 */}
-        <div className="pointer-events-none relative z-10 px-5 pt-2 pb-14">
+        {/* 开阔大实况信息区：固定锚定在首屏底部，超大 116px 主温 + 32px 天气字 */}
+        <div className="pointer-events-none relative z-10 mt-auto px-5 pt-2 pb-14">
           <div>
             <div className="flex items-end gap-2">
               <div className="flex items-start leading-none">
@@ -540,8 +570,8 @@ export function HomeView({
           </button>
         </section>
 
-        {/* 模块 E：日照动态弧线 + 旋转风向罗盘 */}
-        <SunArcCard today={today} current={current} />
+        {/* 模块 E：日照动态弧线 + 风向罗盘（轻入口直达第 4 Tab 观景志） */}
+        <SunArcCard today={today} current={current} sunGlow={sunGlow} onGoScenic={onGoScenic} />
 
         {/* 模块 F：和光四时锦囊 */}
         <LifestyleCard bundle={bundle} />

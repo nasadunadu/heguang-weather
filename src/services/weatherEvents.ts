@@ -416,18 +416,28 @@ function formatNaturalRainTime(nowIso: string, targetIso: string): { spoken: str
  */
 export function detectImpendingRain(
   hourly48: HourlyPoint[],
-  minutelyRain: MinutelyRainData | null
+  minutelyRain: MinutelyRainData | null,
+  currentHumidity = 75,
+  currentPrecip = 0
 ): ImpendingRainNotice | null {
   const list24 = hourly48.slice(0, 24);
   if (!list24.length) return null;
 
+  const isDrySurface = currentHumidity < 70 && currentPrecip <= 0.05;
+  // 过滤高空悬雨(virga)与微弱雷达杂波：低湿干空气下 <0.20mm/5min 极难落地，湿润空气下 <0.10mm/5min 视为毛毛雨噪点
+  const minRadarThreshold = isDrySurface ? 0.2 : 0.1;
+
   // 1. 优先检查 1km 2 小时分钟级雷达
   if (minutelyRain?.points?.length) {
     const pts = minutelyRain.points.slice(0, 24);
-    const firstMinIdx = pts.findIndex((p) => p.precip > 0);
+    const firstMinIdx = pts.findIndex((p) => p.precip >= minRadarThreshold);
     if (firstMinIdx >= 0) {
+      // 起雨雨强只看起雨后 15 分钟窗口，避免把 75 分钟后的单点峰值错安成「5分钟后下大雨」
+      const onsetPeak = pts
+        .slice(firstMinIdx, firstMinIdx + 3)
+        .reduce((m, p) => Math.max(m, p.precip), 0);
       const peak = pts.reduce((m, p) => Math.max(m, p.precip), 0);
-      const rainWord = peak >= 0.7 ? '大雨' : peak >= 0.25 ? '中雨' : '小雨';
+      const rainWord = onsetPeak >= 0.7 ? '大雨' : onsetPeak >= 0.25 ? '中雨' : '小雨';
       const fxClock = pts[firstMinIdx].fxTime?.match(/T(\d{2}:\d{2})/)?.[1] || '';
       const mappedHourIdx = Math.min(list24.length - 1, Math.floor((firstMinIdx * 5) / 60));
 
@@ -442,32 +452,40 @@ export function detectImpendingRain(
           rainText: rainWord,
           badgeLabel: '1km 实况降雨',
           headline: `当前正在下${rainWord}`,
-          detail: minutelyRain.summary || '1km 雷达监测到降水回波，出门请带伞',
+          detail: `1km 雷达监测有效降水 · 2h 峰值 ${peak.toFixed(2)}mm/5分`,
           prob: Math.max(80, list24[0]?.prob ?? 80),
-          precip: Math.max(list24[0]?.precip ?? 0, +(peak * 12).toFixed(1)),
+          precip: Math.max(list24[0]?.precip ?? 0, +(onsetPeak * 12).toFixed(1)),
         };
       }
 
       const startMin = firstMinIdx * 5;
+      const timeLabel =
+        startMin >= 60
+          ? `约 ${Math.round(startMin / 60)} 小时${startMin % 60 >= 15 ? ` ${startMin % 60} 分钟` : ''}后`
+          : `${startMin}分钟后`;
       return {
         urgency: 'radar',
         hourIndex: mappedHourIdx,
         hoursAway: Math.max(1, Math.round(startMin / 60)),
         minutesAway: startMin,
-        startTimeLabel: fxClock ? `${startMin}分钟后(${fxClock})` : `${startMin}分钟后`,
+        startTimeLabel: fxClock ? `${timeLabel}(${fxClock})` : timeLabel,
         clockLabel: fxClock || `+${startMin}分`,
         rainText: rainWord,
         badgeLabel: '1km降雨',
-        headline: `${startMin}分钟后开始下${rainWord}`,
-        detail: minutelyRain.summary || '1km 雷达捕捉到雨带逼近 · 记得带伞',
-        prob: Math.max(75, list24[mappedHourIdx]?.prob ?? 75),
-        precip: Math.max(list24[mappedHourIdx]?.precip ?? 0, +(peak * 12).toFixed(1)),
+        headline: `${timeLabel}可能有${rainWord}`,
+        detail: `${fxClock ? `预计 ${fxClock} 前后雨带到达 · ` : ''}2h 峰值 ${peak.toFixed(2)}mm/5分 · 建议备伞`,
+        prob: Math.max(70, list24[mappedHourIdx]?.prob ?? 70),
+        precip: Math.max(list24[mappedHourIdx]?.precip ?? 0, +(onsetPeak * 12).toFixed(1)),
       };
     }
   }
 
-  // 2. 扫描未来 24 小时逐时首次降雨
-  const firstIdx = list24.findIndex(isHourlyRainPoint);
+  // 2. 扫描未来 24 小时逐时首次降雨（低湿地面无雨时跳过当前小时误报）
+  let firstIdx = list24.findIndex(isHourlyRainPoint);
+  if (firstIdx === 0 && isDrySurface && list24[0].precip < 0.3 && list24[0].prob < 65) {
+    const nextIdx = list24.slice(1).findIndex(isHourlyRainPoint);
+    firstIdx = nextIdx >= 0 ? nextIdx + 1 : -1;
+  }
   if (firstIdx < 0) return null;
 
   const target = list24[firstIdx];

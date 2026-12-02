@@ -1,4 +1,5 @@
 import type { CityLocation } from '../types/weather';
+import { isNativeApp, NATIVE_API_ORIGIN } from './nativeBridge';
 
 const IDB_NAME = 'hgtc_weather_db';
 const IDB_STORE = 'kv';
@@ -97,7 +98,9 @@ export function buildShareCitiesUrl(cities: CityLocation[]): string {
     .slice(0, 10)
     .map((c) => `${encodeURIComponent(c.name)},${c.lat.toFixed(3)},${c.lon.toFixed(3)}`)
     .join(';');
-  const base = `${window.location.origin}${window.location.pathname}`;
+  const base = isNativeApp()
+    ? `${NATIVE_API_ORIGIN}/`
+    : `${window.location.origin}${window.location.pathname}`;
   return encoded ? `${base}?cities=${encoded}` : base;
 }
 

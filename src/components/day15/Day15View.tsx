@@ -17,7 +17,7 @@ interface Day15ViewProps {
   onOpenCities: () => void;
   onOpenSettings: () => void;
   onRefresh: () => void;
-  onGoMultiSource: () => void;
+  onGoScenic: () => void;
 }
 
 function getLunarDateLabel(isoDate: string): string {
@@ -41,7 +41,7 @@ export function Day15View({
   onOpenCities,
   onOpenSettings,
   onRefresh,
-  onGoMultiSource,
+  onGoScenic,
 }: Day15ViewProps) {
   const { daily16, yesterday, current } = bundle;
   const [chartMode, setChartMode] = useState<Day15ChartMode>('line');
@@ -203,14 +203,14 @@ export function Day15View({
 
             <button
               type="button"
-              onClick={onGoMultiSource}
+              onClick={onGoScenic}
               className="flex w-full items-center justify-between rounded-xl border border-[#d9e5e8] bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-[13px] text-[var(--ink-secondary)] transition hover:bg-[#dfecf0]"
             >
               <span className="truncate">
-                {selDay.fusedFromCount} 大模型融合校准 · 多源对比
+                日出日落 · 朝霞晚霞与沿海潮汐观景预报
               </span>
               <span className="flex shrink-0 items-center gap-1 font-medium text-[var(--accent-celadon)]">
-                <span>查看6源</span>
+                <span>进入观景</span>
                 <ChevronRight className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
               </span>
             </button>

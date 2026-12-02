@@ -3,6 +3,11 @@ import {
   searchChinaAndOverseas,
   type RankedCityResult,
 } from '../constants/chinaCities';
+import {
+  fetchAppApiJson,
+  isNativeAndroid,
+  requestNativeAndroidPosition,
+} from './nativeBridge';
 
 const PI = Math.PI;
 const A = 6378245.0;
@@ -329,20 +334,14 @@ export async function reverseGeocode(
   const allowBuildingPoi = acc <= 220;
   const allowSuburb = acc <= 900;
 
-  // 0. 优先探测服务端同源 /api/regeo（接入高德/腾讯双引擎，国内 35~50ms 精准到楼宇）
+  // 0. 优先探测服务端 /api/regeo（Web 同源 / Android 原生走 CapacitorHttp 直连生产域）
   if (allowSuburb) {
     try {
-      const proxyRes = await fetch(
+      const pj = await fetchAppApiJson<{ name?: string; admin?: string }>(
         `/api/regeo?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&acc=${Math.round(acc)}`,
-        {
-          headers: { 'X-Requested-With': 'HeguangWeather' },
-          signal: AbortSignal.timeout(2600),
-        }
+        2800
       );
-      if (proxyRes.ok && proxyRes.headers.get('content-type')?.includes('application/json')) {
-        const pj = (await proxyRes.json()) as { name?: string; admin?: string };
-        if (pj?.name) return { name: pj.name, admin: pj.admin || '' };
-      }
+      if (pj?.name) return { name: pj.name, admin: pj.admin || '' };
     } catch {
       // 静态部署尚未启用 /api/regeo 时静默降级
     }
@@ -433,17 +432,14 @@ export async function searchCities(query: string): Promise<RankedCityResult[]> {
   let buildingHits: RankedCityResult[] = [];
   if (wantsBuildingSearch && q.length >= 2) {
     try {
-      const res = await fetch(`/api/geo-search?q=${encodeURIComponent(q)}`, {
-        headers: { 'X-Requested-With': 'HeguangWeather' },
-        signal: AbortSignal.timeout(2600),
-      });
-      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
-        const json = (await res.json()) as { results?: RankedCityResult[] };
-        if (Array.isArray(json.results)) {
-          buildingHits = json.results.filter(
-            (r) => r && typeof r.name === 'string' && Number.isFinite(r.lat) && Number.isFinite(r.lon)
-          );
-        }
+      const json = await fetchAppApiJson<{ results?: RankedCityResult[] }>(
+        `/api/geo-search?q=${encodeURIComponent(q)}`,
+        2800
+      );
+      if (Array.isArray(json?.results)) {
+        buildingHits = json.results.filter(
+          (r) => r && typeof r.name === 'string' && Number.isFinite(r.lat) && Number.isFinite(r.lon)
+        );
       }
     } catch {
       // 静态部署尚未启用 /api/geo-search 时静默跳过
@@ -526,6 +522,9 @@ export async function searchCities(query: string): Promise<RankedCityResult[]> {
  * - 同时返回 accuracy（米），供逆地理层严格防漂移（精度 > 900m 绝不乱报 1 公里外的小区名）。
  */
 export function requestBrowserPosition(): Promise<{ lat: number; lon: number; accuracy: number }> {
+  if (isNativeAndroid()) {
+    return requestNativeAndroidPosition(8500);
+  }
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) {
       reject(new Error('当前浏览器不支持地理定位'));
