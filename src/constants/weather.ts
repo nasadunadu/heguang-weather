@@ -23,8 +23,8 @@ export const HOT_CITIES: CityLocation[] = [
   { id: 'wuhan', name: '武汉市', admin: '湖北省', lat: 30.5928, lon: 114.3055 },
   { id: 'xian', name: '西安市', admin: '陕西省', lat: 34.3416, lon: 108.9398 },
   { id: 'chongqing', name: '重庆市', admin: '直辖市', lat: 29.563, lon: 106.5516 },
-  { id: 'xiamen', name: '厦门市', admin: '福建省', lat: 24.4798, lon: 118.0894 },
-  { id: 'tokyo', name: '东京', admin: '日本', lat: 35.6762, lon: 139.6503 },
+  { id: 'hongkong', name: '香港', admin: '香港特别行政区', lat: 22.3193, lon: 114.1694 },
+  { id: 'taipei', name: '台北', admin: '台湾省', lat: 25.033, lon: 121.5654 },
 ];
 
 export interface ModelMeta {

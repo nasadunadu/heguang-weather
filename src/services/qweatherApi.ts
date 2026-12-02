@@ -30,10 +30,27 @@ export interface QWeatherHourlyPoint {
   text: string;
 }
 
+export interface QWeatherDailyPoint {
+  date: string; // YYYY-MM-DD
+  tmax: number;
+  tmin: number;
+  code: number;
+  nightCode: number;
+  precip: number;
+  prob: number;
+  windMax: number;
+  windDir: number;
+  uvMax: number;
+  humidity: number;
+  sunrise: string;
+  sunset: string;
+}
+
 export interface QWeatherOverlay {
   obs: QWeatherObs | null;
   obsTemp: number | null;
   hourly24: QWeatherHourlyPoint[];
+  daily15: QWeatherDailyPoint[];
   minutely: MinutelyRainData | null;
   alerts: WeatherAlert[];
   aqi: AirQuality | null;
@@ -43,7 +60,7 @@ export interface QWeatherOverlay {
   cached?: boolean;
 }
 
-function inChinaBounds(lat: number, lon: number): boolean {
+export function inChinaBounds(lat: number, lon: number): boolean {
   return lat >= 15 && lat <= 55 && lon >= 72 && lon <= 137;
 }
 
@@ -98,7 +115,8 @@ export async function fetchQWeatherOverlay(
   lat: number,
   lon: number,
   apiKey?: string,
-  host?: string
+  host?: string,
+  fresh = false
 ): Promise<QWeatherOverlay | null> {
   if (!inChinaBounds(lat, lon)) return null;
 
@@ -106,16 +124,18 @@ export async function fetchQWeatherOverlay(
 
   // 1. 首选服务端 /api/qweather 代理（Web 同源 / Android 原生走 CapacitorHttp）
   try {
+    const freshParam = fresh ? '&fresh=1' : '';
     const json = await fetchAppApiJson<{
       available?: boolean;
       obs?: QWeatherObs | null;
       hourly24?: QWeatherHourlyPoint[];
+      daily15?: QWeatherDailyPoint[];
       minutely?: MinutelyRainData | null;
       alerts?: WeatherAlert[];
       aqi?: { cnAqi?: number; pm25?: number | null; pm10?: number | null; ozone?: number | null; no2?: number | null } | null;
       gridMeta?: { resolutionKm?: number; radarMode?: 'active' | 'eco' };
       cached?: boolean;
-    }>(`/api/qweather?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, 4800);
+    }>(`/api/qweather?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}${freshParam}`, 4500);
     if (json?.available) {
       const obs = json.obs ?? null;
       const resolutionKm = json.gridMeta?.resolutionKm ?? obs?.resolutionKm ?? 1;
@@ -124,6 +144,7 @@ export async function fetchQWeatherOverlay(
         obs,
         obsTemp: obs && Number.isFinite(obs.temp) ? obs.temp : null,
         hourly24: Array.isArray(json.hourly24) ? json.hourly24 : [],
+        daily15: Array.isArray(json.daily15) ? json.daily15 : [],
         minutely: json.minutely ? { ...json.minutely, gridKm: json.minutely.gridKm ?? 1, radarMode } : null,
         alerts: Array.isArray(json.alerts) ? json.alerts : [],
         aqi: buildCnAqiFromRaw(json.aqi ?? null),
@@ -179,6 +200,7 @@ export async function fetchQWeatherOverlay(
     obs: null,
     obsTemp,
     hourly24: [],
+    daily15: [],
     minutely,
     alerts: [],
     aqi: null,

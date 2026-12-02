@@ -49,6 +49,7 @@ export default function App() {
     setGeoNotice,
     refreshWeather,
     locateCurrentPosition,
+    ensureExtended40Days,
   } = useAppState();
 
   const [tab, setTab] = useState<TabId>('home');
@@ -147,6 +148,13 @@ export default function App() {
   }, [citiesOpen, hourlyOpen, settingsOpen, updateOpen]);
 
   const canGoBack = tab !== 'home' || navStack.length > 1;
+
+  // 切换到「40天」Tab 时，若当前城市尚未拉取后置 16–40 天趋势则立即按需补齐
+  useEffect(() => {
+    if (tab === 'day40') {
+      void ensureExtended40Days(activeCity);
+    }
+  }, [tab, activeCity, ensureExtended40Days]);
 
   // 安卓原生端启动后静默检查一次新版本（延迟 2.2s，绝不影响冷启速度）
   useEffect(() => {
@@ -367,6 +375,8 @@ export default function App() {
         open={citiesOpen}
         cities={cities}
         activeCityId={activeCity.id}
+        bundlesById={bundlesById}
+        citySnapshots={citySnapshots}
         locating={locating}
         onSelect={selectCity}
         onAdd={addCity}

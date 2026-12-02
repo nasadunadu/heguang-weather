@@ -12,29 +12,16 @@ import type { CityLocation } from '../types/weather';
 type L3Row = [string, string, number, number, number, string, string, string];
 type L4Row = [string, number];
 
-// 常用海外城市快捷表（用于跨国出差/留学用户秒搜，不依赖海外 API）
-const OVERSEAS_CITIES: Array<[string, string, number, number, string]> = [
-  ['旧金山', '美国 · 加利福尼亚州', 37.7749, -122.4194, 'san francisco sf 三藩市'],
-  ['圣何塞', '美国 · 加利福尼亚州', 37.3382, -121.8863, 'san jose 硅谷'],
-  ['洛杉矶', '美国 · 加利福尼亚州', 34.0522, -118.2437, 'los angeles la'],
-  ['西雅图', '美国 · 华盛顿州', 47.6062, -122.3321, 'seattle'],
-  ['纽约', '美国 · 纽约州', 40.7128, -74.006, 'new york nyc'],
-  ['波士顿', '美国 · 马萨诸塞州', 42.3601, -71.0589, 'boston'],
-  ['芝加哥', '美国 · 伊利诺伊州', 41.8781, -87.6298, 'chicago'],
-  ['奥斯汀', '美国 · 德克萨斯州', 30.2672, -97.7431, 'austin'],
-  ['东京', '日本', 35.6895, 139.6917, 'tokyo'],
-  ['大阪', '日本', 34.6937, 135.5023, 'osaka'],
-  ['京都', '日本', 35.0116, 135.7681, 'kyoto'],
-  ['札幌', '日本 · 北海道', 43.0618, 141.3545, 'sapporo'],
-  ['新加坡', '新加坡', 1.3521, 103.8198, 'singapore sg'],
-  ['首尔', '韩国', 37.5665, 126.978, 'seoul'],
-  ['曼谷', '泰国', 13.7563, 100.5018, 'bangkok'],
-  ['伦敦', '英国', 51.5074, -0.1276, 'london'],
-  ['巴黎', '法国', 48.8566, 2.3522, 'paris'],
-  ['悉尼', '澳大利亚', -33.8688, 151.2093, 'sydney'],
-  ['墨尔本', '澳大利亚', -37.8136, 144.9631, 'melbourne'],
-  ['温哥华', '加拿大', 49.2827, -123.1207, 'vancouver'],
-  ['多伦多', '加拿大', 43.6532, -79.3832, 'toronto'],
+// 港澳台常用城市快捷别名表（支持繁简与拼音秒搜，不依赖海外 API）
+const HK_MO_TW_CITIES: Array<[string, string, number, number, string]> = [
+  ['香港', '香港特别行政区', 22.3193, 114.1694, 'hongkong hk xianggang 港岛 九龙 新界'],
+  ['澳门', '澳门特别行政区', 22.1987, 113.5439, 'macau macao aomen 澳門'],
+  ['台北', '台湾省 · 台北市', 25.033, 121.5654, 'taipei taibei 臺北 台北市'],
+  ['高雄', '台湾省 · 高雄市', 22.6273, 120.3014, 'kaohsiung gaoxiong 高雄市'],
+  ['台中', '台湾省 · 台中市', 24.1477, 120.6736, 'taichung taizhong 臺中 台中市'],
+  ['台南', '台湾省 · 台南市', 22.9997, 120.227, 'tainan 臺南 台南市'],
+  ['新北', '台湾省 · 新北市', 25.0169, 121.4628, 'xinbei 新北市'],
+  ['新竹', '台湾省 · 新竹市', 24.8138, 120.9675, 'hsinchu xinzhu 新竹市'],
 ];
 
 let l3Cache: L3Row[] | null = null;
@@ -47,13 +34,20 @@ function baseUrl(): string {
 }
 
 export async function loadChinaL3(): Promise<L3Row[]> {
-  if (l3Cache) return l3Cache;
+  if (l3Cache && l3Cache.length > 0) return l3Cache;
   if (!l3Promise) {
     l3Promise = fetch(`${baseUrl()}data/china-l3.json`)
-      .then((r) => (r.ok ? r.json() : []))
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((rows: L3Row[]) => {
-        l3Cache = Array.isArray(rows) ? rows : [];
-        return l3Cache;
+        if (Array.isArray(rows) && rows.length > 0) {
+          l3Cache = rows;
+          return l3Cache;
+        }
+        l3Promise = null;
+        return [];
       })
       .catch(() => {
         l3Promise = null;
@@ -64,13 +58,20 @@ export async function loadChinaL3(): Promise<L3Row[]> {
 }
 
 export async function loadChinaL4(): Promise<L4Row[]> {
-  if (l4Cache) return l4Cache;
+  if (l4Cache && l4Cache.length > 0) return l4Cache;
   if (!l4Promise) {
     l4Promise = fetch(`${baseUrl()}data/china-l4.json`)
-      .then((r) => (r.ok ? r.json() : []))
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((rows: L4Row[]) => {
-        l4Cache = Array.isArray(rows) ? rows : [];
-        return l4Cache;
+        if (Array.isArray(rows) && rows.length > 0) {
+          l4Cache = rows;
+          return l4Cache;
+        }
+        l4Promise = null;
+        return [];
       })
       .catch(() => {
         l4Promise = null;
@@ -199,8 +200,8 @@ export async function searchChinaAndOverseas(query: string): Promise<RankedCityR
     }
   }
 
-  // 2. 检索常用海外城市
-  for (const [name, admin, lat, lon, alias] of OVERSEAS_CITIES) {
+  // 2. 检索港澳台常用城市（繁简/拼音均支持）
+  for (const [name, admin, lat, lon, alias] of HK_MO_TW_CITIES) {
     const aliasLower = alias.toLowerCase();
     let score = 0;
     if (name === qCompact || aliasLower.split(/\s+/).includes(qLower)) {
@@ -217,12 +218,12 @@ export async function searchChinaAndOverseas(query: string): Promise<RankedCityR
         scored.push({
           score,
           item: {
-            id: `intl-${lat.toFixed(3)}-${lon.toFixed(3)}`,
+            id: `cn-hmt-${lat.toFixed(3)}-${lon.toFixed(3)}`,
             name,
             admin,
             lat,
             lon,
-            levelTag: '海外',
+            levelTag: '市',
           },
         });
       }
@@ -288,5 +289,18 @@ export async function searchChinaAndOverseas(query: string): Promise<RankedCityR
   }
 
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, 12).map((s) => s.item);
+  const deduped: RankedCityResult[] = [];
+  for (const s of scored) {
+    const dup = deduped.some(
+      (d) =>
+        d.name === s.item.name ||
+        (d.levelTag === '市' &&
+          s.item.levelTag === '市' &&
+          Math.abs(d.lat - s.item.lat) < 0.08 &&
+          Math.abs(d.lon - s.item.lon) < 0.08)
+    );
+    if (!dup) deduped.push(s.item);
+    if (deduped.length >= 12) break;
+  }
+  return deduped;
 }

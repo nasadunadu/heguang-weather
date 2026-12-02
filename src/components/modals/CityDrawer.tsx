@@ -18,17 +18,18 @@ import { preloadChinaL3, type RankedCityResult } from '../../constants/chinaCiti
 import { HOT_CITIES } from '../../constants/weather';
 import {
   buildShareCitiesUrl,
-  fetchCitiesSnapshots,
   type CitySnapshot,
 } from '../../services/cityStorage';
 import { searchCities } from '../../services/geoApi';
-import type { CityLocation } from '../../types/weather';
+import type { CityLocation, WeatherBundle } from '../../types/weather';
 import { WeatherIcon } from '../common/WeatherIcon';
 
 interface CityDrawerProps {
   open: boolean;
   cities: CityLocation[];
   activeCityId: string;
+  bundlesById?: Record<string, WeatherBundle>;
+  citySnapshots?: Record<string, CitySnapshot>;
   locating: boolean;
   onSelect: (id: string) => void;
   onAdd: (city: CityLocation) => void;
@@ -51,6 +52,8 @@ export function CityDrawer({
   open,
   cities,
   activeCityId,
+  bundlesById,
+  citySnapshots,
   locating,
   onSelect,
   onAdd,
@@ -66,10 +69,11 @@ export function CityDrawer({
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<RankedCityResult[]>([]);
   const [searchErr, setSearchErr] = useState<string | null>(null);
-  const [snapshots, setSnapshots] = useState<Record<string, CitySnapshot>>({});
   const [syncCopied, setSyncCopied] = useState(false);
 
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const searchSeqRef = useRef(0);
 
   useEffect(() => {
     if (!open) {
@@ -78,14 +82,7 @@ export function CityDrawer({
       return;
     }
     preloadChinaL3();
-    let alive = true;
-    fetchCitiesSnapshots(cities).then((map) => {
-      if (alive) setSnapshots(map);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [open, cities]);
+  }, [open]);
 
   // Esc 键关闭抽屉（桌面端友好）
   useEffect(() => {
@@ -109,22 +106,32 @@ export function CityDrawer({
   };
 
   const runSearch = async (overrideQuery?: string) => {
-    const q = (overrideQuery ?? query).trim();
+    const raw = overrideQuery ?? inputRef.current?.value ?? query;
+    const q = raw.trim();
+    if (overrideQuery === undefined && inputRef.current && inputRef.current.value !== query) {
+      setQuery(inputRef.current.value);
+    }
+    const seq = ++searchSeqRef.current;
     if (!q) {
       setResults([]);
       setSearchErr(null);
+      setSearching(false);
       return;
     }
     setSearching(true);
     setSearchErr(null);
     try {
       const list = await searchCities(q);
+      if (searchSeqRef.current !== seq) return;
       setResults(list);
-      if (!list.length) setSearchErr('未找到匹配地点，可尝试输入省/市/区县/街道或拼音');
+      if (!list.length) setSearchErr('未找到匹配地点，可尝试输入中国省/市/区县/街道或拼音');
     } catch {
+      if (searchSeqRef.current !== seq) return;
       setSearchErr('搜索服务暂时不可用，可直接点击下方热门城市');
     } finally {
-      setSearching(false);
+      if (searchSeqRef.current === seq) {
+        setSearching(false);
+      }
     }
   };
 
@@ -225,7 +232,14 @@ export function CityDrawer({
                 <div className="divide-y divide-[var(--border-hairline)]">
                   {cities.map((c, idx) => {
                     const isAct = c.id === activeCityId;
-                    const snap = snapshots[c.id];
+                    const bundleCur = bundlesById?.[c.id]?.isLive ? bundlesById[c.id].current : null;
+                    const snap = bundleCur
+                      ? {
+                          temp: Math.round(bundleCur.temp),
+                          code: bundleCur.code,
+                          isDay: bundleCur.isDay,
+                        }
+                      : citySnapshots?.[c.id];
 
                     return (
                       <motion.div
@@ -359,31 +373,41 @@ export function CityDrawer({
             ) : (
               /* 添加地区视图 */
               <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-                <div className="flex gap-2">
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void runSearch();
+                  }}
+                >
                   <div className="relative flex-1">
                     <Search
                       className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
                       aria-hidden="true"
                     />
                     <input
+                      ref={inputRef}
                       type="search"
+                      enterKeyHint="search"
                       autoFocus
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && void runSearch()}
-                      placeholder="搜城市/区县/写字楼/小区（如：杭州、国贸大厦、旧金山）"
+                      onCompositionEnd={(e) => {
+                        const v = e.currentTarget.value;
+                        setQuery(v);
+                      }}
+                      placeholder="搜全国省市区县、街道或楼宇（含港澳台）"
                       className="w-full rounded-xl border border-[var(--border-hairline)] bg-white py-2.5 pr-3 pl-9 text-[14px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-celadon)] focus:outline-none"
                     />
                   </div>
                   <button
-                    type="button"
-                    onClick={() => void runSearch()}
+                    type="submit"
                     disabled={searching}
                     className="shrink-0 rounded-xl bg-[var(--accent-celadon)] px-4 text-[14px] font-medium text-white disabled:opacity-60"
                   >
                     {searching ? '搜中' : '搜索'}
                   </button>
-                </div>
+                </form>
 
                 {searchErr && <p className="text-center text-[13px] text-[var(--accent-terracotta)]">{searchErr}</p>}
 

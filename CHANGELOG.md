@@ -2,6 +2,23 @@
 
 所有 Web PWA、iOS Standalone 与 Android 客户端发布均以此文件与 `package.json` 版本号作为唯一真相源。
 
+## [1.2.8]
+
+### Changed
+- **纯国内分级极速加载引擎（亚秒刷新，零海外首屏阻塞）**：
+  - **P0 首屏与刷新**（`~70–300ms`）：单次直连国内代理 `/api/qweather` 一次拉齐 1km 实况、2h 分钟级雷达、24h 逐时、15 天日预报、官方预警与国控 AQI；彻底移除首屏/刷新阶段的海外 Open-Meteo 6 模型对比、历史回测、海外 CAMS AQI 与抽屉多城快照请求，保留 Open-Meteo 仅作为代理不可用时的静默兜底。
+  - **P1 16–40 天严格后置按需**：首页首屏完成空闲 1.8 秒后后台静默补齐（3 小时缓存），或切入「40天」Tab 时立即加载，绝不阻塞首屏与手动刷新。
+  - 后端代理 `/api/qweather` 新增 5.5km 网格 6 小时缓存的 `daily15` 与手动刷新 2 分钟软冷底线（`?fresh=1`）。
+- **聚焦中国全境（含港澳台）**：移除海外全球城市库与观景页快捷测试海滨城（自动清理历史遗留 `coast-zhoushan`/`coast-qingdao`/`coast-xiamen` 测试城，不误删用户手动搜索城市）；热门城市替换为纯中国大陆与香港、台北。
+- **单一主线程收口治理**：收敛全部历史并行线程至单主线程管理（`AGENTS.md` / `TASKS.md`），三端统一齐步发版。
+
+### Fixed
+- **根治安卓端中文输入法搜索无结果**：将 `capacitor.config.ts` 的 `captureInput` 改为 `false`，恢复 Chromium WebView 原生 `InputConnection`，彻底修复三星/搜狗/Gboard 等中文输入法在「添加地区」搜索框内输入中文不触发 React 状态更新的致命 Bug。
+- **修复地区搜索排序、抽屉竞态与空缓存锁死**：搜索标准城市/拼音（如 `shanghai`、`beijing`、香港、台北）时行政区划严格置顶 #1（不再被车站/楼宇 POI 挤到末尾）；`CityDrawer` 升级为 `<form>` + `onCompositionEnd` + `searchSeqRef` 防竞态，文案同步为中国含港澳台；`chinaCities.ts` 拉取失败不再永久缓存空数组，港澳台近坐标自动去重。
+- **修复 iOS 桌面 Web App 定位回退到旧地点（CoreLocation 首帧旧缓存劫持）**：`requestBrowserPosition` 新增 `pos.timestamp` 新鲜度硬校验与首帧 `<250ms` 瞬回防抖（留 1.5s 等待真实当前物理位置覆盖，楼宇级新采样无条件替代瞬回旧缓存），超时兜底 `maximumAge` 从 120s 收紧至 10s。
+- **修复本地过期缓存被 `getCache()` 删除导致切城失去瞬开骨架**：`cache.ts` 保留最长 7 天过期骨架供 `getStaleCache()` 瞬开复用。
+- **修复 `.github/workflows/android-apk.yml` 标签推送时的 `secrets` 表达式校验报错**。
+
 ## [1.2.7]
 
 ### Fixed

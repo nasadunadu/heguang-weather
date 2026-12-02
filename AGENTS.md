@@ -4,18 +4,18 @@
 
 ---
 
-## 一、防撞车铁律（多窗口并行开发必守）
+## 一、单一主线程收口治理（彻底防撞车与版本分裂）
 
-1. **禁止双线程同改主目录 `main`**：
-   - 仓库主目录（`main`）仅用于**单线程顺序开发、合入验收与正式发布**。
-   - 如需与另一条线程并行开发（例如一边修 iOS、一边做 Android），**必须使用独立 `git worktree` 与独立分支**：
+1. **默认单一主线程统一开发与发布（不再分散开窗）**：
+   - 和光天气为三端同源轻量单体仓，**所有需求（气象算法、数据源、Web/iOS UI、Android 壳、签名打包与发版）全部收敛由单一主线程（`0e040f07`）统筹执行**。
+   - 严禁未经主线程指派另开并行窗口直接修改主目录 `main` 或擅自发布 Web / Android / GitHub。
+2. **仅在明确授权时由主线程指派与回收子任务**：
+   - 若确需临时并行，**必须由主线程创建独立 `git worktree` 与独立分支指派子任务，并由主线程统一合入、验收与回收**，子任务严禁直接 commit `main` 或独立发版：
      ```bash
-     git worktree add ../heguang-wt-ios -b fix/ios-layout
-     git worktree add ../heguang-wt-android -b feat/android-updater
+     git worktree add ../heguang-wt-<task> -b <branch>
      ```
-2. **开工先查脏状态与任务认领**：
-   - 动代码前必须先跑 `git status --short`，若发现主目录已有未提交改动且不属于本线程，**禁止直接覆盖或混入提交**，先核对 `TASKS.md`。
-   - 修改共享高频文件（`src/App.tsx`、`src/styles/theme.css`、`src/components/home/HomeView.tsx`、`src/services/weatherApi.ts`）前，先在 `TASKS.md` 标明归属。
+3. **开工先查脏状态与台账**：
+   - 动代码前先跑 `git status --short` 并核对 `TASKS.md`，确保工作区归属清晰、零覆盖。
 
 ---
 

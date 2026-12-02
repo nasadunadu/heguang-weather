@@ -417,17 +417,18 @@ export async function reverseGeocode(
 }
 
 /**
- * 权威城市、四级行政区划与楼宇地标检索：
- * 1. 首选同源中国国家标准四级库（3,205 省/市/区县 + 38,761 街道/乡镇）与常用海外城市
- * 2. 若搜索词指向写字楼/园区/小区或本地库未充分命中，自动探测同源 /api/geo-search（高德/腾讯 POI）
- * 3. 冷门海外地名兜底使用 Open-Meteo 全球检索并过滤海外幽灵村镇
+ * 中国（含港澳台）四级行政区划与楼宇地标检索：
+ * 1. 首选同源中国国家标准四级库（3,205 省/市/区县 + 38,761 街道/乡镇 + 港澳台）
+ * 2. 若搜索词指向写字楼/园区/小区或本地库未充分命中，探测同源国内 /api/geo-search（高德/腾讯 POI）
+ * 3. 不再调用海外 Open-Meteo 全球地名接口，杜绝跨国慢请求与海外地名噪音
  */
 export async function searchCities(query: string): Promise<RankedCityResult[]> {
   const q = query.trim();
   if (!q) return [];
 
   const localHits = await searchChinaAndOverseas(q);
-  const wantsBuildingSearch = BUILDING_QUERY_HINT_RE.test(q) || localHits.length < 2;
+  const isExplicitBuilding = BUILDING_QUERY_HINT_RE.test(q);
+  const wantsBuildingSearch = isExplicitBuilding || localHits.length < 2;
 
   let buildingHits: RankedCityResult[] = [];
   if (wantsBuildingSearch && q.length >= 2) {
@@ -438,7 +439,12 @@ export async function searchCities(query: string): Promise<RankedCityResult[]> {
       );
       if (Array.isArray(json?.results)) {
         buildingHits = json.results.filter(
-          (r) => r && typeof r.name === 'string' && Number.isFinite(r.lat) && Number.isFinite(r.lon)
+          (r) =>
+            r &&
+            typeof r.name === 'string' &&
+            Number.isFinite(r.lat) &&
+            Number.isFinite(r.lon) &&
+            !outOfChina(r.lat, r.lon)
         );
       }
     } catch {
@@ -447,8 +453,12 @@ export async function searchCities(query: string): Promise<RankedCityResult[]> {
   }
 
   if (buildingHits.length > 0) {
-    const merged: RankedCityResult[] = [...buildingHits];
-    for (const h of localHits) {
+    // 明确搜写字楼/大厦/小区或本地行政库零命中时楼宇置顶；
+    // 否则（如搜 shanghai/香港/台北）务必保持标准城市/区县置顶，再把楼宇/车站附在下方！
+    const primary = isExplicitBuilding || localHits.length === 0 ? buildingHits : localHits;
+    const secondary = isExplicitBuilding || localHits.length === 0 ? localHits : buildingHits;
+    const merged: RankedCityResult[] = [...primary];
+    for (const h of secondary) {
       const dup = merged.some(
         (m) => m.name === h.name || (Math.abs(m.lat - h.lat) < 0.01 && Math.abs(m.lon - h.lon) < 0.01)
       );
@@ -458,67 +468,14 @@ export async function searchCities(query: string): Promise<RankedCityResult[]> {
     return merged;
   }
 
-  // 中国四级库已精准命中充足结果时直接返回，绝不被海外 GeoNames 乡镇污染！
-  if (localHits.length >= 2) {
-    return localHits;
-  }
-
-  // 冷门海外城市 / 英文全球地名兜底
-  try {
-    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=12&language=zh&format=json`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
-    if (!res.ok) return localHits;
-    const json = await res.json();
-    const list: Array<Record<string, unknown>> = Array.isArray(json.results) ? json.results : [];
-
-    const remoteRanked = list
-      .filter((r) => {
-        // 如果中国本地库已经有该国数据，过滤掉 GeoNames 里中国人口为 0 的村镇噪音
-        const cc = String(r.country_code || '');
-        const pop = Number(r.population || 0);
-        if (cc === 'CN' && pop < 20000) return false;
-        return true;
-      })
-      .sort((a, b) => Number(b.population || 0) - Number(a.population || 0))
-      .map((r): RankedCityResult => {
-        const name = normalizeZhPlace(String(r.name || ''));
-        const admin1 = normalizeZhPlace(String(r.admin1 || ''));
-        const admin2 = normalizeZhPlace(String(r.admin2 || ''));
-        const country = normalizeZhPlace(String(r.country || ''));
-        const lat = Number(r.latitude);
-        const lon = Number(r.longitude);
-        const isCn = String(r.country_code || '') === 'CN';
-        return {
-          id: `geo-${lat.toFixed(3)}-${lon.toFixed(3)}`,
-          name,
-          admin: [country && !isCn ? country : '', admin1, admin2 !== name ? admin2 : '']
-            .filter(Boolean)
-            .join(' · '),
-          lat,
-          lon,
-          levelTag: isCn ? '区县' : '海外',
-        };
-      });
-
-    // 合并去重（本地权威结果始终排在最前）
-    const merged: RankedCityResult[] = [...localHits];
-    for (const r of remoteRanked) {
-      const dup = merged.some(
-        (m) => Math.abs(m.lat - r.lat) < 0.15 && Math.abs(m.lon - r.lon) < 0.15
-      );
-      if (!dup) merged.push(r);
-      if (merged.length >= 10) break;
-    }
-    return merged;
-  } catch {
-    return localHits;
-  }
+  return localHits;
 }
 
 /**
  * 智能收敛高精度 GPS 定位：
- * - 使用 watchPosition + maximumAge: 0，避免手机室内首次直接吐出 1~2km 粗基站缓存点；
- * - 若首个采样精度已 <= 65m 立即返回；否则等待最多 3.2s 让 GPS/Wi-Fi 收敛并取精度最高的一次采样；
+ * - 使用 watchPosition + maximumAge: 0 + pos.timestamp 新鲜度硬校验，
+ *   彻底杜绝 iOS CoreLocation 首帧吐出几分钟/几小时前的旧高精缓存点（如离开家到公司却被旧缓存锁死）；
+ * - 若首帧在 250ms 内瞬回高精点，额外留 1.2s 窗口等待系统刷新真实新点覆盖；
  * - 同时返回 accuracy（米），供逆地理层严格防漂移（精度 > 900m 绝不乱报 1 公里外的小区名）。
  */
 export function requestBrowserPosition(): Promise<{ lat: number; lon: number; accuracy: number }> {
@@ -531,8 +488,11 @@ export function requestBrowserPosition(): Promise<{ lat: number; lon: number; ac
       return;
     }
 
+    const startedAt = Date.now();
     let settled = false;
-    let best: { lat: number; lon: number; accuracy: number } | null = null;
+    let bestFresh: { lat: number; lon: number; accuracy: number; ts: number; instant: boolean } | null = null;
+    let bestFallback: { lat: number; lon: number; accuracy: number; ts: number } | null = null;
+    let freshCount = 0;
     let watchId: number | null = null;
     let settleTimer: number | null = null;
     let hardTimer: number | null = null;
@@ -556,12 +516,14 @@ export function requestBrowserPosition(): Promise<{ lat: number; lon: number; ac
       if (settled) return;
       settled = true;
       cleanup();
-      resolve(pos);
+      resolve({ lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy });
     };
 
     hardTimer = window.setTimeout(() => {
-      if (best) {
-        finish(best);
+      if (bestFresh) {
+        finish(bestFresh);
+      } else if (bestFallback) {
+        finish(bestFallback);
       } else {
         cleanup();
         navigator.geolocation.getCurrentPosition(
@@ -577,31 +539,59 @@ export function requestBrowserPosition(): Promise<{ lat: number; lon: number; ac
               reject(err);
             }
           },
-          { enableHighAccuracy: false, timeout: 5000, maximumAge: 120000 }
+          { enableHighAccuracy: false, timeout: 5000, maximumAge: 10000 }
         );
       }
     }, 8500);
 
     watchId = navigator.geolocation.watchPosition(
       (pos) => {
+        const now = Date.now();
+        const ts = typeof pos.timestamp === 'number' && pos.timestamp > 0 ? pos.timestamp : now;
+        const isStale = ts < startedAt - 15000;
         const sample = {
           lat: pos.coords.latitude,
           lon: pos.coords.longitude,
           accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 500,
+          ts,
         };
-        if (!best || sample.accuracy < best.accuracy) {
-          best = sample;
+
+        if (!bestFallback || sample.ts > bestFallback.ts || sample.accuracy < bestFallback.accuracy) {
+          bestFallback = sample;
         }
-        // 已拿到真正高精度卫星/Wi-Fi 锁（<= 65m），立即返回
-        if (best.accuracy <= 65) {
-          finish(best);
+
+        // iOS CoreLocation 常在首帧吐出历史高精度缓存点（例如在家时的旧定位），绝不可直接早停！
+        if (isStale) {
           return;
         }
-        // 首次拿到粗采样后，多等 3.2 秒让手机 GPS 收敛到更准坐标
+
+        const elapsed = now - startedAt;
+        const instant = freshCount === 0 && elapsed < 250;
+        const freshSample = { ...sample, instant };
+        freshCount += 1;
+        if (
+          !bestFresh ||
+          // 首帧 <250ms 瞬回极可能是 iOS CoreLocation 历史缓存点：只要后续真实采样精度在楼宇级(<=220m)内，无条件覆盖！
+          (bestFresh.instant && !instant && sample.accuracy <= 220) ||
+          sample.accuracy < bestFresh.accuracy ||
+          (sample.ts > bestFresh.ts && sample.accuracy <= Math.max(85, bestFresh.accuracy + 35))
+        ) {
+          bestFresh = freshSample;
+        }
+
+        // 真正新鲜的高精度锁：若已过 250ms 或已拿到第 2 帧新鲜采样，立即返回；
+        // 若 < 250ms 瞬回第 1 帧，留 1.5s 给 CoreLocation 刷新成当前物理位置
+        if (bestFresh.accuracy <= 65 && (elapsed >= 250 || freshCount >= 2)) {
+          finish(bestFresh);
+          return;
+        }
+
         if (settleTimer === null) {
+          const waitMs = bestFresh.accuracy <= 65 ? 1500 : 3200;
           settleTimer = window.setTimeout(() => {
-            if (best) finish(best);
-          }, 3200);
+            if (bestFresh) finish(bestFresh);
+            else if (bestFallback) finish(bestFallback);
+          }, waitMs);
         }
       },
       (err) => {
@@ -613,8 +603,10 @@ export function requestBrowserPosition(): Promise<{ lat: number; lon: number; ac
           }
           return;
         }
-        if (best) {
-          finish(best);
+        if (bestFresh) {
+          finish(bestFresh);
+        } else if (bestFallback) {
+          finish(bestFallback);
         }
       },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }

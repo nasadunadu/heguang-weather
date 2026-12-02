@@ -3,7 +3,6 @@ import {
   Droplets,
   Eye,
   Flame,
-  MapPin,
   Sparkles,
   Sun,
   Sunrise,
@@ -29,12 +28,6 @@ interface ScenicViewProps {
   onRefresh: () => void;
   onQuickAddCity: (city: CityLocation) => void;
 }
-
-const COASTAL_QUICK_PICKS: CityLocation[] = [
-  { id: 'coast-zhoushan', name: '舟山 · 普陀', admin: '浙江省 · 舟山市', lat: 29.985, lon: 122.39 },
-  { id: 'coast-qingdao', name: '青岛 · 栈桥', admin: '山东省 · 青岛市', lat: 36.06, lon: 120.32 },
-  { id: 'coast-xiamen', name: '厦门 · 环岛路', admin: '福建省 · 厦门市', lat: 24.44, lon: 118.14 },
-];
 
 function heroSkyGradient(tier: SunGlowTier, kind: SunEventKind): string {
   if (tier === 'firecloud') {
@@ -81,7 +74,6 @@ export function ScenicView({
   onOpenCities,
   onOpenSettings,
   onRefresh,
-  onQuickAddCity,
 }: ScenicViewProps) {
   const { daily16, hourly48, aqi, coastalTide: bundleTide, location } = bundle;
 
@@ -533,22 +525,8 @@ export function ScenicView({
               </span>
             </div>
             <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--ink-secondary)]">
-              当前位于内陆（{location.name}），到达沿海地区或切到海滨城市时自动展示 3 日实时潮汐曲线、满干潮时刻、浪高水温与最佳赶海窗口。
+              当前位于内陆（{location.name}），到达沿海地区或添加沿海城市后自动展示 3 日实时潮汐曲线、满干潮时刻、浪高水温与最佳赶海窗口。
             </p>
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <span className="text-[11.5px] text-[var(--ink-muted)]">一键体验海滨潮汐：</span>
-              {COASTAL_QUICK_PICKS.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => onQuickAddCity(c)}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#cde0e6] bg-[var(--bg-card-tint)] px-2.5 py-1 text-[12px] font-medium text-[var(--accent-celadon-deep)] transition active:scale-95"
-                >
-                  <MapPin className="h-3 w-3" aria-hidden="true" />
-                  <span>{c.name.split(' · ')[0]}</span>
-                </button>
-              ))}
-            </div>
           </section>
         )}
 

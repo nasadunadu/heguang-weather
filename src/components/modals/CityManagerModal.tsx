@@ -125,7 +125,7 @@ export function CityManagerModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && runSearch()}
-              placeholder="搜索全国区县或全球城市（如：余杭、大理、京都）"
+              placeholder="搜索全国省市区县、街道或楼宇（含港澳台）"
               className="w-full rounded-xl border border-[var(--border-hairline)] bg-white py-2.5 pr-3 pl-9 text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-celadon)] focus:outline-none"
             />
           </div>

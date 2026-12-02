@@ -1,22 +1,27 @@
-# 和光天气 · 并行任务与版本认领板
+# 和光天气 · 单主线程收口与全域任务台账
 
-> 多线程协作时，开工前更新此表，避免双线程同时修改同一核心文件导致覆盖或版本分裂。
+> **治理决议**：全项目收敛至**唯一主线程（`0e040f07`）**统一负责 Web PWA、iOS Standalone 与 Android Capacitor 三端同源研发、验收与发布；历史分散线程全部作废归档，后续如需拆分并行一律由主线程指派独立 worktree 并负责回收。
 
-## 当前基线状态
+## 一、当前三端统一基线（`v1.2.8` 全量对齐）
 
-- **统一发布版本**：**`v1.2.5`**（Web PWA `hgtc-shell-v37` + iOS Standalone + Android `versionCode 8` 三端齐步合流）
-- **自动化门禁**：GitHub Actions CI 与 `npm run verify:release` 已强制接入 `npm run check:version` + `npm run check:secrets`
+| 分发端 | 当前版本 | 线上地址 / 标识 |
+| :--- | :--- | :--- |
+| **Web / iOS PWA** | **`v1.2.8`** | `https://weather.mykkai.com/`（`hgtc-shell-v40`） |
+| **Android 原生 APK & OTA** | **`v1.2.8`** (`versionCode 11`) | `https://k.mykkai.com/heguang/` & `version.json` |
+| **ECS 后端代理** | `daily15` + `?fresh=1` | `/srv/weather-regeo/regeo-proxy.mjs` |
+| **GitHub 源码与 Release** | **`v1.2.8`** | `https://github.com/nasadunadu/heguang-weather` |
 
-## 本轮已合流任务（v1.2.1）
+## 二、已收敛并作废的历史线程清单
 
-| 任务模块 | 负责线程 | 核心涉及文件 | 当前状态 |
-| :--- | :--- | :--- | :--- |
-| **Android 壳 + 观景 Tab（朝霞晚霞/沿海潮汐）+ 应用内更新提示** | `d2292194` | `android/`、`capacitor.config.ts`、`src/components/scenic/`、`CoastalTideCard.tsx`、`SunGlowBanner.tsx`、`UpdateModal.tsx`、`App.tsx` | 已完成并合流至 `v1.2.1` |
-| **iOS 27 Standalone 双倍高度修复 + `default` 状态栏 + 6 机型模拟器 QA** | `0e040f07` | `index.html`、`src/App.tsx`、`src/styles/theme.css`、`work/ios-simulator-qa/sim-qa.mjs` | 已完成并通过 6/6 机型模拟验收 |
-| **低湿高空悬雨(Virga) 误报下雨修复 + 雷达起雨窗口修正** | `0e040f07` | `src/services/weatherApi.ts`、`src/services/weatherEvents.ts`、`src/components/home/HomeView.tsx`、`src/components/home/MinutelyRadarCard.tsx` | 已完成并通过全量校验 |
-| **投稿与公开发布文章（阮一峰周刊 / HelloGitHub / 少数派 / V2EX 等）** | `0e040f07` | 待 `v1.2.1` 三端同步上线后启动 | 待启动 |
+| 原线程 ID | 原主题 | 收敛结论 |
+| :--- | :--- | :--- |
+| **`b5ae8f64`** | iOS Chrome PWA 布局与首屏可读性 | ✅ 已合入 `v1.2.6`/`v1.2.7` 并随 **`v1.2.8`** 三端对齐，作废归档 |
+| **`d2292194`** | Android 原生壳 / 一加 Ace 5 / 更新闭环 / 工程门禁 | ✅ 已合入主干，遗留 `captureInput: true` 中文输入法暗坑已随 **`v1.2.8`** 根治，作废归档 |
+| **`0a0bed09`** | iPhone Chrome 添加桌面与误弹 Safari 引导 | ✅ 已在 `usePwaInstall.ts` / `SettingsModal.tsx` 修复，作废归档 |
+| **`397c38e1`** | 钓鱼气象功能方案调研 | 🚫 已确认不做，作废归档 |
 
-## 后续并行开发规则
+## 三、待办池
 
-1. 新功能/修复如需多线程并行，一律使用 `git worktree add ../heguang-wt-<name> -b <branch>`，禁止双线程同改主目录 `main`。
-2. 发版前必须跑通 `npm run verify:release`（含 `check:version` + `typecheck` + `build` + `check:secrets`）。
+| 优先级 | 任务模块 | 当前状态 |
+| :--- | :--- | :--- |
+| **P2** | 公开推荐文章（阮一峰周刊 / HelloGitHub / 少数派 / V2EX 等，须用公开城市截图） | 待启动（按空哥指令触发） |

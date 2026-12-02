@@ -62,9 +62,11 @@ const BOT_UA_RE =
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const SEARCH_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const QW_OBS_TTL_MS = 10 * 60 * 1000;          // 1km 实况：10 分钟
+const QW_MANUAL_FRESH_FLOOR_MS = 2 * 60 * 1000; // 手动刷新软冷底线：2 分钟内命中缓存零消耗，超 2 分钟拉最新 1km 实况/雷达
 const QW_MIN_ACTIVE_TTL_MS = 10 * 60 * 1000;   // 1km 雷达短临（阴雨/潜在降雨态）：10 分钟
 const QW_MIN_ECO_TTL_MS = 25 * 60 * 1000;      // 1km 雷达短临（晴朗无雨省额态）：25 分钟
 const QW_HOURLY_TTL_MS = 30 * 60 * 1000;       // 1km 24h 逐时：30 分钟
+const QW_DAILY_TTL_MS = 6 * 60 * 60 * 1000;    // 15 天日预报（5.5km）：6 小时
 const QW_ALERT_TTL_MS = 15 * 60 * 1000;        // 官方预警（5.5km）：15 分钟
 const QW_AQI_TTL_MS = 30 * 60 * 1000;          // 国控 AQI（5.5km）：30 分钟
 const QW_DAILY_THROTTLE_LIMIT = parsePositiveInt(process.env.QW_DAILY_THROTTLE_LIMIT, 1200, 10, 500000);
@@ -78,6 +80,7 @@ const searchCache = new Map();
 const qwObsCache = new Map();       // 0.01° (~1.1km)
 const qwMinutelyCache = new Map();  // 0.01° (~1.1km)
 const qwHourlyCache = new Map();    // 0.02° (~2.2km)
+const qwDailyCache = new Map();     // 0.05° (~5.5km) 15天日预报
 const qwAlertCache = new Map();     // 0.05° (~5.5km)
 const qwAqiCache = new Map();       // 0.05° (~5.5km)
 const qwInflight = new Map();
@@ -539,6 +542,43 @@ function parseQwV7Hourly(json) {
   return out;
 }
 
+function parseQwV7Daily(json) {
+  if (!json || json.code !== '200' || !Array.isArray(json.daily)) return [];
+  const out = [];
+  for (const d of json.daily) {
+    const date = typeof d.fxDate === 'string' ? d.fxDate.slice(0, 10) : '';
+    const tmax = Number(d.tempMax);
+    const tmin = Number(d.tempMin);
+    if (!date || !Number.isFinite(tmax) || !Number.isFinite(tmin)) continue;
+    const code = qweatherIconToWmo(d.iconDay);
+    const nightCode = qweatherIconToWmo(d.iconNight || d.iconDay);
+    const precip = Number.isFinite(Number(d.precip)) ? +Math.max(0, Number(d.precip)).toFixed(1) : 0;
+    const windMax = Number.isFinite(Number(d.windSpeedDay)) ? +Number(d.windSpeedDay).toFixed(1) : 8;
+    const windDir = Number.isFinite(Number(d.wind360Day)) ? Math.round(Number(d.wind360Day)) : 90;
+    const uvMax = Number.isFinite(Number(d.uvIndex)) ? +Number(d.uvIndex).toFixed(1) : 4;
+    const humidity = Number.isFinite(Number(d.humidity)) ? Math.round(Number(d.humidity)) : 60;
+    const isRainCode = (code >= 51 && code <= 67) || (code >= 80 && code <= 99);
+    const prob =
+      precip >= 10 ? 85 : precip >= 3 ? 72 : precip >= 0.5 ? 58 : precip >= 0.1 ? 42 : isRainCode ? 45 : 12;
+    out.push({
+      date,
+      tmax: +tmax.toFixed(1),
+      tmin: +tmin.toFixed(1),
+      code,
+      nightCode,
+      precip,
+      prob,
+      windMax,
+      windDir,
+      uvMax,
+      humidity,
+      sunrise: typeof d.sunrise === 'string' && d.sunrise.length >= 5 ? d.sunrise.slice(0, 5) : '06:30',
+      sunset: typeof d.sunset === 'string' && d.sunset.length >= 5 ? d.sunset.slice(0, 5) : '18:00',
+    });
+  }
+  return out;
+}
+
 function shouldUseActiveRadar(obs, hourly24, prevMinutely) {
   if (prevMinutely?.points?.some((p) => p.precip > 0)) return true;
   if (obs) {
@@ -554,13 +594,14 @@ function shouldUseActiveRadar(obs, hourly24, prevMinutely) {
   return false;
 }
 
-async function queryQWeatherBundle(lat, lon) {
+async function queryQWeatherBundle(lat, lon, fresh = false) {
   if (!QWEATHER_KEY || !QWEATHER_HOST || outOfChina(lat, lon)) {
     return { available: false };
   }
 
   const quota = getQwQuotaState();
   const mult = quota.ttlMult;
+  const allowSoftFresh = Boolean(fresh && quota.mode === 'normal');
 
   // 三层空间网格解耦（有人浏览页面才触发查询）：
   // - 1km 网格 (0.01° ≈ 1.1km): 1km 实况 + 1km 2h 雷达分钟降水
@@ -578,24 +619,29 @@ async function queryQWeatherBundle(lat, lon) {
   const lon5 = Math.round(lon * 20) / 20;
   const key5km = `${lat5.toFixed(2)},${lon5.toFixed(2)}`;
 
-  const cachedObs = cacheGet(qwObsCache, key1km, QW_OBS_TTL_MS * mult);
+  const obsTtl = allowSoftFresh ? QW_MANUAL_FRESH_FLOOR_MS : QW_OBS_TTL_MS * mult;
+  const cachedObs = cacheGet(qwObsCache, key1km, obsTtl);
   const cachedHourly = cacheGet(qwHourlyCache, key2km, QW_HOURLY_TTL_MS * mult);
+  const cachedDaily = cacheGet(qwDailyCache, key5km, QW_DAILY_TTL_MS * mult);
   const cachedAlerts = cacheGet(qwAlertCache, key5km, QW_ALERT_TTL_MS * mult);
   const cachedAqi = cacheGet(qwAqiCache, key5km, QW_AQI_TTL_MS * mult);
 
-  // 先检查 1km 雷达缓存：按上次/当前天象动态决定 active(10m) 或 eco(25m) TTL
+  // 先检查 1km 雷达缓存：按上次/当前天象动态决定 active(10m) 或 eco(25m) TTL；手动刷新按 2 分钟软冷底线
   const rawMinRec = qwMinutelyCache.get(key1km);
   const activeHint = shouldUseActiveRadar(cachedObs, cachedHourly, rawMinRec?.val);
-  const minTtl = (activeHint ? QW_MIN_ACTIVE_TTL_MS : QW_MIN_ECO_TTL_MS) * mult;
+  const minTtl = allowSoftFresh
+    ? QW_MANUAL_FRESH_FLOOR_MS
+    : (activeHint ? QW_MIN_ACTIVE_TTL_MS : QW_MIN_ECO_TTL_MS) * mult;
   const cachedMinutely = cacheGet(qwMinutelyCache, key1km, minTtl);
 
-  if (cachedObs && cachedMinutely && cachedHourly && cachedAlerts !== null && cachedAqi !== null) {
+  if (cachedObs && cachedMinutely && cachedHourly && cachedDaily && cachedAlerts !== null && cachedAqi !== null) {
     return {
       available: true,
       obs: cachedObs,
       minutely: { ...cachedMinutely, gridKm: 1, radarMode: activeHint ? 'active' : 'eco' },
       alerts: cachedAlerts,
       hourly24: cachedHourly,
+      daily15: cachedDaily,
       aqi: cachedAqi,
       gridMeta: {
         resolutionKm: cachedObs.resolutionKm ?? 1,
@@ -617,6 +663,7 @@ async function queryQWeatherBundle(lat, lon) {
         minutely: cachedMinutely ? { ...cachedMinutely, gridKm: 1, radarMode: 'eco' } : null,
         alerts: cachedAlerts ?? [],
         hourly24: cachedHourly ?? [],
+        daily15: cachedDaily ?? [],
         aqi: cachedAqi ?? null,
         gridMeta: {
           resolutionKm: cachedObs?.resolutionKm ?? 1,
@@ -648,6 +695,7 @@ async function queryQWeatherBundle(lat, lon) {
     let obs = cachedObs;
     let minutely = cachedMinutely;
     let hourly24 = cachedHourly;
+    let daily15 = cachedDaily;
     let alerts = cachedAlerts;
     let aqi = cachedAqi;
 
@@ -707,6 +755,25 @@ async function queryQWeatherBundle(lat, lon) {
           if (parsed.length > 0) {
             hourly24 = parsed;
             cacheSet(qwHourlyCache, key2km, hourly24);
+          }
+        })()
+      );
+    }
+
+    // 3b. 5.5km 15 天日预报（6 小时共享缓存，优先 /v7/weather/15d，失败回退 /v7/weather/7d）
+    if (!daily15) {
+      reqs.push(
+        (async () => {
+          const loc5 = `${lon5Str},${lat5Str}`;
+          const d15 = await fetchQWeatherJson(`/v7/weather/15d?location=${loc5}`).catch(() => null);
+          let parsed = parseQwV7Daily(d15);
+          if (parsed.length === 0) {
+            const d7 = await fetchQWeatherJson(`/v7/weather/7d?location=${loc5}`).catch(() => null);
+            parsed = parseQwV7Daily(d7);
+          }
+          if (parsed.length > 0) {
+            daily15 = parsed;
+            cacheSet(qwDailyCache, key5km, daily15);
           }
         })()
       );
@@ -784,6 +851,7 @@ async function queryQWeatherBundle(lat, lon) {
       minutely: minutely ? { ...minutely, gridKm: 1, radarMode: finalRadarMode } : null,
       alerts: alerts ?? [],
       hourly24: hourly24 ?? [],
+      daily15: daily15 ?? [],
       aqi: aqi ?? null,
       gridMeta: {
         resolutionKm: obs?.resolutionKm ?? 1,
@@ -986,6 +1054,7 @@ export function createServer() {
             obs1km: qwObsCache.size,
             min1km: qwMinutelyCache.size,
             hourly2km: qwHourlyCache.size,
+            daily5km: qwDailyCache.size,
             alert5km: qwAlertCache.size,
             aqi5km: qwAqiCache.size,
           },
@@ -1005,10 +1074,11 @@ export function createServer() {
       if (url.pathname === '/api/qweather') {
         const lat = Number(url.searchParams.get('lat'));
         const lon = Number(url.searchParams.get('lon'));
+        const fresh = url.searchParams.get('fresh') === '1';
         if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
           return sendJson(req, res, 400, { error: 'invalid_coords' });
         }
-        const data = await queryQWeatherBundle(lat, lon);
+        const data = await queryQWeatherBundle(lat, lon, fresh);
         return sendJson(req, res, 200, data);
       }
 
