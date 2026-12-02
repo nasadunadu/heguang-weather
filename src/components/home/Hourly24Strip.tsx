@@ -63,6 +63,14 @@ export function Hourly24Strip({
   const firstRainIdx = list.findIndex(isHourlyRainPoint);
   const firstRainHour = firstRainIdx >= 0 ? list[firstRainIdx] : null;
   const firstRainWmo = firstRainHour ? getWmoInfo(firstRainHour.code) : null;
+  // 24小时卡片内的首雨条仅在「与 24h 曲线时间点一致」时复用 impendingRain 文案，绝不让未印证的分钟级雷达与下方多云曲线打架
+  const alignedNotice =
+    impendingRain && Math.abs(impendingRain.hourIndex - firstRainIdx) <= 1 ? impendingRain : null;
+  const showStripRainBanner = Boolean(
+    firstRainHour &&
+      firstRainWmo &&
+      (alignedNotice || firstRainHour.precip >= 0.4 || firstRainHour.prob >= 60)
+  );
   const totalW = list.length * colW;
   const svgH = 92;
   const padTop = 32;
@@ -87,8 +95,8 @@ export function Hourly24Strip({
 
   return (
     <div>
-      {/* 未来 24 小时首次降雨特别醒目横幅提醒 */}
-      {firstRainHour && firstRainWmo && (
+      {/* 未来 24 小时高确定性首次降雨醒目横幅提醒（与下方逐时曲线严格同口径） */}
+      {showStripRainBanner && firstRainHour && firstRainWmo && (
         <button
           type="button"
           onClick={() => {
@@ -110,19 +118,19 @@ export function Hourly24Strip({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[14px] font-bold text-[#114A78]">
                 <span className="truncate">
-                  {impendingRain
-                    ? impendingRain.headline
+                  {alignedNotice
+                    ? alignedNotice.headline
                     : firstRainIdx === 0
                       ? '当前正在降雨'
                       : `预计 ${firstRainHour.hourLabel} 首次降雨`}
                 </span>
                 <span className="shrink-0 rounded-full bg-[#1E88E5] px-2 py-0.5 text-[11px] font-semibold text-white">
-                  {impendingRain?.rainText || firstRainWmo.shortText}
+                  {alignedNotice?.rainText || firstRainWmo.shortText}
                 </span>
               </div>
               <div className="truncate text-[12px] text-[#2B6488]">
-                {impendingRain
-                  ? impendingRain.detail
+                {alignedNotice
+                  ? alignedNotice.detail
                   : `降水概率 ${firstRainHour.prob}%${firstRainHour.precip >= 0.2 ? ` · 约 ${firstRainHour.precip.toFixed(1)}mm/h` : ''} · 记得带伞`}
               </div>
             </div>

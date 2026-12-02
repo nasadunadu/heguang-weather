@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Radar, Umbrella } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { CurrentWeather, HourlyPoint, MinutelyRainData } from '../../types/weather';
 import { windSpeedToLevel } from '../../utils/format';
 
@@ -9,6 +9,9 @@ interface MinutelyRadarCardProps {
   current: CurrentWeather;
   hourly48: HourlyPoint[];
   minutely: MinutelyRainData;
+  nowMs?: number;
+  forceExpandSignal?: number;
+  highlighted?: boolean;
 }
 
 function extractSpotShortName(name: string): string {
@@ -36,13 +39,29 @@ export function MinutelyRadarCard({
   current,
   hourly48,
   minutely,
+  nowMs = Date.now(),
+  forceExpandSignal = 0,
+  highlighted = false,
 }: MinutelyRadarCardProps) {
-  const points = minutely.points.slice(0, 24);
-  const effectiveThreshold = current.humidity < 70 && current.precip <= 0.05 ? 0.2 : 0.1;
-  const hasRain = useMemo(
-    () => points.some((p) => p.precip >= effectiveThreshold),
-    [points, effectiveThreshold]
-  );
+  const points = useMemo(() => {
+    const filtered = minutely.points.slice(0, 24).filter((p) => {
+      const ms = p.fxTime ? Date.parse(p.fxTime) : NaN;
+      return Number.isNaN(ms) || ms >= nowMs - 4 * 60 * 1000;
+    });
+    return filtered.length >= 4 ? filtered : minutely.points.slice(0, 24);
+  }, [minutely.points, nowMs]);
+  const isDrySurface = current.humidity < 70 && current.precip <= 0.05;
+  const effectiveThreshold = isDrySurface ? 0.35 : 0.25;
+  // 需连续 >=2 个 5 分钟格点达标（>=10 分钟持续有效回波）才作为明确降雨提醒，避免单点雷达脉冲误导
+  const firstSustainedIdx = useMemo(() => {
+    for (let i = 0; i < points.length - 1; i++) {
+      if (points[i].precip >= effectiveThreshold && points[i + 1].precip >= effectiveThreshold) {
+        return i;
+      }
+    }
+    return -1;
+  }, [points, effectiveThreshold]);
+  const hasRain = firstSustainedIdx >= 0;
   const hasWeakEcho = useMemo(
     () => !hasRain && points.some((p) => p.precip > 0),
     [hasRain, points]
@@ -50,18 +69,24 @@ export function MinutelyRadarCard({
   const [expanded, setExpanded] = useState<boolean>(hasRain);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
+  useEffect(() => {
+    if (forceExpandSignal > 0) {
+      setExpanded(true);
+    }
+  }, [forceExpandSignal]);
+
   const spotName = extractSpotShortName(locationName);
 
-  // 分析 2 小时 5 分钟雷达起止与行动建议（过滤干空气悬雨杂波，起雨雨强按起雨 15 分钟窗口判定）
+  // 分析 2 小时 5 分钟雷达起止与行动建议（过滤单点脉冲与干空气悬雨杂波，起雨雨强按起雨 15 分钟窗口判定）
   const analysis = useMemo(() => {
     const maxMm = points.reduce((m, p) => Math.max(m, p.precip), 0);
-    const firstRainIdx = points.findIndex((p) => p.precip >= effectiveThreshold);
+    const firstRainIdx = firstSustainedIdx;
 
-    // 若 2h 无有效降雨，检查未来 3–6 小时是否有明显降水
+    // 若 2h 无高确定性降雨，检查未来 3–6 小时是否有明显降水
     let laterRainHour: number | null = null;
     if (!hasRain) {
       for (let i = 2; i < Math.min(7, hourly48.length); i++) {
-        if (hourly48[i].precip >= 0.4 || hourly48[i].prob >= 55) {
+        if (hourly48[i].precip >= 0.4 || hourly48[i].prob >= 60) {
           laterRainHour = i;
           break;
         }
@@ -72,10 +97,10 @@ export function MinutelyRadarCard({
       return {
         maxMm,
         headline: hasWeakEcho
-          ? `${spotName} · 1km 内仅弱云层回波（暂未落地）`
+          ? `${spotName} · 1km 内仅零星弱回波（降水不确定）`
           : `${spotName} · 1km 内未来 2 小时无降水`,
         advice: hasWeakEcho
-          ? `当前湿度 ${current.humidity}% 偏干，实测无落地雨${laterRainHour ? ` · 约 ${laterRainHour} 小时后有降水可能` : ''}`
+          ? `当前湿度 ${current.humidity}%，暂未形成稳定落地雨${laterRainHour ? ` · 约 ${laterRainHour} 小时后有降水可能` : ''}`
           : laterRainHour
             ? `约 ${laterRainHour} 小时后有降水可能`
             : '',
@@ -97,13 +122,24 @@ export function MinutelyRadarCard({
       }
     }
 
-    if (firstRainIdx === 0) {
-      if (stopIdx > 0) {
-        const stopMin = stopIdx * 5;
+    const firstFxMs = points[firstRainIdx]?.fxTime ? Date.parse(points[firstRainIdx].fxTime) : NaN;
+    const liveStartMin = !Number.isNaN(firstFxMs)
+      ? Math.max(0, Math.round((firstFxMs - nowMs) / 60000))
+      : firstRainIdx * 5;
+    const stopFxMs = stopIdx >= 0 && points[stopIdx]?.fxTime ? Date.parse(points[stopIdx].fxTime) : NaN;
+    const liveStopMin =
+      stopIdx >= 0
+        ? !Number.isNaN(stopFxMs)
+          ? Math.max(5, Math.round((stopFxMs - nowMs) / 60000))
+          : stopIdx * 5
+        : -1;
+
+    if (liveStartMin <= 1) {
+      if (liveStopMin > 0) {
         return {
           maxMm,
-          headline: `${spotName}正在下${onsetLabel}，预计约 ${stopMin} 分钟后渐停`,
-          advice: stopMin <= 40 ? '可稍候片刻再出门' : '短时持续降水，出门请带伞',
+          headline: `${spotName}正在下${onsetLabel}，预计约 ${liveStopMin} 分钟后渐停`,
+          advice: liveStopMin <= 40 ? '可稍候片刻再出门' : '短时持续降水，出门请带伞',
         };
       }
       return {
@@ -113,22 +149,21 @@ export function MinutelyRadarCard({
       };
     }
 
-    const startMin = firstRainIdx * 5;
-    if (stopIdx > firstRainIdx) {
-      const durMin = (stopIdx - firstRainIdx) * 5;
+    if (stopIdx > firstRainIdx && liveStopMin > liveStartMin) {
+      const durMin = Math.max(5, liveStopMin - liveStartMin);
       return {
         maxMm,
-        headline: `${spotName}约 ${startMin} 分钟后转${onsetLabel}，持续约 ${durMin} 分钟`,
-        advice: startMin >= 15 ? `建议 ${startMin} 分钟内出发或带伞` : '降雨临近，出门请带伞',
+        headline: `${spotName}约 ${liveStartMin} 分钟后转${onsetLabel}，持续约 ${durMin} 分钟`,
+        advice: liveStartMin >= 15 ? `建议 ${liveStartMin} 分钟内出发或带伞` : '降雨临近，出门请带伞',
       };
     }
 
     return {
       maxMm,
-      headline: `${spotName}约 ${startMin} 分钟后转${onsetLabel}`,
-      advice: startMin >= 20 ? `趁无雨窗口尽快出发，或随身带伞` : '降雨临近，出门请带伞',
+      headline: `${spotName}约 ${liveStartMin} 分钟后转${onsetLabel}`,
+      advice: liveStartMin >= 20 ? `趁无雨窗口尽快出发，或随身带伞` : '降雨临近，出门请带伞',
     };
-  }, [current.humidity, effectiveThreshold, hasRain, hasWeakEcho, hourly48, points, spotName]);
+  }, [current.humidity, effectiveThreshold, hasRain, hasWeakEcho, hourly48, nowMs, points, spotName]);
 
   const activePoint = selectedIdx !== null ? points[selectedIdx] : null;
   const scaleMax = Math.max(0.45, analysis.maxMm * 1.15);
@@ -138,9 +173,9 @@ export function MinutelyRadarCard({
 
   return (
     <section
-      className={`paper-card overflow-hidden rounded-2xl transition ${
+      className={`paper-card overflow-hidden rounded-2xl transition-all duration-300 ${
         hasRain ? 'border-l-4 border-l-[var(--accent-celadon)]' : ''
-      }`}
+      } ${highlighted ? 'ring-2 ring-[var(--accent-celadon)]/65 shadow-md' : ''}`}
     >
       <button
         type="button"

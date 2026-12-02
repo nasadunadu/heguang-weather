@@ -7,7 +7,7 @@ import {
   RefreshCw,
   Settings,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAtmosphere } from '../../constants/atmosphere';
 import { getWmoInfo } from '../../constants/weather';
 import { computeSunGlowForecast } from '../../services/sunGlowEngine';
@@ -77,14 +77,32 @@ export function HomeView({
 
   const [activeHourIdx, setActiveHourIdx] = useState<number>(0);
   const [hourlyFocusTrigger, setHourlyFocusTrigger] = useState<number>(0);
+  const [radarExpandTrigger, setRadarExpandTrigger] = useState<number>(0);
+  const [radarHighlighted, setRadarHighlighted] = useState<boolean>(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [rainBannerDismissKey, setRainBannerDismissKey] = useState<string>('');
   const [sunBannerDismissKey, setSunBannerDismissKey] = useState<string>('');
   const [homeDay15Mode, setHomeDay15Mode] = useState<Day15ChartMode>('line');
+  const radarSectionRef = useRef<HTMLDivElement | null>(null);
   const hourlySectionRef = useRef<HTMLElement | null>(null);
 
+  // 每 30 秒同步一次墙钟，确保「20分钟后有小雨」倒计时实时递减且切回前台立即校准
+  useEffect(() => {
+    const syncClock = () => setNowMs(Date.now());
+    const timer = window.setInterval(syncClock, 30 * 1000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncClock();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+
   const impendingRain = useMemo(
-    () => detectImpendingRain(hourly48, minutelyRain, current.humidity, current.precip),
-    [hourly48, minutelyRain, current.humidity, current.precip]
+    () => detectImpendingRain(hourly48, minutelyRain, current.humidity, current.precip, nowMs),
+    [hourly48, minutelyRain, current.humidity, current.precip, nowMs]
   );
   const rainNoticeKey = impendingRain
     ? `${location.id}:${impendingRain.urgency}:${impendingRain.clockLabel}:${impendingRain.hourIndex}`
@@ -96,10 +114,32 @@ export function HomeView({
   );
   const sunNoticeKey = sunGlow.heroAlert ? `${location.id}:${sunGlow.heroAlert.id}` : '';
 
+  const smoothScrollToEl = (el: HTMLElement | null) => {
+    if (!el) return;
+    // 直接驱动当前城市列自己的垂直滚动容器，规避横向 scroll-snap 容器吞掉 scrollIntoView
+    const scroller = el.closest('.overflow-y-auto') as HTMLElement | null;
+    if (scroller) {
+      const elRect = el.getBoundingClientRect();
+      const scRect = scroller.getBoundingClientRect();
+      const targetTop = Math.max(0, scroller.scrollTop + (elRect.top - scRect.top) - 72);
+      scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
+    } else {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
   const handleJumpToRainHour = (hourIdx: number) => {
     setActiveHourIdx(hourIdx);
     setHourlyFocusTrigger((n) => n + 1);
-    hourlySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const isRadar = impendingRain?.urgency === 'radar' || impendingRain?.urgency === 'now';
+    if (isRadar && radarSectionRef.current) {
+      setRadarExpandTrigger((n) => n + 1);
+      setRadarHighlighted(true);
+      window.setTimeout(() => setRadarHighlighted(false), 1600);
+      smoothScrollToEl(radarSectionRef.current);
+      return;
+    }
+    smoothScrollToEl(hourlySectionRef.current);
   };
 
   const handleJumpToSunCard = () => {
@@ -275,8 +315,8 @@ export function HomeView({
           />
         </div>
 
-        {/* 首屏中腰独立悬浮槽：脱离文档流锚定于大温区上方，0 / 1 / 2 条通知（降雨 + 火烧云/晚霞 + 变温）切换 0px 位移 */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-[284px] z-10 flex flex-col justify-end gap-2">
+        {/* 首屏中腰独立悬浮槽：脱离文档流且高于底层信息区（z-20），点击箭头绝不被吞或遮挡 */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-[284px] z-20 flex flex-col justify-end gap-2">
           {isActive && (
             <ImpendingRainBanner
               notice={impendingRain}
@@ -429,13 +469,18 @@ export function HomeView({
         )}
 
         {minutelyRain && (
-          <MinutelyRadarCard
-            locationName={location.name}
-            elevation={bundle.elevation}
-            current={current}
-            hourly48={hourly48}
-            minutely={minutelyRain}
-          />
+          <div ref={radarSectionRef}>
+            <MinutelyRadarCard
+              locationName={location.name}
+              elevation={bundle.elevation}
+              current={current}
+              hourly48={hourly48}
+              minutely={minutelyRain}
+              nowMs={nowMs}
+              forceExpandSignal={radarExpandTrigger}
+              highlighted={radarHighlighted}
+            />
+          </div>
         )}
 
         {!loading && !bundle.isLive && isActive && (

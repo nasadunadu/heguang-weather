@@ -33,7 +33,7 @@
 
 1. **直接在线体验（推荐，零安装）**：访问 [https://weather.mykkai.com/](https://weather.mykkai.com/) 即可直接使用完整功能。
 2. **Android 原生 APK 直装（推荐：一加 / 小米 / OPPO / vivo / 荣耀 / Pixel）**：
-   - 前往 [GitHub Releases](https://github.com/nasadunadu/heguang-weather/releases/latest) 下载 `heguang-weather-v1.2.1-android.apk`。
+   - 前往 [GitHub Releases](https://github.com/nasadunadu/heguang-weather/releases/latest) 下载 `heguang-weather-v1.2.2-android.apk`。
    - **已重点适配**：一加 Ace 5（ColorOS 15 / Android 15 1.5K 120Hz 居中挖孔全屏 Edge-to-Edge 与手势条）、系统侧滑返回、无 Google Play Services 依赖的国产安卓原生定位（直调系统网络定位 + 北斗/GPS）。
    - **国产机型安装提示**：微信内不支持直下 APK，请点右上角「在浏览器打开」下载；安装时若系统提示“未备案/未经安全检测”，一加/OPPO/vivo 点「仍要安装」并验证锁屏密码即可，小米若按钮变灰可临时开启**飞行模式**完成安装后再关闭。纯血鸿蒙（HarmonyOS NEXT）请直接使用下方 PWA 添加到桌面。
 3. **手机 PWA 添加到桌面（全平台通用，含 iPhone & 鸿蒙）**：
