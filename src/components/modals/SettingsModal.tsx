@@ -65,6 +65,19 @@ export function SettingsModal({
               <div className="text-[11px] text-[var(--ink-muted)]">下期开放</div>
             </div>
           </div>
+
+          <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-[var(--bg-card-soft)] px-3.5 py-2.5">
+            <div>
+              <div className="text-[13px] font-medium text-[var(--ink-primary)]">首屏朝霞 / 晚霞提醒</div>
+              <div className="text-[11.5px] text-[var(--ink-muted)]">默认关闭，观景摄影需求可开启（随时可在底栏「观景」查看）</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={settings.showSunGlowBanner}
+              onChange={(e) => onSave({ showSunGlowBanner: e.target.checked })}
+              className="h-4 w-4 shrink-0 accent-[var(--accent-celadon)]"
+            />
+          </label>
         </section>
 
         {/* 2. 手机桌面独立 App 安装（iPhone / 安卓自动分流） + 桌面真机框开关 */}
@@ -85,7 +98,7 @@ export function SettingsModal({
           {pwaEnv.isNativeApp ? (
             <div className="space-y-2.5">
               <p className="rounded-xl bg-[var(--bg-card-soft)] p-3 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
-                当前为 <strong>和光天气安卓原生客户端（v1.2.3）</strong>，已适配全面屏挖孔、零 GMS 原生定位、朝霞晚霞预报与沿海潮汐赶海，零广告零商业追踪。
+                当前为 <strong>和光天气安卓原生客户端（v1.2.4）</strong>，已适配全面屏挖孔、零 GMS 原生定位、朝霞晚霞预报与沿海潮汐赶海，零广告零商业追踪。
               </p>
               {onCheckUpdate && (
                 <button

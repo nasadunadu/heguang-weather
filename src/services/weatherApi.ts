@@ -290,8 +290,12 @@ export async function loadWeatherBundle(
   let effectiveObsCode: number | null = null;
 
   /**
-   * 物理地面实况纠偏：和风 1km 格点在低湿高空悬雨(virga)/弱雷达杂波下常标为「小雨」，
-   * 但地面实测降水量为 0 且相对湿度 < 70%（雨滴未落地即蒸发）。此时降级为真实云量天象，避免「窗外无雨却满屏下雨」。
+   * 物理地面实况 A/B 分档纠偏：
+   * 1km 格点覆盖 100 万㎡，局地阵雨边界锐利（周边 400m 在下、本楼下可能滴雨未落）。
+   * 仅在「A 档确证稳态降雨」（实测 precip >= 0.4mm 且 湿度 >= 75% 或雷达当前连续强回波，或 precip >= 1.2mm）时，
+   * 才允许首屏播放满屏雨丝动画与雨景画境；
+   * 其余「B 档周边 1km 局地阵雨」（如湿度 61% 或实测雨量微弱）降级为真实云量（阴/多云）沉静画境，
+   * 由顶部横幅明确提示「附近 1km 正在下小雨 · 局地阵雨分布不均」，杜绝窗外无雨却满屏假雨丝。
    */
   const sanitizeSurfaceRainCode = (
     code: number,
@@ -301,12 +305,13 @@ export async function loadWeatherBundle(
     minutely: WeatherBundle['minutelyRain']
   ): number => {
     const isRainCode = (code >= 51 && code <= 67) || (code >= 80 && code <= 82);
-    if (!isRainCode || precip > 0.05) return code;
+    if (!isRainCode) return code;
     const nowMm = minutely?.points?.[0]?.precip ?? 0;
     const nextMm = minutely?.points?.[1]?.precip ?? 0;
-    const dryAirNoGroundRain = humidity < 70 && nowMm < 0.2;
-    const traceEchoOnly = nowMm < 0.1 && nextMm < 0.15;
-    if (dryAirNoGroundRain || traceEchoOnly) {
+    const isSteadyLocalRain =
+      precip >= 1.2 ||
+      (precip >= 0.4 && (humidity >= 75 || (nowMm >= 0.2 && nextMm >= 0.2)));
+    if (!isSteadyLocalRain) {
       return cloud >= 75 ? 3 : cloud >= 40 ? 2 : 1;
     }
     return code;

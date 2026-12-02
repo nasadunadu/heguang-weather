@@ -39,6 +39,7 @@ interface HomeViewProps {
   isActive: boolean;
   loading: boolean;
   locating: boolean;
+  showSunGlowBanner: boolean;
   onOpenCities: () => void;
   onOpenSettings: () => void;
   onLocate: () => void;
@@ -57,6 +58,7 @@ export function HomeView({
   isActive,
   loading,
   locating,
+  showSunGlowBanner,
   onOpenCities,
   onOpenSettings,
   onLocate,
@@ -326,7 +328,7 @@ export function HomeView({
               onDismiss={() => setRainBannerDismissKey(rainNoticeKey)}
             />
           )}
-          {isActive && (
+          {isActive && showSunGlowBanner && (
             <SunGlowBanner
               event={sunGlow.heroAlert}
               dismissed={Boolean(sunNoticeKey && sunBannerDismissKey === sunNoticeKey)}

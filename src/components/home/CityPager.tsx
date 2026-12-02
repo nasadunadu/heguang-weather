@@ -11,6 +11,7 @@ interface CityPagerProps {
   citySnapshots: Record<string, CitySnapshot>;
   loadingById: Record<string, boolean>;
   locating: boolean;
+  showSunGlowBanner: boolean;
   onSelectCityId: (id: string) => void;
   onOpenCities: () => void;
   onOpenSettings: () => void;
@@ -35,6 +36,7 @@ export function CityPager({
   citySnapshots,
   loadingById,
   locating,
+  showSunGlowBanner,
   onSelectCityId,
   onOpenCities,
   onOpenSettings,
@@ -175,6 +177,7 @@ export function CityPager({
               isActive={isActive}
               loading={isCityLoading}
               locating={locating}
+              showSunGlowBanner={showSunGlowBanner}
               onOpenCities={onOpenCities}
               onOpenSettings={onOpenSettings}
               onLocate={onLocate}

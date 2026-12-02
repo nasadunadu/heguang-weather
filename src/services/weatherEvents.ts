@@ -409,7 +409,11 @@ function formatNaturalRainTime(nowIso: string, targetIso: string): { spoken: str
 }
 
 export interface MinutelyRainBandEval {
-  /** L1: 地面实况或当前雷达格已确认正在落雨 */
+  /** A 档：本点位确证稳态降雨（实测 >=0.4mm 且高湿/强回波，或 >=1.2mm） */
+  isSteadyLocalRain: boolean;
+  /** B 档：周边 1km 格点当前有局地降雨，但尚未达到全格点稳态覆盖（避免武断宣称本点位正下大雨） */
+  isNearby1kmRaining: boolean;
+  /** L1: 地面实况或当前雷达格已有落雨信号（含 A 档与 B 档） */
   isSurfaceRainingNow: boolean;
   /** L1/L2: 达到高置信连续雨带（或已落雨）门槛，可驱动顶部提醒并回写 24h / 15 天 */
   isHighConfidenceBand: boolean;
@@ -455,9 +459,13 @@ export interface MinutelyRainBandEval {
 export function evaluateMinutelyRainBand(
   minutelyRain: MinutelyRainData | null,
   currentPrecip = 0,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  currentHumidity = 75
 ): MinutelyRainBandEval {
+  const steadyFallback = currentPrecip >= 1.2 || (currentPrecip >= 0.4 && currentHumidity >= 75);
   const empty: MinutelyRainBandEval = {
+    isSteadyLocalRain: steadyFallback,
+    isNearby1kmRaining: !steadyFallback && currentPrecip >= 0.1,
     isSurfaceRainingNow: currentPrecip >= 0.1,
     isHighConfidenceBand: currentPrecip >= 0.1,
     hasWeakEchoOnly: false,
@@ -495,6 +503,10 @@ export function evaluateMinutelyRainBand(
   const p0 = activePts[0]?.p.precip ?? 0;
   const p1 = activePts[1]?.p.precip ?? 0;
   const isSurfaceRainingNow = currentPrecip >= 0.1 || (p0 >= 0.12 && p1 >= 0.1);
+  const isSteadyLocalRain =
+    currentPrecip >= 1.2 ||
+    (currentPrecip >= 0.4 && (currentHumidity >= 75 || (p0 >= 0.2 && p1 >= 0.2)));
+  const isNearby1kmRaining = !isSteadyLocalRain && isSurfaceRainingNow;
 
   // 扫描首个连续 >=3 格 (>=0.08mm/5min) 的稳定雨带，或连续 >=2 格 (>=0.20mm/5min) 强回波雨带
   const ECHO_FLOOR = 0.08;
@@ -591,6 +603,8 @@ export function evaluateMinutelyRainBand(
   }
 
   return {
+    isSteadyLocalRain,
+    isNearby1kmRaining,
     isSurfaceRainingNow,
     isHighConfidenceBand,
     hasWeakEchoOnly,
@@ -627,13 +641,13 @@ export function detectImpendingRain(
   if (!list24.length) return null;
 
   const isDrySurface = currentHumidity < 70 && currentPrecip <= 0.05;
-  const band = evaluateMinutelyRainBand(minutelyRain, currentPrecip, nowMs);
+  const band = evaluateMinutelyRainBand(minutelyRain, currentPrecip, nowMs, currentHumidity);
 
-  // L1 & L2: 1km 实况或高置信连续雷达雨带
+  // L1 (A 档稳态实雨 / B 档周边 1km 局地有雨) & L2 (C 档雷达雨带移入)
   if (band.isHighConfidenceBand && band.onsetIdx >= 0) {
     const mappedHourIdx = Math.min(list24.length - 1, Math.floor(band.remainMin / 60));
 
-    if (band.isSurfaceRainingNow || band.remainMin <= 1) {
+    if (band.isSteadyLocalRain) {
       return {
         urgency: 'now',
         hourIndex: 0,
@@ -644,15 +658,32 @@ export function detectImpendingRain(
         rainText: band.rainWord,
         badgeLabel: '1km 实况',
         headline: `当前正在下${band.rainWord}`,
-        detail: `${band.stopClock ? `预计 ${band.stopClock} 前后渐停 · ` : ''}1km 实况监测，随云团移速微调`,
+        detail: `${band.stopClock ? `预计 ${band.stopClock} 前后渐停 · ` : ''}随云团移速微调`,
         prob: Math.max(90, list24[0]?.prob ?? 90),
+        precip: Math.max(currentPrecip, +(band.onsetPeak * 12).toFixed(1)),
+      };
+    }
+
+    if (band.isNearby1kmRaining || band.remainMin <= 1) {
+      return {
+        urgency: 'now',
+        hourIndex: 0,
+        hoursAway: 0,
+        minutesAway: 0,
+        startTimeLabel: '周边 1km',
+        clockLabel: '附近',
+        rainText: band.rainWord,
+        badgeLabel: '周边 1km',
+        headline: `附近 1km 正在下${band.rainWord}`,
+        detail: `局地阵雨分布不均，随时可能波及`,
+        prob: Math.max(82, list24[0]?.prob ?? 82),
         precip: Math.max(currentPrecip, +(band.onsetPeak * 12).toFixed(1)),
       };
     }
 
     const timeLabel =
       band.remainMin >= 60
-        ? `约 ${Math.floor(band.remainMin / 60)} 小时${band.remainMin % 60 >= 5 ? ` ${band.remainMin % 60} 分钟` : ''}`
+        ? `约 ${Math.floor(band.remainMin / 60)} 小时${band.remainMin % 60 >= 5 ? ` ${band.remainMin % 60} 分` : ''}`
         : `${band.remainMin}分钟`;
 
     return {
@@ -664,8 +695,8 @@ export function detectImpendingRain(
       clockLabel: band.fxClock || `+${band.remainMin}分`,
       rainText: band.rainWord,
       badgeLabel: '雷达短临',
-      headline: band.remainMin <= 4 ? `即刻前后有${band.rainWord}靠近` : `${timeLabel}前后有${band.rainWord}靠近`,
-      detail: `1km 雷达实时追踪，云团随时有变 · 建议备伞`,
+      headline: band.remainMin <= 4 ? `附近即刻或有${band.rainWord}靠近` : `${timeLabel}前后附近有${band.rainWord}`,
+      detail: `雷达动态追踪，云团随时有变`,
       prob: Math.max(82, list24[mappedHourIdx]?.prob ?? 82),
       precip: Math.max(list24[mappedHourIdx]?.precip ?? 0, +(band.onsetPeak * 12).toFixed(1)),
     };
@@ -715,7 +746,7 @@ export function detectImpendingRain(
     rainText: rainWord,
     badgeLabel: isWithin12h ? '临期降雨' : '24h首雨',
     headline: `预计${spoken}前后有${rainWord}`,
-    detail: `多源融合概率 ${target.prob}%${precipNote} · 临近以雷达回波为准`,
+    detail: `概率 ${target.prob}%${precipNote} · 临近以雷达为准`,
     prob: target.prob,
     precip: target.precip,
   };

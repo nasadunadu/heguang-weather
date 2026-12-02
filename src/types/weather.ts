@@ -246,4 +246,5 @@ export interface UserSettings {
   qweatherHost: string;
   amapKey: string;
   showDesktopFrame: boolean;
+  showSunGlowBanner: boolean;
 }

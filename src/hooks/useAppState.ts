@@ -59,6 +59,7 @@ function loadInitialSettings(): UserSettings {
         qweatherHost: p.qweatherHost || envQwHost,
         amapKey: p.amapKey ?? envAmapKey,
         showDesktopFrame: p.showDesktopFrame ?? true,
+        showSunGlowBanner: p.showSunGlowBanner ?? false,
       };
     }
   } catch {
@@ -70,6 +71,7 @@ function loadInitialSettings(): UserSettings {
     qweatherHost: envQwHost,
     amapKey: envAmapKey,
     showDesktopFrame: true,
+    showSunGlowBanner: false,
   };
 }
 

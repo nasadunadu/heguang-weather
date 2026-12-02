@@ -45,8 +45,8 @@ export function MinutelyRadarCard({
   highlighted = false,
 }: MinutelyRadarCardProps) {
   const band = useMemo(
-    () => evaluateMinutelyRainBand(minutely, current.precip, nowMs),
-    [minutely, current.precip, nowMs]
+    () => evaluateMinutelyRainBand(minutely, current.precip, nowMs, current.humidity),
+    [minutely, current.precip, nowMs, current.humidity]
   );
   const points = useMemo(() => band.activePts.map((item) => item.p), [band.activePts]);
   const hasRain = band.isHighConfidenceBand;
@@ -95,18 +95,19 @@ export function MinutelyRadarCard({
     const liveStartMin = band.remainMin;
     const liveStopMin = band.stopRemainMin;
 
-    if (band.isSurfaceRainingNow || liveStartMin <= 1) {
-      if (liveStopMin > 0) {
-        return {
-          maxMm,
-          headline: `${spotName}正在下${onsetLabel}，预计 ${liveStopMin} 分钟前后渐停`,
-          advice: liveStopMin <= 40 ? '1km 实况监测，随云团移速微调 · 可稍候出门' : '1km 实况监测 · 短时持续降水请带伞',
-        };
-      }
+    if (band.isSteadyLocalRain) {
       return {
         maxMm,
-        headline: `${spotName} 1km 实况持续${onsetLabel}`,
-        advice: '1km 雷达实时追踪，随云团动态变化 · 出门请备伞',
+        headline: `${spotName}正在下${onsetLabel}`,
+        advice: band.stopClock ? `预计 ${band.stopClock} 前后渐停 · 建议带伞` : '1km 实况持续降雨 · 建议带伞',
+      };
+    }
+
+    if (band.isNearby1kmRaining || liveStartMin <= 1) {
+      return {
+        maxMm,
+        headline: `${spotName}附近 1km 有${onsetLabel}`,
+        advice: band.stopClock ? `约 ${band.stopClock} 渐弱 · 局地随时波及` : '局地阵雨随时波及 · 建议备伞',
       };
     }
 
@@ -114,15 +115,15 @@ export function MinutelyRadarCard({
       const durMin = Math.max(5, liveStopMin - liveStartMin);
       return {
         maxMm,
-        headline: `${spotName}约 ${liveStartMin} 分钟前后有${onsetLabel}靠近（持续约 ${durMin} 分钟）`,
-        advice: '1km 雷达实时追踪，云团随时有变 · 出门建议备伞',
+        headline: `约 ${liveStartMin} 分前后附近有${onsetLabel}`,
+        advice: `预计持续 ${durMin} 分 · 云团随时有变`,
       };
     }
 
     return {
       maxMm,
-      headline: `${spotName}约 ${liveStartMin} 分钟前后有${onsetLabel}靠近`,
-      advice: '1km 雷达实时追踪，云团随时有变 · 出门建议备伞',
+      headline: `约 ${liveStartMin} 分前后附近有${onsetLabel}`,
+      advice: '1km 雷达追踪，云团随时有变',
     };
   }, [band, hasRain, hasWeakEcho, hourly48, spotName]);
 

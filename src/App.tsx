@@ -302,6 +302,7 @@ export default function App() {
               citySnapshots={citySnapshots}
               loadingById={loadingById}
               locating={locating}
+              showSunGlowBanner={settings.showSunGlowBanner}
               onSelectCityId={selectCity}
               onOpenCities={() => setCitiesOpen(true)}
               onOpenSettings={() => setSettingsOpen(true)}
