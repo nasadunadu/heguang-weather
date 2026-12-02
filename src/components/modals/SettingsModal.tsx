@@ -1,6 +1,12 @@
 import { CheckCircle2, Download, Palette, RefreshCw, Smartphone } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { AndroidInstallGuide, PwaEnvInfo } from '../../hooks/usePwaInstall';
 import type { UserSettings } from '../../types/weather';
+import {
+  APP_VERSION,
+  forceRefreshWebApp,
+  getRuntimeViewportDiagnostics,
+} from '../../utils/iosViewport';
 import { ModalSheet } from '../common/ModalSheet';
 
 interface SettingsModalProps {
@@ -30,6 +36,20 @@ export function SettingsModal({
   onSave,
   onClose,
 }: SettingsModalProps) {
+  const [refreshingWeb, setRefreshingWeb] = useState(false);
+  const [diagLine, setDiagLine] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setDiagLine(getRuntimeViewportDiagnostics());
+  }, [open]);
+
+  const handleWebForceRefresh = () => {
+    if (refreshingWeb) return;
+    setRefreshingWeb(true);
+    void forceRefreshWebApp();
+  };
+
   return (
     <ModalSheet open={open} title="设置" subtitle="和光天气 · 皮肤风格与桌面应用" onClose={onClose}>
       <div className="space-y-4 text-[13px]">
@@ -98,7 +118,7 @@ export function SettingsModal({
           {pwaEnv.isNativeApp ? (
             <div className="space-y-2.5">
               <p className="rounded-xl bg-[var(--bg-card-soft)] p-3 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
-                当前为 <strong>和光天气安卓原生客户端（v1.2.5）</strong>，已适配全面屏挖孔、零 GMS 原生定位、朝霞晚霞预报与沿海潮汐赶海，零广告零商业追踪。
+                当前为 <strong>和光天气安卓原生客户端（v{APP_VERSION}）</strong>，已适配全面屏挖孔、零 GMS 原生定位、朝霞晚霞预报与沿海潮汐赶海，零广告零商业追踪。
               </p>
               {onCheckUpdate && (
                 <button
@@ -111,6 +131,21 @@ export function SettingsModal({
                   <span>{checkingUpdate ? '正在检查新版本…' : '检查新版本'}</span>
                 </button>
               )}
+            </div>
+          ) : pwaEnv.os === 'ios' && pwaEnv.isStandalone ? (
+            <div className="space-y-2.5">
+              <p className="rounded-xl bg-[var(--bg-card-soft)] p-3 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
+                当前为 <strong>iPhone 桌面独立 Web App（v{APP_VERSION}）</strong>，已启用全屏水墨画境、iOS 顶部模糊区避让与后台唤醒自动热更。
+              </p>
+              <button
+                type="button"
+                onClick={handleWebForceRefresh}
+                disabled={refreshingWeb}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#cde0e6] bg-[var(--bg-card-tint)] px-4 py-2.5 text-[13px] font-semibold text-[var(--accent-celadon-deep)] transition active:scale-[0.985] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-4 w-4 ${refreshingWeb ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>{refreshingWeb ? '正在拉取最新缓存…' : '检查更新并刷新缓存'}</span>
+              </button>
             </div>
           ) : pwaEnv.os === 'android' ? (
             <div className="space-y-2.5">
@@ -166,6 +201,13 @@ export function SettingsModal({
             />
           </label>
         </section>
+
+        {/* 3. 只读端侧视口与版本实况诊断行（真机 1 秒核验版本号与安全区参数） */}
+        {diagLine && (
+          <div className="px-1 pt-0.5 text-center font-mono text-[10.5px] leading-relaxed break-all text-[var(--ink-muted)]/85 select-all">
+            {diagLine}
+          </div>
+        )}
       </div>
     </ModalSheet>
   );

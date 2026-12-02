@@ -40,7 +40,7 @@ if (!isNativeApp() && 'serviceWorker' in navigator && import.meta.env.PROD) {
       if (!hadController || reloaded) return;
       try {
         const lastReload = Number(sessionStorage.getItem('hgtc_sw_reloaded_at') || 0);
-        if (Date.now() - lastReload < 15000) return;
+        if (Date.now() - lastReload < 10000) return;
         sessionStorage.setItem('hgtc_sw_reloaded_at', String(Date.now()));
       } catch {
         // ignore
@@ -50,15 +50,25 @@ if (!isNativeApp() && 'serviceWorker' in navigator && import.meta.env.PROD) {
     });
 
     navigator.serviceWorker
-      .register('./sw.js')
+      .register('./sw.js', { updateViaCache: 'none' })
       .then((reg) => {
         let lastCheck = Date.now();
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible' && Date.now() - lastCheck > 10 * 60 * 1000) {
+        // 冷启动立即检查一次新版本，杜绝 iOS 桌面 Web App 挂起缓存滞留
+        reg.update().catch(() => {});
+
+        const checkSwOnWake = () => {
+          if (Date.now() - lastCheck > 15 * 1000) {
             lastCheck = Date.now();
             reg.update().catch(() => {});
           }
+        };
+
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            checkSwOnWake();
+          }
         });
+        window.addEventListener('pageshow', checkSwOnWake);
       })
       .catch(() => {});
   });

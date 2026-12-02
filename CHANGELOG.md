@@ -2,6 +2,15 @@
 
 所有 Web PWA、iOS Standalone 与 Android 客户端发布均以此文件与 `package.json` 版本号作为唯一真相源。
 
+## [1.2.6]
+
+### Fixed
+- **iOS 桌面 Web App（Safari / Chrome 添加到主屏幕）布局回归最原始方案**：`apple-mobile-web-app-status-bar-style` 固定为 `default`，删除全部 JS 屏高补偿（`--ios-standalone-height` / `screen.height - innerHeight`）与穿透态补丁，外壳改为纯 CSS `position: fixed; inset: 0`，底栏仅依赖 `env(safe-area-inset-bottom)`。彻底消除底栏被推出屏幕 62pt、顶部多余空白与系统渐进模糊。经本机真 iOS 27.2 Simulator（`com.apple.webapp`）iPhone SE 3 / 16 Pro / 16 Pro Max 删除重加实测 3/3 通过。
+
+### Added
+- Service Worker 冷启动立即检查更新、前台唤醒 15 秒节流检查；HTML 导航 `no-store`，支持 `SKIP_WAITING`。
+- 设置页新增 iPhone 桌面 Web App「检查更新并刷新缓存」按钮与只读版本/视口诊断行。
+
 ## [1.2.5]
 
 ### Fixed

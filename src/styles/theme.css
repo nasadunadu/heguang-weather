@@ -38,68 +38,24 @@
 
   --target-size: 32px;
   --safe-top-offset: max(12px, env(safe-area-inset-top, 0px));
+  --safe-top-sub-extra: 6px;
   --hero-top-extra: 6px;
   --hero-emblem-top-extra: 64px;
-  --ios-standalone-gap: 0px;
   --font-serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 }
 
-/* iOS Standalone：仅在 safe-area-inset-top 为 0 时用 44px 兜底，绝不与 iPhone 灵动岛(62px)做加法叠加 */
-@media (display-mode: standalone) {
-  :root {
-    --safe-top-offset: max(44px, env(safe-area-inset-top, 0px));
-    --hero-top-extra: 36px;
-    --hero-emblem-top-extra: 92px;
-  }
-}
-[data-standalone="true"] {
-  --safe-top-offset: max(44px, env(safe-area-inset-top, 0px));
-  --hero-top-extra: 36px;
-  --hero-emblem-top-extra: 92px;
-}
+/* iOS 桌面 Web App（Safari / Chrome 添加到主屏幕）采用最原始的 status-bar-style=default：
+ * 系统状态栏独占顶部，WebView 从状态栏下方开始、到屏幕底边结束，env(safe-area-inset-top)=0，
+ * 不做任何 JS 高度计算、不区分 standalone，全部交给系统与 env() 决定。 */
 
 /* Android 原生壳（一加 Ace 5 ColorOS 15 / 小米澎湃 OS 等 Edge-to-Edge 居中挖孔与手势条适配）：
  * 由 MainActivity WindowInsetsListener 实时注入物理准确的 --android-safe-top / --android-safe-bottom */
 [data-platform="android-native"] {
   --safe-top-offset: max(var(--android-safe-top, 36px), env(safe-area-inset-top, 0px));
+  --safe-top-sub-extra: 6px;
   --hero-top-extra: 10px;
   --hero-emblem-top-extra: 54px;
-}
-[data-platform="android-native"] .ios-blur-fix {
-  display: none !important;
-}
-
-/* iOS 26/27 Standalone 顶部系统渐进模糊（Progressive Blur）消除层：
- * height > 10px 触发 WebKit 顶部采样器关闭系统模糊罩；background-clip: text 使空元素零像素绘制、完全透明透出天空 */
-.ios-blur-fix {
-  display: none;
-}
-@media (display-mode: standalone) {
-  .ios-blur-fix {
-    display: block;
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 12px;
-    z-index: 2147483647;
-    pointer-events: none;
-    -webkit-background-clip: text;
-    background-clip: text;
-  }
-}
-[data-standalone="true"] .ios-blur-fix {
-  display: block;
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 12px;
-  z-index: 2147483647;
-  pointer-events: none;
-  -webkit-background-clip: text;
-  background-clip: text;
 }
 
 @media (pointer: coarse) {
@@ -208,9 +164,9 @@ dialog.wg-dialog[open] {
   min-height: var(--target-size);
 }
 
-/* Safe-area utilities for iPhone 14-18 & iOS 26 PWA Standalone */
+/* Safe-area utilities for iPhone SE~18 & iOS 26/27 PWA Standalone */
 .pt-safe {
-  padding-top: calc(var(--safe-top-offset, 12px) + 6px);
+  padding-top: calc(var(--safe-top-offset, 12px) + var(--safe-top-sub-extra, 6px));
 }
 .pt-safe-hero {
   padding-top: calc(var(--safe-top-offset, 12px) + var(--hero-top-extra, 6px));
@@ -222,10 +178,7 @@ dialog.wg-dialog[open] {
   padding-bottom: calc(86px + max(0px, var(--android-safe-bottom, env(safe-area-inset-bottom, 0px))));
 }
 
-/* Mobile full-bleed container:
- * iOS 26/27 Standalone 旧图标下 WebKit 会把 fixed 视口扣掉 safe-area-inset-top (如 62pt)；
- * 仅在 .mobile-full-shell 单点锁定 --ios-standalone-height（精确等于物理 screen.height），
- * html/body 保持 100% 不做二次叠加，彻底杜绝底栏被挤出屏幕或底部留白 */
+/* Mobile full-bleed container：纯 CSS 四边钉死可视区，高度完全由系统 WebView 决定（零 JS） */
 @media (max-width: 519px) {
   html,
   body {
@@ -236,11 +189,9 @@ dialog.wg-dialog[open] {
 
   .mobile-full-shell {
     position: fixed;
-    top: 0;
-    right: 0;
-    left: 0;
-    width: 100%;
-    height: var(--ios-standalone-height, 100%) !important;
+    inset: 0;
+    width: auto;
+    height: auto !important;
     min-height: 0 !important;
   }
 }

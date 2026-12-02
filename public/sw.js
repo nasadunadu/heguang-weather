@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hgtc-shell-v37';
+const CACHE_NAME = 'hgtc-shell-v38';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -13,6 +13,12 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -33,10 +39,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
-  // HTML 走 Network-First（确保每次发布新版本手机端第一时间拉到最新壳，断网再回退缓存）
+  // HTML 走 Network-First + no-store（绕过 iOS WebKit 磁盘启发式缓存，确保每次发布新版本第一时间拉到最新壳）
   if (req.mode === 'navigate' || url.pathname.endsWith('.html')) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(req, copy));

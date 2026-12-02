@@ -76,48 +76,10 @@ export default function App() {
     const nativeAndroid = isNativeAndroid();
     if (nativeAndroid) {
       document.documentElement.setAttribute('data-platform', 'android-native');
-    } else {
-      document.documentElement.removeAttribute('data-platform');
+      document.documentElement.setAttribute('data-standalone', 'true');
+      return;
     }
-    const isStandalone =
-      nativeAndroid ||
-      window.matchMedia('(display-mode: standalone)').matches ||
-      Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
-    document.documentElement.setAttribute('data-standalone', isStandalone ? 'true' : 'false');
-
-    const ua = navigator.userAgent || '';
-    const isIos =
-      /iPad|iPhone|iPod/i.test(ua) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-
-    const syncStandaloneGap = () => {
-      const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (!isIos || !isStandalone || window.innerWidth > window.innerHeight) {
-        document.documentElement.style.setProperty('--ios-standalone-gap', '0px');
-        document.documentElement.style.removeProperty('--ios-standalone-height');
-        return;
-      }
-      // iOS 26/27 Standalone 旧桌面图标下 innerHeight 常比 screen.height 少一个 safe-area-inset-top（如 62pt）
-      // 仅在 .mobile-full-shell 单点锁定精确物理屏高，绝不在 html/body 与壳层重复累加导致底栏被挤出视口
-      const physicalHeight = Math.round(window.screen.height);
-      const rawGap = Math.round(physicalHeight - window.innerHeight);
-      const gap = rawGap > 0 && rawGap <= 96 ? rawGap : 0;
-      document.documentElement.style.setProperty('--ios-standalone-gap', `${gap}px`);
-      if (gap > 0) {
-        document.documentElement.style.setProperty('--ios-standalone-height', `${physicalHeight}px`);
-      } else {
-        document.documentElement.style.removeProperty('--ios-standalone-height');
-      }
-    };
-
-    syncStandaloneGap();
-    window.addEventListener('resize', syncStandaloneGap);
-    window.addEventListener('orientationchange', syncStandaloneGap);
-    return () => {
-      window.removeEventListener('resize', syncStandaloneGap);
-      window.removeEventListener('orientationchange', syncStandaloneGap);
-    };
+    document.documentElement.removeAttribute('data-platform');
   }, [settings.theme]);
 
   // 动态同步 theme-color、html/body 背景色与 color-scheme：
@@ -366,7 +328,7 @@ export default function App() {
           </div>
         )}
 
-        {/* 底部极简宣纸瓷白 Tab 导航栏 */}
+        {/* 底部极简宣纸瓷白 Tab 导航栏（附向下同色裙边兜底，杜绝弹性回弹或视口过渡露边） */}
         <nav
           aria-label="主视图切换"
           className="absolute right-0 bottom-0 left-0 z-30 border-t border-[var(--border-hairline)] bg-[rgba(252,250,245,0.95)] px-2 pt-1.5 pb-safe-tab backdrop-blur-md"
@@ -469,7 +431,6 @@ export default function App() {
   if (settings.showDesktopFrame && !isNativeApp()) {
     return (
       <MotionConfig reducedMotion="user">
-        <div className="ios-blur-fix" style={{ backgroundColor: topThemeColor }} aria-hidden="true" />
         <div className="desktop-shell-framed mobile-full-shell flex min-h-full w-full items-center justify-center sm:min-h-dvh sm:p-4">
           <div className="iphone-bezel h-full w-full sm:h-auto">
             <div className="iphone-screen h-full w-full">{appInner}</div>
@@ -481,7 +442,6 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="ios-blur-fix" style={{ backgroundColor: topThemeColor }} aria-hidden="true" />
       <div className="mobile-full-shell mx-auto flex h-full w-full max-w-[440px] flex-col border-x border-[var(--border-hairline)] bg-[var(--bg-canvas)] shadow-xl sm:h-dvh">
         {appInner}
       </div>

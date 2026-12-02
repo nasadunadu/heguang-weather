@@ -73,6 +73,20 @@ if (fs.existsSync(swPath)) {
   errors.push('public/sw.js is missing');
 }
 
+// 5. src/utils/iosViewport.ts APP_VERSION & SW_SHELL_CACHE
+const iosVpPath = path.join(ROOT, 'src', 'utils', 'iosViewport.ts');
+if (fs.existsSync(iosVpPath)) {
+  const iosVp = fs.readFileSync(iosVpPath, 'utf8');
+  const vpVer = iosVp.match(/APP_VERSION\s*=\s*'([^']+)'/)?.[1] || '';
+  const vpSw = iosVp.match(/SW_SHELL_CACHE\s*=\s*'([^']+)'/)?.[1] || '';
+  if (vpVer !== version) {
+    errors.push(`src/utils/iosViewport.ts APP_VERSION ("${vpVer}") !== package.json version ("${version}")`);
+  }
+  if (swCache && vpSw !== swCache) {
+    errors.push(`src/utils/iosViewport.ts SW_SHELL_CACHE ("${vpSw}") !== public/sw.js ("${swCache}")`);
+  }
+}
+
 if (errors.length > 0) {
   console.error(`[check:version] FAILED (${errors.length} issue(s)):`);
   for (const e of errors) console.error(`  - ${e}`);
