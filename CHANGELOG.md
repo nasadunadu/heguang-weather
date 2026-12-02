@@ -2,6 +2,11 @@
 
 所有 Web PWA、iOS Standalone 与 Android 客户端发布均以此文件与 `package.json` 版本号作为唯一真相源。
 
+## [1.2.10]
+
+### Fixed
+- **紧急修复 iOS Safari / 桌面 Web App 首屏温度与图腾被背景层遮挡**：移除 `v1.2.9` 中 `HomeView.tsx` 首屏背景容器的 `transform: translate3d(0,0,0)`，彻底消除 iOS WebKit CoreAnimation 3D 合成平面盖住同级非 3D 元素（主温度、高低温、风向、AQI 胶囊、天气图腾及「今天/明天」卡片顶部 `20px`）的经典渲染 Bug，并显式将首屏 `<section>` 设为 `z-0` 隔离层（经本机真 iOS 27.2 模拟器实拍验证通过，同时完整保留 `v1.2.9` 安卓 120Hz 横滑零闪烁优化）。
+
 ## [1.2.9]
 
 ### Improved

@@ -295,13 +295,12 @@ export const HomeView = memo(function HomeView({
       >
         {/* ==================== 1. 黄金比例锁定高度首屏（0/1/2 条通知绝不撑高或跳动页面） ==================== */}
         <section
-          className="relative flex h-[max(596px,calc(100vh+var(--ios-standalone-gap,0px)-232px))] flex-col justify-end sm:h-[684px]"
+          className="relative z-0 flex h-[max(596px,calc(100vh+var(--ios-standalone-gap,0px)-232px))] flex-col justify-end sm:h-[684px]"
           style={{ backgroundColor: atm.solidBackdrop }}
         >
-          {/* 背景层独立收纳在 z-0 容器内（固定硬件合成层，防止安卓 WebView 横滑瓦片重光栅闪烁） */}
+          {/* 背景层独立收纳在 z-0 容器内（严禁加 translate3d，避免 iOS WebKit 3D 合成层遮挡同级温度文字与下方卡片） */}
           <div
             className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
-            style={{ transform: 'translate3d(0,0,0)', backfaceVisibility: 'hidden' }}
             aria-hidden="true"
           >
             {/* 六大天象专属水墨实景背景（晴/多云/阴/雨/雪/大风/夜空截然不同） */}
