@@ -263,11 +263,12 @@ export default function App() {
       {...swipeHandlers}
       className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
     >
-      {/* 主内容区：打开墨迹侧滑城市抽屉时平滑向右移出露出约 15% 边缘 */}
+      {/* 主内容区：抽屉关闭时传数值 0 让 Motion 彻底清除 transform:none，杜绝常驻 transform 触发 Android WebView 回滚丢字 */}
       <motion.div
-        animate={{ x: citiesOpen ? '84%' : '0%' }}
+        animate={{ x: citiesOpen ? '84%' : 0 }}
         transition={{ type: 'spring', stiffness: 360, damping: 36 }}
-        className="relative flex h-full w-full flex-col bg-[var(--bg-canvas)] will-change-transform"
+        style={{ willChange: citiesOpen ? 'transform' : 'auto' }}
+        className="relative flex h-full w-full flex-col bg-[var(--bg-canvas)]"
       >
         {Math.abs(dragOffset) > 12 && (
           <div

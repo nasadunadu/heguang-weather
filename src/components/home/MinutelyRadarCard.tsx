@@ -150,7 +150,6 @@ export function MinutelyRadarCard({
             <Umbrella className="h-4 w-4 shrink-0 text-[var(--accent-celadon)]" aria-hidden="true" />
           ) : (
             <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center" aria-hidden="true">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--accent-celadon)] opacity-35" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--accent-celadon)]" />
             </span>
           )}

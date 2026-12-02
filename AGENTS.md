@@ -40,7 +40,9 @@ Web PWA、iOS、Android **严禁各发各的版本号**，统一以 `package.jso
    - `npm run typecheck && npm run build && node --check server/regeo-proxy.mjs && npm run check:secrets`
    - iOS 布局改动必须跑完 `node work/ios-simulator-qa/sim-qa.mjs`（6 机型全 PASS）
    - Android 改动必须确认 `npx cap sync android`、签名校验（`apksigner verify`）、真机覆盖安装不丢数据，并同步更新且核验线上 `version.json`（确保旧版 App 可自动收到弹窗一键下载更新）
-3. **三端同步发布顺序**：合并到 `main` → 更新 `CHANGELOG.md` 与 `public/sw.js` → 提交并打 `vX.Y.Z` Tag → 推送 GitHub & Release（附静态包 + APK）→ 部署 `https://weather.mykkai.com/` → 同步更新 `https://k.mykkai.com/heguang/version.json` 与 APK。
+3. **先推真机验收、通过后再发云端 OTA（严禁频繁弹窗打扰用户）**：
+   - 日常修改与细节打磨，**默认先构建并直接通过 ADB 覆盖安装到空哥的三星手机真机验收**（不升线上版本号、不改 `version.json`、不推 GitHub Release）。
+   - **仅当空哥在真机确认通过并发出「发布云端」指令后**，再统一按顺序执行：更新 `package.json` / `build.gradle` / `CHANGELOG.md` / `public/sw.js` → 提交并打 `vX.Y.Z` Tag → 推送 GitHub & Release → 部署 `https://weather.mykkai.com/` → 更新 `https://k.mykkai.com/heguang/version.json` 通知全体用户。
 
 ---
 

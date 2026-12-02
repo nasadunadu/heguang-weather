@@ -48,36 +48,17 @@ export function ImpendingRainBanner({
                   : 'border-white/25 bg-[#0f2438]/62 text-[#F2F7FC] shadow-[0_10px_24px_-12px_rgba(0,0,0,0.42)]'
             }`}
           >
-            {/* 12 小时内临期降雨柔和扫光动效 */}
-            {isUrgent && (
-              <motion.span
-                aria-hidden="true"
-                initial={{ x: '-120%' }}
-                animate={{ x: '240%' }}
-                transition={{ repeat: Infinity, repeatDelay: 3.2, duration: 1.7, ease: 'easeInOut' }}
-                className="pointer-events-none absolute inset-y-0 left-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent"
-              />
-            )}
-
             <button
               type="button"
               onClick={() => onJumpToHourly(notice.hourIndex)}
               className="flex min-w-0 flex-1 items-center gap-2.5 text-left active:scale-[0.99]"
             >
-              <span className="relative flex h-8 w-8 shrink-0 items-center justify-center">
-                {isUrgent && (
-                  <span
-                    className="absolute inset-0 animate-ping rounded-xl bg-[#1E88E5] opacity-30"
-                    aria-hidden="true"
-                  />
+              <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#1E88E5] text-white shadow-xs">
+                {notice.urgency === 'now' || notice.urgency === 'radar' ? (
+                  <Umbrella className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <CloudRain className="h-4 w-4" aria-hidden="true" />
                 )}
-                <span className="relative flex h-8 w-8 items-center justify-center rounded-xl bg-[#1E88E5] text-white shadow-xs">
-                  {notice.urgency === 'now' || notice.urgency === 'radar' ? (
-                    <Umbrella className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <CloudRain className="h-4 w-4" aria-hidden="true" />
-                  )}
-                </span>
               </span>
 
               <div className="min-w-0 flex-1">

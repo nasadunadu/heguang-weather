@@ -98,7 +98,7 @@ export function SettingsModal({
           {pwaEnv.isNativeApp ? (
             <div className="space-y-2.5">
               <p className="rounded-xl bg-[var(--bg-card-soft)] p-3 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
-                当前为 <strong>和光天气安卓原生客户端（v1.2.4）</strong>，已适配全面屏挖孔、零 GMS 原生定位、朝霞晚霞预报与沿海潮汐赶海，零广告零商业追踪。
+                当前为 <strong>和光天气安卓原生客户端（v1.2.5）</strong>，已适配全面屏挖孔、零 GMS 原生定位、朝霞晚霞预报与沿海潮汐赶海，零广告零商业追踪。
               </p>
               {onCheckUpdate && (
                 <button

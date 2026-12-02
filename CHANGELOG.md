@@ -2,6 +2,16 @@
 
 所有 Web PWA、iOS Standalone 与 Android 客户端发布均以此文件与 `package.json` 版本号作为唯一真相源。
 
+## [1.2.5]
+
+### Fixed
+- **根治 Android 高刷屏快滑回顶后顶部城市栏与右侧设置按钮偶发消失**：将顶栏 `<header>` 移出 `overflow-y-auto` 滚动容器改为独立常驻顶栏，彻底规避 Android System WebView 142 对首块 `0..256px` 滚动瓦片的合成器丢弃 Bug；同步收敛单层滚动容器并在侧抽屉关闭时清零 `transform` 合成层（三星 S23 Ultra 10 轮极限快滑压测 10/10 通过）。
+- 页首保持原版全透明天空视觉，向下滑动 `>24px` 后顶栏平滑切换为半透米白底色，城市切换与设置按钮全程随时可点。
+
+### Changed
+- **雷达短临与降雨提醒图标保持静态**：移除 `ImpendingRainBanner` 与 `MinutelyRadarCard` 上的 `animate-ping` 闪烁光环与循环扫光，视觉更克制安静。
+- 固化本地真机优先验收后再推云端 OTA 的发布节奏规范（`AGENTS.md`）。
+
 ## [1.2.4]
 
 ### Changed

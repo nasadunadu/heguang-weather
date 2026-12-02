@@ -85,6 +85,7 @@ export function HomeView({
   const [rainBannerDismissKey, setRainBannerDismissKey] = useState<string>('');
   const [sunBannerDismissKey, setSunBannerDismissKey] = useState<string>('');
   const [homeDay15Mode, setHomeDay15Mode] = useState<Day15ChartMode>('line');
+  const [scrolled, setScrolled] = useState<boolean>(false);
   const radarSectionRef = useRef<HTMLDivElement | null>(null);
   const hourlySectionRef = useRef<HTMLElement | null>(null);
 
@@ -185,124 +186,140 @@ export function HomeView({
     : 'border-white/25 bg-[#0f1f2e]/42 text-[#F6F4EE]';
 
   return (
-    <div className="relative pb-content-safe">
-      {/* ==================== 1. 黄金比例锁定高度首屏（0/1/2 条通知绝不撑高或跳动页面） ==================== */}
-      <section
-        className="relative flex h-[max(596px,calc(100vh+var(--ios-standalone-gap,0px)-232px))] flex-col justify-between overflow-hidden sm:h-[684px]"
-        style={{ backgroundColor: atm.solidBackdrop }}
+    <div className="relative h-full w-full overflow-hidden">
+      {/* 独立置顶导航栏：位于垂直滚动容器外部，永不滚出视口、绝不受 Android WebView 142 滚动瓦片回收或 <canvas> 合成层影响 */}
+      <header
+        className={`absolute top-0 right-0 left-0 z-30 flex items-center justify-between gap-2 px-2.5 pt-safe-hero pb-2 transition-colors duration-200 ${
+          scrolled
+            ? 'border-b border-[var(--border-hairline)] bg-[rgba(245,242,235,0.95)] text-[#182B37] shadow-[0_2px_10px_-6px_rgba(24,43,55,0.12)]'
+            : `${heroText} ${atm.isDarkText ? '' : '[text-shadow:0_1px_6px_rgba(8,18,32,0.55)]'}`
+        }`}
       >
-        {/* 六大天象专属水墨实景背景（晴/多云/阴/雨/雪/大风/夜空截然不同） */}
-        <div
-          className="pointer-events-none absolute inset-0 bg-cover bg-center"
-          style={{
-            backgroundImage: `url(${atm.sceneSrc})`,
-            filter: atm.imageFilter,
-          }}
-          aria-hidden="true"
-        />
+        <div className="flex min-w-0 flex-1 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={onOpenCities}
+            aria-label="打开城市列表抽屉"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-white/20"
+          >
+            <Plus className="h-6 w-6" aria-hidden="true" />
+          </button>
 
-        {/* 仅在当前激活页运行 60fps 气象粒子画布，保证多城横滑零掉帧 */}
-        {isActive && (
-          <WeatherAtmosphereCanvas
-            code={current.code}
-            isDay={current.isDay}
-            windSpeed={current.windSpeed}
-            precip={current.precip}
-          />
-        )}
-
-        {/* 专属天象氛围渐变罩 */}
-        <div
-          className="pointer-events-none absolute inset-0 z-[6]"
-          style={{ background: atm.skyGradient }}
-          aria-hidden="true"
-        />
-
-        {/* 顶栏：+ 城市抽屉 + 城市名 & 稳定圆点（纯净直透背景、无顶部渐变白边） + 定位/刷新/设置 */}
-        <div
-          className={`relative z-10 flex items-center justify-between gap-2 px-2.5 pt-safe-hero ${heroText} ${
-            atm.isDarkText ? '' : '[text-shadow:0_1px_6px_rgba(8,18,32,0.55)]'
-          }`}
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-0.5">
+          <div className="flex min-w-0 flex-1 flex-col items-start">
             <button
               type="button"
               onClick={onOpenCities}
-              aria-label="打开城市列表抽屉"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-white/20"
+              className="flex max-w-full items-center gap-1 text-left"
             >
-              <Plus className="h-6 w-6" aria-hidden="true" />
+              <span className="min-w-0 truncate text-[17.5px] font-semibold tracking-tight">
+                {location.name}
+              </span>
+              <MapPin className="h-3.5 w-3.5 shrink-0 opacity-85" aria-hidden="true" />
             </button>
 
-            <div className="flex min-w-0 flex-1 flex-col items-start">
-              <button
-                type="button"
-                onClick={onOpenCities}
-                className="flex max-w-full items-center gap-1 text-left"
+            {/* 固定圆点指示器：仅在关注 >= 2 座城市时展示，单城时不显示多余圆点 */}
+            <div className="mt-0.5 flex max-w-full items-center gap-1.5 overflow-hidden">
+              {cities.length > 1 &&
+                cities.slice(0, 8).map((c, idx) => {
+                  const isDotAct = idx === cityIndex;
+                  const darkMode = scrolled || atm.isDarkText;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => onSelectCityId(c.id)}
+                      aria-label={`切换至 ${c.name}`}
+                      className="shrink-0 py-1"
+                    >
+                      <span
+                        className={`block h-1.5 rounded-full transition-colors ${
+                          isDotAct
+                            ? `w-4 ${darkMode ? 'bg-[#1D546E]' : 'bg-white'}`
+                            : `w-1.5 ${darkMode ? 'bg-[#182B37]/32' : 'bg-white/45'}`
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
+              <span
+                className={`${cities.length > 1 ? 'ml-1' : ''} truncate text-[12px] font-medium opacity-75 ${
+                  scrolled ? 'text-[#334B59]' : heroSub
+                }`}
               >
-                <span className="min-w-0 truncate text-[17.5px] font-semibold tracking-tight">
-                  {location.name}
-                </span>
-                <MapPin className="h-3.5 w-3.5 shrink-0 opacity-85" aria-hidden="true" />
-              </button>
-
-              {/* 固定圆点指示器：仅在关注 >= 2 座城市时展示，单城时不显示多余圆点 */}
-              <div className="mt-0.5 flex max-w-full items-center gap-1.5 overflow-hidden">
-                {cities.length > 1 &&
-                  cities.slice(0, 8).map((c, idx) => {
-                    const isDotAct = idx === cityIndex;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => onSelectCityId(c.id)}
-                        aria-label={`切换至 ${c.name}`}
-                        className="shrink-0 py-1"
-                      >
-                        <span
-                          className={`block h-1.5 rounded-full transition-colors ${
-                            isDotAct
-                              ? `w-4 ${atm.isDarkText ? 'bg-[#1D546E]' : 'bg-white'}`
-                              : `w-1.5 ${atm.isDarkText ? 'bg-[#182B37]/32' : 'bg-white/45'}`
-                          }`}
-                        />
-                      </button>
-                    );
-                  })}
-                <span className={`${cities.length > 1 ? 'ml-1' : ''} truncate text-[12px] font-medium opacity-75 ${heroSub}`}>
-                  {atm.label} · 和光天气
-                </span>
-              </div>
+                {atm.label} · 和光天气
+              </span>
             </div>
           </div>
-
-          <div className="flex shrink-0 items-center gap-0.5">
-            <button
-              type="button"
-              onClick={onLocate}
-              aria-label="GPS 重新定位"
-              className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
-            >
-              <Crosshair className={`h-[19px] w-[19px] ${locating ? 'animate-pulse' : ''}`} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={onRefresh}
-              aria-label="刷新实时气象"
-              className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
-            >
-              <RefreshCw className={`h-[18px] w-[18px] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              aria-label="设置"
-              className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
-            >
-              <Settings className="h-[19px] w-[19px]" aria-hidden="true" />
-            </button>
-          </div>
         </div>
+
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={onLocate}
+            aria-label="GPS 重新定位"
+            className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
+          >
+            <Crosshair className={`h-[19px] w-[19px] ${locating ? 'animate-pulse' : ''}`} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onRefresh}
+            aria-label="刷新实时气象"
+            className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
+          >
+            <RefreshCw className={`h-[18px] w-[18px] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="设置"
+            className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
+          >
+            <Settings className="h-[19px] w-[19px]" aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+
+      <div
+        onScroll={(e) => {
+          const next = e.currentTarget.scrollTop > 24;
+          setScrolled((prev) => (prev === next ? prev : next));
+        }}
+        className="no-scrollbar relative h-full w-full overflow-y-auto overscroll-y-contain pb-content-safe"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
+        {/* ==================== 1. 黄金比例锁定高度首屏（0/1/2 条通知绝不撑高或跳动页面） ==================== */}
+        <section
+          className="relative flex h-[max(596px,calc(100vh+var(--ios-standalone-gap,0px)-232px))] flex-col justify-end sm:h-[684px]"
+          style={{ backgroundColor: atm.solidBackdrop }}
+        >
+          {/* 背景层独立收纳在 z-0 容器内 */}
+          <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
+            {/* 六大天象专属水墨实景背景（晴/多云/阴/雨/雪/大风/夜空截然不同） */}
+            <div
+              className="absolute inset-0 bg-cover bg-center"
+              style={{
+                backgroundImage: `url(${atm.sceneSrc})`,
+                filter: atm.imageFilter,
+              }}
+            />
+
+            {/* 仅在当前激活页运行 60fps 气象粒子画布，保证多城横滑零掉帧 */}
+            {isActive && (
+              <WeatherAtmosphereCanvas
+                code={current.code}
+                isDay={current.isDay}
+                windSpeed={current.windSpeed}
+                precip={current.precip}
+              />
+            )}
+
+            {/* 专属天象氛围渐变罩 */}
+            <div
+              className="absolute inset-0 z-[6]"
+              style={{ background: atm.skyGradient }}
+            />
+          </div>
 
         {/* 单独高悬于右上方开阔天空的大号艺术天气 ICON 图腾（太阳/多云/阴云/下雨/雷电/下雪/大风/雾/星月） */}
         <div
@@ -622,6 +639,7 @@ export function HomeView({
 
         {/* 模块 F：和光四时锦囊 */}
         <LifestyleCard bundle={bundle} />
+      </div>
       </div>
     </div>
   );

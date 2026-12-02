@@ -165,10 +165,9 @@ export function CityPager({
         return (
           <div
             key={city.id}
-            className={`no-scrollbar relative h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain bg-[var(--bg-canvas)] ${
+            className={`relative h-full w-full shrink-0 snap-start snap-always overflow-hidden bg-[var(--bg-canvas)] ${
               idx > 0 ? 'border-l-[2.5px] border-[#0c141d]' : ''
             }`}
-            style={{ WebkitOverflowScrolling: 'touch' }}
           >
             <HomeView
               bundle={cityBundle}
