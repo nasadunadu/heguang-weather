@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { resolveAtmosphere } from '../constants/atmosphere';
 import { DEFAULT_CITIES, DEFAULT_SEED_ID } from '../constants/weather';
 import {
   loadCitiesFromIdb,
@@ -103,6 +104,31 @@ function loadInitialCities(): CityLocation[] {
     // ignore
   }
   return DEFAULT_CITIES;
+}
+
+/** 预解码首屏水墨实景背景图，保证新城市上屏第一帧即完整出图、零底色闪屏 */
+function preloadImageUrl(src: string, timeoutMs = 280): Promise<void> {
+  if (typeof window === 'undefined' || !src) return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    const img = new Image();
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(finish, finish);
+      } else {
+        finish();
+      }
+    };
+    img.onerror = finish;
+    img.src = src;
+  });
 }
 
 /** 根据已拉取的轻快照生成该城专属的初始占位 Bundle（彻底避免切城时闪现上一城数据） */
@@ -247,7 +273,7 @@ export function useAppState() {
   );
 
   const addCity = useCallback(
-    (city: CityLocation) => {
+    async (city: CityLocation) => {
       const existing = cities.find(
         (c) => Math.abs(c.lat - city.lat) < 0.03 && Math.abs(c.lon - city.lon) < 0.03 && !c.isCurrentGps
       );
@@ -255,11 +281,71 @@ export function useAppState() {
         selectCity(existing.id);
         return;
       }
+
+      const nextIndex = cities.length;
+      // 优先命中本地缓存；若为全新城市，先静默极速拉取国内实况（~70–250ms，设 1.2s 上限兜底）并预解码水墨背景图再切屏，彻底消灭假晴天闪屏
+      let readyBundle: WeatherBundle | null = bundlesRef.current[city.id]?.isLive
+        ? bundlesRef.current[city.id]
+        : getCachedWeatherBundle(city, settings);
+
+      if (readyBundle?.isLive) {
+        setBundlesById((prev) => ({ ...prev, [city.id]: readyBundle! }));
+        bundlesRef.current[city.id] = readyBundle;
+      } else {
+        const fetchTask = loadWeatherBundle(city, settings, false, undefined, {
+          existingBundle: null,
+        })
+          .then((data) => {
+            if (data?.isLive) {
+              setBundlesById((prev) => ({ ...prev, [city.id]: data }));
+              bundlesRef.current[city.id] = data;
+              const d0 = data.daily16[0];
+              const d1 = data.daily16[1] || d0;
+              setCitySnapshots((prev) => ({
+                ...prev,
+                [city.id]: {
+                  temp: Math.round(data.current.temp),
+                  apparent: Math.round(data.current.apparent),
+                  tmax: Math.round(d0?.tmax ?? data.current.temp),
+                  tmin: Math.round(d0?.tmin ?? data.current.temp),
+                  code: data.current.code,
+                  isDay: data.current.isDay,
+                  windSpeed: Math.round(data.current.windSpeed),
+                  windDir: Math.round(data.current.windDir),
+                  humidity: Math.round(data.current.humidity),
+                  todayCode: d0?.code ?? data.current.code,
+                  tomCode: d1?.code ?? data.current.code,
+                  tomTmax: Math.round(d1?.tmax ?? data.current.temp),
+                  tomTmin: Math.round(d1?.tmin ?? data.current.temp),
+                },
+              }));
+              return data;
+            }
+            return null;
+          })
+          .catch(() => null);
+
+        readyBundle = await Promise.race([
+          fetchTask,
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1200)),
+        ]);
+      }
+
+      if (readyBundle) {
+        const atm = resolveAtmosphere(
+          readyBundle.current.code,
+          readyBundle.current.isDay,
+          readyBundle.current.windSpeed,
+          nextIndex
+        );
+        await preloadImageUrl(atm.sceneSrc, 260);
+      }
+
       const next = [...cities, city];
       persistCities(next, city.id);
       setGeoNotice(`已添加 ${city.name}`);
     },
-    [cities, persistCities, selectCity]
+    [cities, persistCities, selectCity, settings]
   );
 
   const removeCity = useCallback(
@@ -301,6 +387,11 @@ export function useAppState() {
   /** 加载指定城市的完整气象 Bundle 并存入按城市 ID 隔离的缓存表（极速首屏解耦 + 并发合并防撞车） */
   const fetchCityBundle = useCallback(
     async (city: CityLocation, force = false, silent = false, manual = false) => {
+      const existingReady = bundlesRef.current[city.id];
+      if (!force && existingReady?.isLive && Date.now() - existingReady.updatedAt < 60_000) {
+        return;
+      }
+
       const key = `${city.id}:${city.lat.toFixed(3)},${city.lon.toFixed(3)}`;
       const existingFlight = inflightMapRef.current.get(key);
       if (existingFlight) {

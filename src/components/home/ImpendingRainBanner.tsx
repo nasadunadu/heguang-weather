@@ -38,14 +38,14 @@ export function ImpendingRainBanner({
           className="pointer-events-auto relative z-10 px-4"
         >
           <div
-            className={`relative flex items-center gap-2 overflow-hidden rounded-2xl border px-3 py-2.5 backdrop-blur-md ${
+            className={`relative flex items-center gap-2 overflow-hidden rounded-2xl border px-3 py-2.5 ${
               isDarkText
                 ? isUrgent
-                  ? 'border-[#6eb6e6]/85 bg-[rgba(232,246,255,0.88)] text-[#0E3F69] shadow-[0_10px_28px_-12px_rgba(18,92,158,0.34)]'
-                  : 'border-[#8dc5e8]/80 bg-[rgba(241,249,255,0.82)] text-[#16476E] shadow-[0_8px_22px_-12px_rgba(18,92,158,0.22)]'
+                  ? 'border-[#6eb6e6]/85 bg-[rgba(232,246,255,0.94)] text-[#0E3F69] shadow-[0_10px_24px_-12px_rgba(18,92,158,0.3)]'
+                  : 'border-[#8dc5e8]/80 bg-[rgba(241,249,255,0.9)] text-[#16476E] shadow-[0_8px_20px_-12px_rgba(18,92,158,0.2)]'
                 : isUrgent
-                  ? 'border-[#7bc3f5]/45 bg-[#0c2742]/76 text-[#F4F9FF] shadow-[0_12px_28px_-10px_rgba(0,0,0,0.52)]'
-                  : 'border-white/25 bg-[#0f2438]/62 text-[#F2F7FC] shadow-[0_10px_24px_-12px_rgba(0,0,0,0.42)]'
+                  ? 'border-[#7bc3f5]/45 bg-[#0c2742]/86 text-[#F4F9FF] shadow-[0_12px_24px_-10px_rgba(0,0,0,0.48)]'
+                  : 'border-white/25 bg-[#0f2438]/78 text-[#F2F7FC] shadow-[0_10px_22px_-12px_rgba(0,0,0,0.38)]'
             }`}
           >
             <button

@@ -71,26 +71,12 @@ export function WeatherChangeBanner({
       <button
         type="button"
         onClick={() => onSelectDate(current.startDate)}
-        className={`group relative flex w-full items-center justify-between gap-2.5 overflow-hidden rounded-2xl border px-3.5 py-2.5 text-left backdrop-blur-md transition active:scale-[0.985] ${
+        className={`group relative flex w-full items-center justify-between gap-2.5 overflow-hidden rounded-2xl border px-3.5 py-2.5 text-left transition active:scale-[0.985] ${
           isDarkText
-            ? 'border-white/75 bg-[rgba(255,253,248,0.68)] text-[#192D3A] shadow-[0_8px_24px_-12px_rgba(24,48,66,0.22)]'
-            : 'border-white/25 bg-[#0e2030]/54 text-[#F8F6F1] shadow-[0_10px_26px_-12px_rgba(0,0,0,0.4)]'
+            ? 'border-white/80 bg-[rgba(255,253,248,0.88)] text-[#192D3A] shadow-[0_8px_22px_-12px_rgba(24,48,66,0.2)]'
+            : 'border-white/25 bg-[#0e2030]/78 text-[#F8F6F1] shadow-[0_10px_24px_-12px_rgba(0,0,0,0.38)]'
         }`}
       >
-        {/* 细腻柔光扫过动画（明日强提醒时更灵动） */}
-        <motion.span
-          aria-hidden="true"
-          initial={{ x: '-120%' }}
-          animate={{ x: '240%' }}
-          transition={{
-            repeat: Infinity,
-            repeatDelay: isTomorrow ? 2.6 : 4.8,
-            duration: 1.8,
-            ease: 'easeInOut',
-          }}
-          className="pointer-events-none absolute inset-y-0 left-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/35 to-transparent"
-        />
-
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={`${current.kind}-${current.startDate}`}
@@ -100,14 +86,8 @@ export function WeatherChangeBanner({
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
             className="flex min-w-0 flex-1 items-center gap-2.5"
           >
-            {/* 呼吸脉动动态图标 */}
+            {/* 静态克制图标（杜绝横滑时白光扫过与闪烁环干扰） */}
             <span className="relative flex h-8 w-8 shrink-0 items-center justify-center">
-              {isTomorrow && (
-                <span
-                  className={`absolute inset-0 animate-ping rounded-xl opacity-35 ${accent.dot}`}
-                  aria-hidden="true"
-                />
-              )}
               <span
                 className={`relative flex h-8 w-8 items-center justify-center rounded-xl shadow-xs ${accent.iconWrap}`}
               >

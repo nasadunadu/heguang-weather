@@ -218,6 +218,13 @@ export default function App() {
     },
     [navigateTo]
   );
+  const handleOpenCities = useCallback(() => setCitiesOpen(true), []);
+  const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
+  const handleOpenHourlyDetail = useCallback(() => setHourlyOpen(true), []);
+  const handleLocateManual = useCallback(() => locateCurrentPosition(false), [locateCurrentPosition]);
+  const handleRefreshManual = useCallback(() => refreshWeather(true), [refreshWeather]);
+  const handleGoDay40 = useCallback(() => navigateTo('day40'), [navigateTo]);
+  const handleGoScenic = useCallback(() => navigateTo('scenic'), [navigateTo]);
 
   const effectiveDay15Date = selectedDay15Date || bundle.daily16[0]?.date || '';
 
@@ -273,16 +280,17 @@ export default function App() {
               citySnapshots={citySnapshots}
               loadingById={loadingById}
               locating={locating}
+              drawerOpen={citiesOpen}
               showSunGlowBanner={settings.showSunGlowBanner}
               onSelectCityId={selectCity}
-              onOpenCities={() => setCitiesOpen(true)}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onLocate={() => locateCurrentPosition(false)}
-              onRefresh={() => refreshWeather(true)}
-              onOpenHourlyDetail={() => setHourlyOpen(true)}
+              onOpenCities={handleOpenCities}
+              onOpenSettings={handleOpenSettings}
+              onLocate={handleLocateManual}
+              onRefresh={handleRefreshManual}
+              onOpenHourlyDetail={handleOpenHourlyDetail}
               onGoDay15={handleGoDay15}
-              onGoDay40={() => navigateTo('day40')}
-              onGoScenic={() => navigateTo('scenic')}
+              onGoDay40={handleGoDay40}
+              onGoScenic={handleGoScenic}
             />
           </div>
         ) : (

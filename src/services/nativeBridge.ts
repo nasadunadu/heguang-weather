@@ -134,16 +134,27 @@ export async function requestNativeAndroidPosition(
   };
 }
 
+let systemBarOverlayReady = false;
+let lastSystemBarDark: boolean | null = null;
+
 /**
- * 同步安卓沉浸式状态栏图标明暗（深色夜空/雨幕用浅色图标，浅色宣纸页用深色图标）。
+ * 同步安卓沉浸式状态栏图标明暗（深色夜空/雨幕用浅色图标，浅色宣纸页用深色图标）：
+ * - 去重缓存：仅在明暗状态真实变化时调用原生桥，避免多城横滑反复调用 setOverlaysWebView 触发 WindowInsets 重排闪烁
  */
 export async function syncNativeSystemBars(isDarkTop: boolean): Promise<void> {
   if (!isNativeApp()) return;
+  if (systemBarOverlayReady && lastSystemBarDark === isDarkTop) return;
   try {
-    await StatusBar.setOverlaysWebView({ overlay: true });
-    await StatusBar.setStyle({
-      style: isDarkTop ? Style.Dark : Style.Light,
-    });
+    if (!systemBarOverlayReady) {
+      await StatusBar.setOverlaysWebView({ overlay: true });
+      systemBarOverlayReady = true;
+    }
+    if (lastSystemBarDark !== isDarkTop) {
+      await StatusBar.setStyle({
+        style: isDarkTop ? Style.Dark : Style.Light,
+      });
+      lastSystemBarDark = isDarkTop;
+    }
   } catch {
     // ignore on unsupported WebView/runtime
   }
@@ -204,15 +215,15 @@ function compareSemver(a: string, b: string): number {
 }
 
 export async function getNativeAppVersion(): Promise<{ version: string; code: number }> {
-  if (!isNativeApp()) return { version: '1.2.8', code: 11 };
+  if (!isNativeApp()) return { version: '1.2.9', code: 12 };
   try {
     const info = await CapApp.getInfo();
     return {
-      version: info.version || '1.2.8',
+      version: info.version || '1.2.9',
       code: parseInt(info.build || '0', 10) || 0,
     };
   } catch {
-    return { version: '1.2.8', code: 11 };
+    return { version: '1.2.9', code: 12 };
   }
 }
 

@@ -4,6 +4,7 @@ import {
   Check,
   ChevronLeft,
   Crosshair,
+  Loader2,
   MapPin,
   Pencil,
   Pin,
@@ -32,7 +33,7 @@ interface CityDrawerProps {
   citySnapshots?: Record<string, CitySnapshot>;
   locating: boolean;
   onSelect: (id: string) => void;
-  onAdd: (city: CityLocation) => void;
+  onAdd: (city: CityLocation) => void | Promise<void>;
   onRemove: (id: string) => void;
   onMove: (id: string, dir: -1 | 1) => void;
   onPinTop: (id: string) => void;
@@ -69,6 +70,7 @@ export function CityDrawer({
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<RankedCityResult[]>([]);
   const [searchErr, setSearchErr] = useState<string | null>(null);
+  const [addingId, setAddingId] = useState<string | null>(null);
   const [syncCopied, setSyncCopied] = useState(false);
 
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
@@ -150,6 +152,32 @@ export function CityDrawer({
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, addMode]);
+
+  const handleSelectExisting = (id: string) => {
+    if (editMode || addingId) return;
+    onSelect(id);
+    // 等 1 帧让背后 CityPager 先瞬时落位，再平滑收起抽屉，杜绝双层动画撞车
+    window.requestAnimationFrame(() => onClose());
+  };
+
+  const handleAddCity = async (city: CityLocation) => {
+    if (addingId) return;
+    inputRef.current?.blur();
+    setAddingId(city.id);
+    try {
+      await onAdd(city);
+      // 等 2 帧确保新城市 DOM + 瞬时落位 + GPU 背景纹理全部上屏完成，再平滑收起抽屉
+      await new Promise<void>((resolve) =>
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
+      );
+    } finally {
+      setAddingId(null);
+      setResults([]);
+      setQuery('');
+      setAddMode(false);
+      onClose();
+    }
+  };
 
   const onDrawerTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length !== 1) return;
@@ -251,11 +279,7 @@ export function CityDrawer({
                       >
                         <button
                           type="button"
-                          onClick={() => {
-                            if (editMode) return;
-                            onSelect(c.id);
-                            onClose();
-                          }}
+                          onClick={() => handleSelectExisting(c.id)}
                           className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
                         >
                           <div className="min-w-0">
@@ -413,18 +437,15 @@ export function CityDrawer({
 
                 {results.length > 0 && (
                   <div className="paper-card divide-y divide-[var(--border-hairline)] overflow-hidden rounded-2xl">
-                    {results.map((r) => (
+                    {results.map((r) => {
+                      const isAddingThis = addingId === r.id;
+                      return (
                       <button
                         key={r.id}
                         type="button"
-                        onClick={() => {
-                          onAdd(r);
-                          setResults([]);
-                          setQuery('');
-                          setAddMode(false);
-                          onClose();
-                        }}
-                        className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[var(--bg-card-tint)]"
+                        disabled={Boolean(addingId)}
+                        onClick={() => void handleAddCity(r)}
+                        className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[var(--bg-card-tint)] disabled:opacity-70"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
@@ -451,11 +472,19 @@ export function CityDrawer({
                           </div>
                           {r.admin && <div className="mt-0.5 truncate text-[12.5px] text-[var(--ink-muted)]">{r.admin}</div>}
                         </div>
-                        <span className="shrink-0 rounded-full bg-[var(--accent-celadon-soft)] px-3 py-1 text-[12.5px] font-medium text-[var(--accent-celadon)]">
-                          + 添加
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--accent-celadon-soft)] px-3 py-1 text-[12.5px] font-medium text-[var(--accent-celadon)]">
+                          {isAddingThis ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                              <span>加载中</span>
+                            </>
+                          ) : (
+                            '+ 添加'
+                          )}
                         </span>
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -476,20 +505,21 @@ export function CityDrawer({
                 <div>
                   <h3 className="mb-2.5 text-[13px] font-semibold text-[var(--ink-muted)]">热门地区</h3>
                   <div className="grid grid-cols-2 gap-2">
-                    {HOT_CITIES.map((hc) => (
+                    {HOT_CITIES.map((hc) => {
+                      const isAddingThis = addingId === hc.id;
+                      return (
                       <button
                         key={hc.id}
                         type="button"
-                        onClick={() => {
-                          onAdd(hc);
-                          setAddMode(false);
-                          onClose();
-                        }}
-                        className="rounded-xl border border-[var(--border-hairline)] bg-white px-3 py-2.5 text-left text-[13.5px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-celadon)] hover:text-[var(--accent-celadon)]"
+                        disabled={Boolean(addingId)}
+                        onClick={() => void handleAddCity(hc)}
+                        className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-white px-3 py-2.5 text-left text-[13.5px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-celadon)] hover:text-[var(--accent-celadon)] disabled:opacity-70"
                       >
-                        + {hc.name}
+                        <span>{isAddingThis ? `加载 ${hc.name}...` : `+ ${hc.name}`}</span>
+                        {isAddingThis && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent-celadon)]" aria-hidden="true" />}
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>

@@ -81,6 +81,7 @@ export function buildFallbackBundle(location: CityLocation): WeatherBundle {
   }));
 
   const nowHour = new Date().getHours();
+  const isDayNow = nowHour >= 6 && nowHour < 18;
   const hourly48: HourlyPoint[] = [];
   for (let i = 0; i < 48; i++) {
     const absH = nowHour + i;
@@ -199,8 +200,8 @@ export function buildFallbackBundle(location: CityLocation): WeatherBundle {
       pressure: 1022.4,
       cloudCover: 16,
       precip: 0,
-      code: 0,
-      isDay: true,
+      code: isDayNow ? 2 : 0,
+      isDay: isDayNow,
     },
     aqi: {
       ...cn,

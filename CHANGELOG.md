@@ -2,6 +2,16 @@
 
 所有 Web PWA、iOS Standalone 与 Android 客户端发布均以此文件与 `package.json` 版本号作为唯一真相源。
 
+## [1.2.9]
+
+### Improved
+- **添加新城市零闪烁丝滑入屏**：点击「+ 添加」或热门城市后，原地展示轻量「加载中」反馈并收起软键盘，后台静默拉齐国内 1km 实况并预解码首屏水墨背景图，同时让 `CityPager` 在抽屉背后瞬时落位、双帧渲染就绪后再平滑收起抽屉，彻底消灭“先闪假白天晴天 `17°` 再硬切夜景/阴雨”与双动画撞车；弱网兜底占位改按真实昼夜出图并隐藏假通知条与假温度。
+- **根治多城左右横滑小闪烁与闪光（120Hz 高刷优化）**：
+  - `WeatherAtmosphereCanvas` 新增 `paused` 暂停态：当前页与左右相邻两页保持画布常驻并先绘 1 帧静态底帧（邻页零 rAF 开销），DPR 收敛至 `1.5x` 降低 44% GPU 填充带宽，且尺寸未变时绝不重置 `canvas.width` 清屏，彻底消除划入瞬间重建画布引发的天空跳闪。
+  - 移除 `WeatherChangeBanner` 残留的循环白光扫光与闪烁环；降雨/晚霞横幅在相邻页预挂就位；横滑容器内的悬浮卡与 AQI 胶囊去掉昂贵的 `backdrop-blur-md` 改为高质感半透实底，首屏背景层加独立硬件合成层与 `contain: layout style paint` 隔离。
+  - `syncNativeSystemBars` 增加状态去重缓存，避免切城重复调用 `StatusBar.setOverlaysWebView` 触发 Android `WindowInsets` 脉冲重排。
+  - `HomeView` 包裹 `React.memo`、`CityPager` 稳定对象引用并预解码相邻城水墨背景、`App.tsx` 回调全量 `useCallback` 稳态化。
+
 ## [1.2.8]
 
 ### Changed

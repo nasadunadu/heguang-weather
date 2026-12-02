@@ -7,7 +7,7 @@ import {
   RefreshCw,
   Settings,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAtmosphere } from '../../constants/atmosphere';
 import { getWmoInfo } from '../../constants/weather';
 import { computeSunGlowForecast } from '../../services/sunGlowEngine';
@@ -37,6 +37,7 @@ interface HomeViewProps {
   cities: CityLocation[];
   cityIndex: number;
   isActive: boolean;
+  isNearby?: boolean;
   loading: boolean;
   locating: boolean;
   showSunGlowBanner: boolean;
@@ -51,11 +52,12 @@ interface HomeViewProps {
   onGoScenic: () => void;
 }
 
-export function HomeView({
+export const HomeView = memo(function HomeView({
   bundle,
   cities,
   cityIndex,
   isActive,
+  isNearby = false,
   loading,
   locating,
   showSunGlowBanner,
@@ -154,10 +156,12 @@ export function HomeView({
     [daily16, stats40.coolingEvents]
   );
 
-  const showRainBanner = Boolean(isActive && impendingRain && rainNoticeKey !== rainBannerDismissKey);
-  const showSunBanner = Boolean(isActive && sunGlow.heroAlert && sunNoticeKey !== sunBannerDismissKey);
+  const isVisibleSlide = isActive || isNearby;
+  const isPendingLive = !bundle.isLive && loading;
+  const showRainBanner = Boolean(!isPendingLive && isVisibleSlide && impendingRain && rainNoticeKey !== rainBannerDismissKey);
+  const showSunBanner = Boolean(!isPendingLive && isVisibleSlide && sunGlow.heroAlert && sunNoticeKey !== sunBannerDismissKey);
   // 首屏悬浮槽严格最多同屏 2 条通知（降雨 / 火烧云晚霞优先），绝不堆叠挤压顶部图腾
-  const showChangeBanner = !(showRainBanner && showSunBanner);
+  const showChangeBanner = !isPendingLive && !(showRainBanner && showSunBanner);
 
   const selectedHour = hourly48[activeHourIdx] || hourly48[0];
 
@@ -294,8 +298,12 @@ export function HomeView({
           className="relative flex h-[max(596px,calc(100vh+var(--ios-standalone-gap,0px)-232px))] flex-col justify-end sm:h-[684px]"
           style={{ backgroundColor: atm.solidBackdrop }}
         >
-          {/* 背景层独立收纳在 z-0 容器内 */}
-          <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
+          {/* 背景层独立收纳在 z-0 容器内（固定硬件合成层，防止安卓 WebView 横滑瓦片重光栅闪烁） */}
+          <div
+            className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+            style={{ transform: 'translate3d(0,0,0)', backfaceVisibility: 'hidden' }}
+            aria-hidden="true"
+          >
             {/* 六大天象专属水墨实景背景（晴/多云/阴/雨/雪/大风/夜空截然不同） */}
             <div
               className="absolute inset-0 bg-cover bg-center"
@@ -305,13 +313,14 @@ export function HomeView({
               }}
             />
 
-            {/* 仅在当前激活页运行 60fps 气象粒子画布，保证多城横滑零掉帧 */}
-            {isActive && (
+            {/* 当前页与相邻两页保持画布常驻（邻页仅绘静态首帧、0 rAF 开销），彻底消除横滑落页瞬间重建画布引发的天空亮度跳闪 */}
+            {isVisibleSlide && (
               <WeatherAtmosphereCanvas
                 code={current.code}
                 isDay={current.isDay}
                 windSpeed={current.windSpeed}
                 precip={current.precip}
+                paused={!isActive}
               />
             )}
 
@@ -337,7 +346,7 @@ export function HomeView({
 
         {/* 首屏中腰独立悬浮槽：脱离文档流且高于底层信息区（z-20），点击箭头绝不被吞或遮挡 */}
         <div className="pointer-events-none absolute inset-x-0 bottom-[284px] z-20 flex flex-col justify-end gap-2">
-          {isActive && (
+          {!isPendingLive && isVisibleSlide && (
             <ImpendingRainBanner
               notice={impendingRain}
               dismissed={Boolean(rainNoticeKey && rainBannerDismissKey === rainNoticeKey)}
@@ -346,7 +355,7 @@ export function HomeView({
               onDismiss={() => setRainBannerDismissKey(rainNoticeKey)}
             />
           )}
-          {isActive && showSunGlowBanner && (
+          {!isPendingLive && isVisibleSlide && showSunGlowBanner && (
             <SunGlowBanner
               event={sunGlow.heroAlert}
               dismissed={Boolean(sunNoticeKey && sunBannerDismissKey === sunNoticeKey)}
@@ -365,27 +374,27 @@ export function HomeView({
         </div>
 
         {/* 开阔大实况信息区：固定锚定在首屏底部，超大 116px 主温 + 32px 天气字 */}
-        <div className="pointer-events-none relative z-10 mt-auto px-5 pt-2 pb-14">
+        <div className="pointer-events-none relative z-10 mt-auto px-5 pt-2 pb-14 transition-opacity duration-200">
           <div>
             <div className="flex items-end gap-2">
               <div className="flex items-start leading-none">
                 <span
                   className={`font-serif-editorial text-[116px] leading-[0.86] font-normal tracking-[-0.04em] tabular-nums ${heroText}`}
                 >
-                  {Math.round(current.temp)}
+                  {isPendingLive ? '--' : Math.round(current.temp)}
                 </span>
                 <span className={`mt-1 ml-0.5 font-sans text-[48px] leading-none font-light ${heroText}`}>°</span>
               </div>
               <span className={`font-serif-editorial mb-2.5 text-[32px] leading-none font-medium ${heroText}`}>
-                {curWmo.text}
+                {isPendingLive ? '同步中' : curWmo.text}
               </span>
             </div>
 
             <div className={`mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[16px] font-medium ${heroSub}`}>
-              <span>最高 {Math.round(today.tmax)}°</span>
-              <span>最低 {Math.round(today.tmin)}°</span>
+              <span>最高 {isPendingLive ? '--' : Math.round(today.tmax)}°</span>
+              <span>最低 {isPendingLive ? '--' : Math.round(today.tmin)}°</span>
               <span className="opacity-60">|</span>
-              <span>体感 {Math.round(current.apparent)}°</span>
+              <span>体感 {isPendingLive ? '--' : Math.round(current.apparent)}°</span>
             </div>
 
             <div className={`mt-1.5 flex items-center gap-2.5 text-[15px] font-medium ${heroSub}`}>
@@ -407,7 +416,7 @@ export function HomeView({
             <button
               type="button"
               onClick={onOpenHourlyDetail}
-              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-[14px] font-medium shadow-xs backdrop-blur-md active:scale-95 ${glassPill}`}
+              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-[14px] font-medium shadow-xs active:scale-95 ${glassPill}`}
             >
               <span
                 className="h-3.5 w-3.5 rounded-full border-[2.5px]"
@@ -644,4 +653,4 @@ export function HomeView({
       </div>
     </div>
   );
-}
+});

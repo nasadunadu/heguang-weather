@@ -6,6 +6,7 @@ interface WeatherAtmosphereCanvasProps {
   isDay: boolean;
   windSpeed: number;
   precip: number;
+  paused?: boolean;
 }
 
 interface CloudPuff {
@@ -83,10 +84,20 @@ export function WeatherAtmosphereCanvas({
   isDay,
   windSpeed,
   precip,
+  paused = false,
 }: WeatherAtmosphereCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ripplesRef = useRef<Ripple[]>([]);
   const burstsRef = useRef<Particle[]>([]);
+  const pausedRef = useRef<boolean>(paused);
+  const resumeRef = useRef<(() => void) | null>(null);
+  pausedRef.current = paused;
+
+  useEffect(() => {
+    if (!paused) {
+      resumeRef.current?.();
+    }
+  }, [paused]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -107,17 +118,25 @@ export function WeatherAtmosphereCanvas({
     const isClearSun = isDay && kind === 'sun' && !isWindy;
 
     let rafId = 0;
+    let disposed = false;
+    let initialized = false;
     let width = 0;
     let height = 0;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // 安卓高刷高分屏将氛围柔焦画布 DPR 收敛至 1.5x，肉眼零差异且降低 44% GPU 填充带宽
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
+      const nextW = Math.max(1, Math.round(rect.width * dpr));
+      const nextH = Math.max(1, Math.round(rect.height * dpr));
       width = rect.width;
       height = rect.height;
-      canvas.width = Math.max(1, Math.round(width * dpr));
-      canvas.height = Math.max(1, Math.round(height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (canvas.width !== nextW || canvas.height !== nextH) {
+        canvas.width = nextW;
+        canvas.height = nextH;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (initialized) render();
+      }
     };
     resize();
 
@@ -540,13 +559,34 @@ export function WeatherAtmosphereCanvas({
         }
       }
       burstsRef.current = nextBursts;
-
-      rafId = requestAnimationFrame(render);
     };
 
-    rafId = requestAnimationFrame(render);
+    const drawFrame = () => {
+      rafId = 0;
+      if (disposed) return;
+      render();
+      if (!pausedRef.current && !disposed) {
+        rafId = requestAnimationFrame(drawFrame);
+      }
+    };
+
+    const scheduleIfActive = () => {
+      if (!disposed && !pausedRef.current && rafId === 0) {
+        rafId = requestAnimationFrame(drawFrame);
+      }
+    };
+    resumeRef.current = scheduleIfActive;
+
+    // 无论是否暂停，首帧立刻绘出静态天象底帧，相邻城滑入时与激活态视觉 100% 连续无闪亮
+    initialized = true;
+    render();
+    if (!pausedRef.current) {
+      rafId = requestAnimationFrame(drawFrame);
+    }
     return () => {
-      cancelAnimationFrame(rafId);
+      disposed = true;
+      resumeRef.current = null;
+      if (rafId) cancelAnimationFrame(rafId);
       ro.disconnect();
     };
   }, [code, isDay, windSpeed, precip]);

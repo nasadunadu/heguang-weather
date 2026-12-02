@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { resolveAtmosphere } from '../../constants/atmosphere';
 import { buildCityPlaceholderBundle } from '../../hooks/useAppState';
 import type { CitySnapshot } from '../../services/cityStorage';
 import type { CityLocation, WeatherBundle } from '../../types/weather';
@@ -11,6 +12,7 @@ interface CityPagerProps {
   citySnapshots: Record<string, CitySnapshot>;
   loadingById: Record<string, boolean>;
   locating: boolean;
+  drawerOpen?: boolean;
   showSunGlowBanner: boolean;
   onSelectCityId: (id: string) => void;
   onOpenCities: () => void;
@@ -36,6 +38,7 @@ export function CityPager({
   citySnapshots,
   loadingById,
   locating,
+  drawerOpen = false,
   showSunGlowBanner,
   onSelectCityId,
   onOpenCities,
@@ -77,11 +80,12 @@ export function CityPager({
     }
 
     if (currentIdx !== activeIdx) {
-      suppressUntilRef.current = Date.now() + 520;
-      el.scrollTo({ left: targetLeft, behavior: 'smooth' });
+      // 从城市抽屉选城/添加新城市时，主屏在抽屉背后用 instant 一步落位，避免与抽屉收起动画撞车抖闪
+      suppressUntilRef.current = Date.now() + (drawerOpen ? 240 : 520);
+      el.scrollTo({ left: targetLeft, behavior: (drawerOpen ? 'instant' : 'smooth') as ScrollBehavior });
       lastReportedIdRef.current = activeCityId;
     }
-  }, [activeIdx, activeCityId, cities.length]);
+  }, [activeIdx, activeCityId, cities.length, drawerOpen]);
 
   // 窗口 resize 时重新对齐当前页，防止半页偏移
   useEffect(() => {
@@ -147,6 +151,35 @@ export function CityPager({
     [cities, onSelectCityId]
   );
 
+  // 预解码相邻两座城市的首屏水墨背景图，确保横滑切入瞬间零解码闪白
+  useEffect(() => {
+    const neighborIdxs = [activeIdx - 1, activeIdx + 1].filter((i) => i >= 0 && i < cities.length);
+    for (const ni of neighborIdxs) {
+      const nc = cities[ni];
+      const nb = bundlesById[nc.id];
+      if (!nb) continue;
+      const atm = resolveAtmosphere(nb.current.code, nb.current.isDay, nb.current.windSpeed, ni);
+      const img = new Image();
+      img.src = atm.sceneSrc;
+    }
+  }, [activeIdx, bundlesById, cities]);
+
+  const resolvedBundles = useMemo(() => {
+    const map: Record<string, WeatherBundle> = {};
+    for (const city of cities) {
+      const cached = bundlesById[city.id];
+      if (cached) {
+        map[city.id] =
+          cached.location.id === city.id && cached.location.name === city.name
+            ? cached
+            : { ...cached, location: city };
+      } else {
+        map[city.id] = buildCityPlaceholderBundle(city, citySnapshots[city.id]);
+      }
+    }
+    return map;
+  }, [bundlesById, cities, citySnapshots]);
+
   return (
     <div
       ref={trackRef}
@@ -156,15 +189,14 @@ export function CityPager({
     >
       {cities.map((city, idx) => {
         const isActive = city.id === activeCityId;
-        const cachedBundle = bundlesById[city.id];
-        const cityBundle = cachedBundle
-          ? { ...cachedBundle, location: city }
-          : buildCityPlaceholderBundle(city, citySnapshots[city.id]);
+        const isNearby = Math.abs(idx - activeIdx) === 1;
+        const cityBundle = resolvedBundles[city.id];
         const isCityLoading = Boolean(loadingById[city.id]);
 
         return (
           <div
             key={city.id}
+            style={{ contain: 'layout style paint' }}
             className={`relative h-full w-full shrink-0 snap-start snap-always overflow-hidden bg-[var(--bg-canvas)] ${
               idx > 0 ? 'border-l-[2.5px] border-[#0c141d]' : ''
             }`}
@@ -174,6 +206,7 @@ export function CityPager({
               cities={cities}
               cityIndex={idx}
               isActive={isActive}
+              isNearby={isNearby}
               loading={isCityLoading}
               locating={locating}
               showSunGlowBanner={showSunGlowBanner}
