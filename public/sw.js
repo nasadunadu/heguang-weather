@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hgtc-shell-v43';
+const CACHE_NAME = 'hgtc-shell-v46';
 const PRECACHE_URLS = [
   './',
   './index.html',

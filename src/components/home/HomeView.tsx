@@ -16,7 +16,6 @@ import { detectImpendingRain, detectUpcomingWeatherChanges } from '../../service
 import type { CityLocation, WeatherBundle } from '../../types/weather';
 import {
   aqiTagFromValue,
-  formatDateParts,
   windDirToZh,
   windSpeedToLevel,
 } from '../../utils/format';
@@ -250,7 +249,7 @@ export const HomeView = memo(function HomeView({
                   );
                 })}
               <span
-                className={`${cities.length > 1 ? 'ml-1' : ''} truncate text-[13px] font-medium ${
+                className={`${cities.length > 1 ? 'ml-1' : ''} truncate text-[14px] font-medium ${
                   scrolled ? 'text-[#334B59]' : heroSub
                 }`}
               >
@@ -487,7 +486,7 @@ export const HomeView = memo(function HomeView({
                 {Math.round(today.tmax)}°/{Math.round(today.tmin)}°
               </span>
               <span
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${pillCls(todayAqiTag.colorKey)}`}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[14px] font-semibold ${pillCls(todayAqiTag.colorKey)}`}
               >
                 {todayAqiTag.label}
               </span>
@@ -511,7 +510,7 @@ export const HomeView = memo(function HomeView({
                 {Math.round(tomorrow.tmax)}°/{Math.round(tomorrow.tmin)}°
               </span>
               <span
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${pillCls(tomAqiTag.colorKey)}`}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[14px] font-semibold ${pillCls(tomAqiTag.colorKey)}`}
               >
                 {tomAqiTag.label}
               </span>
@@ -662,22 +661,16 @@ export const HomeView = memo(function HomeView({
           <button
             type="button"
             onClick={onGoDay40}
-            className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-xl bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-[14px] text-[var(--ink-primary)] transition hover:bg-[#e1edf0] active:scale-[0.99]"
+            className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-xl bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-[15.5px] font-medium text-[var(--ink-primary)] transition hover:bg-[#e1edf0] active:scale-[0.99]"
           >
             <span className="min-w-0 truncate tabular-nums">
-              高 <strong className="text-[var(--accent-terracotta)]">{Math.round(stats40.maxDay.tmax)}°</strong>
-              <span className="text-[12.5px] text-[var(--ink-secondary)]">
-                ({formatDateParts(stats40.maxDay.date).md})
-              </span>
-              <span className="mx-1.5 opacity-40">·</span>
-              低 <strong className="text-[var(--accent-celadon)]">{Math.round(stats40.minDay.tmin)}°</strong>
-              <span className="text-[12.5px] text-[var(--ink-secondary)]">
-                ({formatDateParts(stats40.minDay.date).md})
-              </span>
+              最高 <strong className="text-[17px] font-bold text-[var(--accent-terracotta)]">{Math.round(stats40.maxDay.tmax)}°</strong>
+              <span className="mx-2 opacity-40">·</span>
+              最低 <strong className="text-[17px] font-bold text-[var(--accent-celadon)]">{Math.round(stats40.minDay.tmin)}°</strong>
             </span>
-            <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-[var(--accent-celadon)]">
-              <span>40天详情</span>
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            <span className="inline-flex shrink-0 items-center gap-0.5 text-[15px] font-semibold text-[var(--accent-celadon)]">
+              <span>详情</span>
+              <ChevronRight className="h-4.5 w-4.5" aria-hidden="true" />
             </span>
           </button>
         </section>

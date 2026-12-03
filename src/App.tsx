@@ -467,9 +467,9 @@ export default function App() {
                       active ? 'bg-[var(--accent-celadon-soft)]' : ''
                     }`}
                   >
-                    <Icon className="relative z-10 h-[20px] w-[20px]" strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
+                    <Icon className="relative z-10 h-[21px] w-[21px]" strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
                   </span>
-                  <span className={`text-[13px] ${active ? 'font-semibold' : 'font-medium'}`}>{t.label}</span>
+                  <span className={`text-[14px] ${active ? 'font-semibold' : 'font-medium'}`}>{t.label}</span>
                 </button>
               );
             })}

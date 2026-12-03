@@ -1,4 +1,4 @@
-import { ChevronRight, Compass, Flame, Gauge, Sunrise, Sunset } from 'lucide-react';
+import { ChevronRight, Compass, Flame, Sunrise, Sunset } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { SunGlowForecast } from '../../services/sunGlowEngine';
 import type { CurrentWeather, DailyForecast } from '../../types/weather';
@@ -31,10 +31,10 @@ export function SunArcCard({ today, current, sunGlow, onGoScenic }: SunArcCardPr
 
   const remainMin = isSunUp ? setMin - nowMin : 0;
   const remainLabel = isSunUp
-    ? `距日落 ${Math.floor(remainMin / 60)}时${remainMin % 60}分`
+    ? `剩${Math.floor(remainMin / 60)}时${remainMin % 60}分`
     : nowMin < riseMin
-      ? `距日出 ${Math.floor((riseMin - nowMin) / 60)}时${(riseMin - nowMin) % 60}分`
-      : '已入暮色';
+      ? `距日出${Math.floor((riseMin - nowMin) / 60)}时`
+      : '已日落';
 
   const cx = 110;
   const cy = 84;
@@ -59,8 +59,8 @@ export function SunArcCard({ today, current, sunGlow, onGoScenic }: SunArcCardPr
         {/* 左侧 6 列：日出日落太阳动态轨线 */}
         <div className="col-span-6 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-1">
-            <span className="shrink-0 text-[15px] font-semibold text-[var(--ink-primary)]">日照轨迹</span>
-            <span className="truncate text-[12.5px] font-medium text-[var(--accent-terracotta)]">{remainLabel}</span>
+            <span className="shrink-0 text-[16.5px] font-semibold text-[var(--ink-primary)]">日照</span>
+            <span className="truncate text-[14.5px] font-medium text-[var(--accent-terracotta)]">{remainLabel}</span>
           </div>
 
           <svg viewBox="0 0 220 98" className="my-1.5 w-full overflow-visible" aria-hidden="true">
@@ -104,7 +104,7 @@ export function SunArcCard({ today, current, sunGlow, onGoScenic }: SunArcCardPr
             />
           </svg>
 
-          <div className="flex items-center justify-between text-[14px] font-medium tabular-nums text-[var(--ink-secondary)]">
+          <div className="flex items-center justify-between text-[15.5px] font-semibold tabular-nums text-[var(--ink-primary)]">
             <span className="inline-flex items-center gap-1">
               <Sunrise className="h-4 w-4 text-[var(--accent-ochre)]" aria-hidden="true" />
               {today.sunrise}
@@ -119,20 +119,20 @@ export function SunArcCard({ today, current, sunGlow, onGoScenic }: SunArcCardPr
         {/* 右侧 6 列：旋转风向罗盘 + 海平面气压（均分宽度防“气压”折行） */}
         <div className="col-span-6 flex flex-col justify-between border-l border-[var(--border-hairline)] pl-3">
           <div className="flex items-center justify-between">
-            <span className="text-[15px] font-semibold text-[var(--ink-primary)]">风向气压</span>
-            <Compass className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
+            <span className="text-[16.5px] font-semibold text-[var(--ink-primary)]">风向气压</span>
+            <Compass className="h-4.5 w-4.5 text-[var(--accent-celadon)]" aria-hidden="true" />
           </div>
 
-          <div className="my-1.5 flex items-center gap-2">
-            <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#d8e3e6] bg-[var(--bg-card-tint)]">
-              <span className="absolute top-0.5 text-[9px] font-semibold text-[var(--ink-muted)]">北</span>
+          <div className="my-1.5 flex items-center gap-2.5">
+            <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#d8e3e6] bg-[var(--bg-card-tint)]">
+              <span className="absolute top-0.5 text-[10px] font-semibold text-[var(--ink-muted)]">北</span>
               <motion.div
                 animate={{ rotate: current.windDir }}
                 transition={{ type: 'spring', stiffness: 120, damping: 16 }}
-                className="flex h-7 w-7 items-center justify-center"
+                className="flex h-6 w-6 items-center justify-center"
                 aria-hidden="true"
               >
-                <svg width="20" height="20" viewBox="0 0 20 20">
+                <svg width="19" height="19" viewBox="0 0 20 20">
                   <polygon points="10,2 13,11 10,9.2 7,11" fill="#C86D44" />
                   <polygon points="10,18 12.2,11 10,12.2 7.8,11" fill="#2A6478" fillOpacity="0.65" />
                   <circle cx="10" cy="10" r="1.6" fill="#FFFFFF" stroke="#1C2E3A" strokeWidth="1" />
@@ -140,21 +140,18 @@ export function SunArcCard({ today, current, sunGlow, onGoScenic }: SunArcCardPr
               </motion.div>
             </div>
             <div className="min-w-0">
-              <div className="truncate text-[15px] font-semibold text-[var(--ink-primary)]">
+              <div className="truncate text-[16.5px] font-semibold text-[var(--ink-primary)]">
                 {windDirToZh(current.windDir)}
               </div>
-              <div className="mt-0.5 whitespace-nowrap text-[13px] font-medium text-[var(--ink-secondary)]">
-                {windSpeedToLevel(current.windSpeed)}级 · {Math.round(current.windSpeed)}km/h
+              <div className="mt-0.5 whitespace-nowrap text-[15px] font-medium text-[var(--ink-secondary)]">
+                {windSpeedToLevel(current.windSpeed)}级风
               </div>
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-1 rounded-xl bg-[var(--bg-card-soft)] px-2.5 py-2 text-[13px]">
-            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[var(--ink-secondary)]">
-              <Gauge className="h-3.5 w-3.5 shrink-0 text-[var(--accent-celadon)]" aria-hidden="true" />
-              气压
-            </span>
-            <strong className="whitespace-nowrap text-[14px] font-semibold tabular-nums text-[var(--ink-primary)]">
+          <div className="flex items-center justify-between gap-1 rounded-xl bg-[var(--bg-card-soft)] px-2.5 py-2 text-[14.5px]">
+            <span className="shrink-0 whitespace-nowrap font-medium text-[var(--ink-secondary)]">气压</span>
+            <strong className="whitespace-nowrap text-[15.5px] font-bold tabular-nums text-[var(--ink-primary)]">
               {Math.round(current.pressure)} hPa
             </strong>
           </div>
@@ -166,23 +163,24 @@ export function SunArcCard({ today, current, sunGlow, onGoScenic }: SunArcCardPr
         <button
           type="button"
           onClick={onGoScenic}
-          className="mt-3 flex w-full items-center justify-between gap-2 rounded-xl border border-[#ebdfd0] bg-[var(--bg-card-soft)] px-3.5 py-2.5 text-[14px] text-[var(--ink-primary)] transition active:scale-[0.99]"
+          className="mt-3 flex w-full items-center justify-between gap-2 rounded-xl border border-[#ebdfd0] bg-[var(--bg-card-soft)] px-3.5 py-2.5 text-[15.5px] text-[var(--ink-primary)] transition active:scale-[0.99]"
         >
           <span className="flex min-w-0 items-center gap-1.5 truncate">
             {nextGlow.tier === 'firecloud' ? (
-              <Flame className="h-4 w-4 shrink-0 text-[#DC4D2B]" aria-hidden="true" />
+              <Flame className="h-4.5 w-4.5 shrink-0 text-[#DC4D2B]" aria-hidden="true" />
             ) : nextGlow.kind === 'sunrise' ? (
-              <Sunrise className="h-4 w-4 shrink-0 text-[var(--accent-ochre)]" aria-hidden="true" />
+              <Sunrise className="h-4.5 w-4.5 shrink-0 text-[var(--accent-ochre)]" aria-hidden="true" />
             ) : (
-              <Sunset className="h-4 w-4 shrink-0 text-[var(--accent-terracotta)]" aria-hidden="true" />
+              <Sunset className="h-4.5 w-4.5 shrink-0 text-[var(--accent-terracotta)]" aria-hidden="true" />
             )}
-            <span className="truncate">
-              {nextGlow.title} <strong>{nextGlow.score}%</strong>（{nextGlow.tierLabel}）
+            <span className="truncate font-medium">
+              {nextGlow.title} <strong className="text-[16.5px] font-bold tabular-nums">{nextGlow.score}%</strong>
+              {nextGlow.tier === 'firecloud' ? ' · 火烧云' : ''}
             </span>
           </span>
-          <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-[var(--accent-celadon)]">
-            <span>观景详报</span>
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          <span className="inline-flex shrink-0 items-center gap-0.5 text-[15px] font-semibold text-[var(--accent-celadon)]">
+            <span>详报</span>
+            <ChevronRight className="h-4.5 w-4.5" aria-hidden="true" />
           </span>
         </button>
       )}
