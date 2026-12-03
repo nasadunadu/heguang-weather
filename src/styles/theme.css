@@ -16,10 +16,10 @@
   --border-hairline: #e7e1d4;
   --border-strong: #d6cec0;
 
-  --ink-primary: #1c2e3a;
-  --ink-secondary: #536673;
-  /* 辅助文字：在宣纸底 #f5f2eb 上对比度 ≥ 4.5（WCAG AA），原 #84939e 仅 2.8 */
-  --ink-muted: #5f6e78;
+  --ink-primary: #182934;
+  --ink-secondary: #3f5360;
+  /* 辅助文字：适老高对比增强，户外阳光下同样清晰易辨 */
+  --ink-muted: #50616c;
 
   --accent-celadon: #2a6478;
   --accent-celadon-deep: #1e4d5e;

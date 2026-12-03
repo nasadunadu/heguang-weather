@@ -1,5 +1,7 @@
 package com.mykkai.heguangweather;
 
+import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,6 +17,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import org.json.JSONObject;
 
 /**
  * 和光天气 · Android 原生主入口
@@ -26,25 +29,106 @@ import com.getcapacitor.BridgeActivity;
  */
 public class MainActivity extends BridgeActivity {
 
+    public static final String EXTRA_WIDGET_CITY_ID = "widget_city_id";
+
     private int lastTopInsetDp = 36;
     private int lastBottomInsetDp = 0;
+    private String pendingWidgetCityId = null;
+    private Object screenCaptureCallback = null;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ChinaLocationPlugin.class);
         registerPlugin(AppUpdatePlugin.class);
+        registerPlugin(ShareBridgePlugin.class);
+        registerPlugin(WidgetSyncPlugin.class);
         super.onCreate(savedInstanceState);
 
         configureEdgeToEdgeWindow();
         requestPreferredHighRefreshRate();
         configureWebView();
         installInsetsBridge();
+        captureWidgetIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureWidgetIntent(intent);
+        dispatchPendingWidgetCity();
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        registerScreenshotObserver();
+    }
+
+    @Override
+    public void onStop() {
+        unregisterScreenshotObserver();
+        super.onStop();
     }
 
     @Override
     public void onResume() {
         super.onResume();
         injectSafeAreaCssVars();
+        dispatchPendingWidgetCity();
+    }
+
+    private void registerScreenshotObserver() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return;
+        try {
+            if (screenCaptureCallback == null) {
+                Activity.ScreenCaptureCallback cb = () -> dispatchJsEvent("heguang:screenshot", null);
+                screenCaptureCallback = cb;
+            }
+            registerScreenCaptureCallback(
+                getMainExecutor(),
+                (Activity.ScreenCaptureCallback) screenCaptureCallback
+            );
+        } catch (Exception ignored) {}
+    }
+
+    private void unregisterScreenshotObserver() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || screenCaptureCallback == null) return;
+        try {
+            unregisterScreenCaptureCallback((Activity.ScreenCaptureCallback) screenCaptureCallback);
+        } catch (Exception ignored) {}
+    }
+
+    private void captureWidgetIntent(Intent intent) {
+        if (intent == null) return;
+        String cityId = intent.getStringExtra(EXTRA_WIDGET_CITY_ID);
+        if (cityId != null && !cityId.trim().isEmpty()) {
+            pendingWidgetCityId = cityId.trim();
+        }
+    }
+
+    private void dispatchPendingWidgetCity() {
+        if (pendingWidgetCityId == null) return;
+        final String targetId = pendingWidgetCityId;
+        pendingWidgetCityId = null;
+        final String detailJson = JSONObject.quote(targetId);
+        // 延迟补发，兼容冷启动时 React 尚未完成首帧挂载
+        View root = getWindow().getDecorView();
+        root.postDelayed(() -> dispatchJsEvent("heguang:select-city", "{\"cityId\":" + detailJson + "}"), 450);
+    }
+
+    private void dispatchJsEvent(String eventName, String detailJson) {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        final WebView webView = getBridge().getWebView();
+        final String js =
+            detailJson == null
+                ? "window.dispatchEvent(new CustomEvent('" + eventName + "'));"
+                : "window.dispatchEvent(new CustomEvent('" + eventName + "',{detail:" + detailJson + "}));";
+        webView.post(() -> {
+            try {
+                webView.evaluateJavascript(js, null);
+            } catch (Exception ignored) {}
+        });
     }
 
     private void configureEdgeToEdgeWindow() {

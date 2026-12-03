@@ -154,11 +154,11 @@ export function MinutelyRadarCard({
             </span>
           )}
           <div className="min-w-0">
-            <div className="truncate text-[13.5px] font-medium text-[var(--ink-primary)]">
+            <div className="truncate text-[15px] font-semibold text-[var(--ink-primary)]">
               {analysis.headline}
             </div>
             {analysis.advice && (
-              <div className="mt-0.5 truncate text-[12px] text-[var(--ink-secondary)]">
+              <div className="mt-0.5 truncate text-[13.5px] text-[var(--ink-secondary)]">
                 {analysis.advice}
               </div>
             )}
@@ -166,7 +166,7 @@ export function MinutelyRadarCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <span className="rounded-full bg-[var(--accent-celadon-soft)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--accent-celadon)]">
+          <span className="rounded-full bg-[var(--accent-celadon-soft)] px-2.5 py-0.5 text-[12.5px] font-medium text-[var(--accent-celadon)]">
             {hasRain ? '1km 雷达' : gridLabel}
           </span>
           {isOpen ? (
@@ -180,7 +180,7 @@ export function MinutelyRadarCard({
       {isOpen && (
         <div className="border-t border-[var(--border-hairline)] px-4 pt-3 pb-3.5">
           {/* 2 小时 5 分钟级 24 柱降水雷达走势图 */}
-          <div className="mb-1.5 flex items-center justify-between text-[11.5px] text-[var(--ink-secondary)]">
+          <div className="mb-1.5 flex items-center justify-between text-[13px] text-[var(--ink-secondary)]">
             <span className="inline-flex items-center gap-1 font-medium text-[var(--ink-primary)]">
               <Radar className="h-3.5 w-3.5 text-[var(--accent-celadon)]" aria-hidden="true" />
               <span>未来 2 小时 1km 雷达（每 5 分钟）</span>
@@ -228,7 +228,7 @@ export function MinutelyRadarCard({
             </div>
           </div>
 
-          <div className="mt-1 flex justify-between px-0.5 text-[10.5px] tabular-nums text-[var(--ink-tertiary)]">
+          <div className="mt-1.5 flex justify-between px-0.5 text-[12px] tabular-nums text-[var(--ink-muted)]">
             <span>现在</span>
             <span>+30分</span>
             <span>+1小时</span>
@@ -237,34 +237,34 @@ export function MinutelyRadarCard({
           </div>
 
           {/* 1km 小区格点微气候四项实测 */}
-          <div className="mt-3 grid grid-cols-4 gap-2 rounded-xl bg-[var(--bg-card-soft)]/65 px-2.5 py-2 text-center">
+          <div className="mt-3 grid grid-cols-4 gap-2 rounded-xl bg-[var(--bg-card-soft)]/65 px-2.5 py-2.5 text-center">
             <div>
-              <div className="text-[10.5px] text-[var(--ink-tertiary)]">格点实温</div>
-              <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
+              <div className="text-[12px] text-[var(--ink-muted)]">格点实温</div>
+              <div className="mt-0.5 text-[14.5px] font-semibold tabular-nums text-[var(--ink-primary)]">
                 {current.temp.toFixed(1)}°
               </div>
             </div>
             <div>
-              <div className="text-[10.5px] text-[var(--ink-tertiary)]">精细体感</div>
-              <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
+              <div className="text-[12px] text-[var(--ink-muted)]">精细体感</div>
+              <div className="mt-0.5 text-[14.5px] font-semibold tabular-nums text-[var(--ink-primary)]">
                 {current.apparent.toFixed(1)}°
               </div>
             </div>
             <div>
-              <div className="text-[10.5px] text-[var(--ink-tertiary)]">局地阵风</div>
-              <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
+              <div className="text-[12px] text-[var(--ink-muted)]">局地阵风</div>
+              <div className="mt-0.5 text-[14.5px] font-semibold tabular-nums text-[var(--ink-primary)]">
                 {windSpeedToLevel(current.windGust)}级
               </div>
             </div>
             <div>
-              <div className="text-[10.5px] text-[var(--ink-tertiary)]">点位海拔</div>
-              <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-[var(--ink-primary)]">
+              <div className="text-[12px] text-[var(--ink-muted)]">点位海拔</div>
+              <div className="mt-0.5 text-[14.5px] font-semibold tabular-nums text-[var(--ink-primary)]">
                 {Math.round(elevation)}m
               </div>
             </div>
           </div>
 
-          <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--ink-tertiary)]">
+          <div className="mt-2 flex items-center justify-between text-[12.5px] text-[var(--ink-muted)]">
             <span>{minutely.summary}</span>
             <span className="shrink-0">{modeText}</span>
           </div>

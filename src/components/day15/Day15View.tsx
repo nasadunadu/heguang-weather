@@ -130,12 +130,12 @@ export function Day15View({
               </div>
             </div>
 
-            <div className="mt-2 text-[14.5px] font-medium text-[var(--ink-primary)]">
+            <div className="mt-2 text-[15.5px] font-medium text-[var(--ink-primary)]">
               {condPhrase}
               <span className="mx-2 opacity-35">|</span>
               降水概率 {selDay.prob}%{selDay.precip >= 0.5 ? `（${selDay.precip}mm）` : ''}
             </div>
-            <div className="mt-1 text-[13px] text-[var(--ink-secondary)]">
+            <div className="mt-1 text-[14px] text-[var(--ink-secondary)]">
               {windDirToZh(selDay.windDir)} {windSpeedToLevel(selDay.windMax)}级
               <span className="mx-2 opacity-35">·</span>
               {selDateParts.zhDate}{' '}

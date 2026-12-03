@@ -58,10 +58,10 @@ export function LifestyleCard({ bundle }: LifestyleCardProps) {
     >
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <span className="h-3.5 w-1 rounded-full bg-[var(--accent-jade)]" aria-hidden="true" />
-          <h2 className="text-[15px] font-semibold text-[var(--ink-primary)]">四时锦囊</h2>
+          <span className="h-4 w-1 rounded-full bg-[var(--accent-jade)]" aria-hidden="true" />
+          <h2 className="text-[17px] font-semibold text-[var(--ink-primary)]">四时锦囊</h2>
         </div>
-        <span className="text-[12.5px] text-[var(--ink-muted)]">基于实时物理指标演算</span>
+        <span className="text-[13px] text-[var(--ink-muted)]">基于实时物理指标演算</span>
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
@@ -71,18 +71,18 @@ export function LifestyleCard({ bundle }: LifestyleCardProps) {
             <motion.div
               key={it.title}
               whileTap={{ scale: 0.975 }}
-              className="paper-card-soft rounded-2xl p-3"
+              className="paper-card-soft rounded-2xl p-3.5"
             >
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                  <Icon className={`h-3.5 w-3.5 ${it.tone}`} aria-hidden="true" />
+              <div className="flex items-center justify-between gap-1">
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-[15.5px] font-semibold text-[var(--ink-primary)]">
+                  <Icon className={`h-4 w-4 ${it.tone}`} aria-hidden="true" />
                   {it.title}
                 </span>
-                <span className="rounded-full bg-white/80 px-2 py-0.5 text-[12px] font-medium text-[var(--ink-secondary)]">
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-[12.5px] font-semibold text-[var(--ink-secondary)]">
                   {it.tag}
                 </span>
               </div>
-              <p className="mt-1.5 text-[12.5px] leading-snug text-[var(--ink-secondary)]">{it.desc}</p>
+              <p className="mt-2 text-[14px] leading-relaxed text-[var(--ink-secondary)]">{it.desc}</p>
             </motion.div>
           );
         })}

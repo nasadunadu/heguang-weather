@@ -31,19 +31,19 @@ export function HourlyDetailModal({ open, bundle, onClose }: HourlyDetailModalPr
         <section className="paper-card rounded-2xl p-3.5">
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-[11px] text-[var(--ink-muted)]">
+              <div className="text-[13px] text-[var(--ink-muted)]">
                 空气质量（{aqi.source === 'qweather' ? '和风国控站' : 'CAMS → 国标 HJ 633-2012'}）
               </div>
               <div className="mt-1 flex items-baseline gap-2">
-                <span className="font-serif-editorial text-[28px] font-semibold text-[var(--ink-primary)]">
+                <span className="font-serif-editorial text-[32px] font-semibold text-[var(--ink-primary)]">
                   {aqi.cnAqi}
                 </span>
-                <span className="rounded-full bg-[var(--accent-jade-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-jade)]">
+                <span className="rounded-full bg-[var(--accent-jade-soft)] px-2.5 py-0.5 text-[13px] font-semibold text-[var(--accent-jade)]">
                   {aqi.level}
                 </span>
               </div>
             </div>
-            <p className="max-w-[160px] text-right text-[11px] leading-snug text-[var(--ink-secondary)]">
+            <p className="max-w-[168px] text-right text-[13px] leading-snug text-[var(--ink-secondary)]">
               {aqi.desc}
             </p>
           </div>
@@ -54,9 +54,9 @@ export function HourlyDetailModal({ open, bundle, onClose }: HourlyDetailModalPr
               ['臭氧 O₃', `${aqi.ozone}`],
               ['NO₂', `${aqi.no2}`],
             ].map(([k, v]) => (
-              <div key={k} className="rounded-xl bg-[var(--bg-card-soft)] py-2">
-                <div className="text-[10px] text-[var(--ink-muted)]">{k}</div>
-                <div className="mt-0.5 text-[13px] font-semibold text-[var(--ink-primary)]">{v}</div>
+              <div key={k} className="rounded-xl bg-[var(--bg-card-soft)] py-2.5">
+                <div className="text-[12.5px] font-medium text-[var(--ink-muted)]">{k}</div>
+                <div className="mt-0.5 text-[16px] font-bold tabular-nums text-[var(--ink-primary)]">{v}</div>
               </div>
             ))}
           </div>

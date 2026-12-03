@@ -301,7 +301,7 @@ export function Day40Chart({
                   strokeWidth={tv === 0 ? '1.1' : '0.85'}
                   strokeDasharray={tv === 0 ? '3 2' : undefined}
                 />
-                <text x={padL - 6} y={yy + 4} textAnchor="end" fontSize={fullscreen ? 12.5 : 11} fill="#819099">
+                <text x={padL - 6} y={yy + 4} textAnchor="end" fontSize={fullscreen ? 13 : 12} fill="#667680">
                   {tv}°
                 </text>
               </g>
@@ -423,7 +423,7 @@ export function Day40Chart({
               x={Math.max(padL + 26, Math.min(W - padR - 26, maxX))}
               y={Math.max(14, maxY - 8)}
               textAnchor="middle"
-              fontSize={fullscreen ? 12.5 : 11}
+              fontSize={fullscreen ? 13.5 : 12}
               fontWeight="600"
               fill="#C86D44"
             >
@@ -434,7 +434,7 @@ export function Day40Chart({
               x={Math.max(padL + 26, Math.min(W - padR - 26, minX))}
               y={Math.min(baseLineY - 4, minY + 15)}
               textAnchor="middle"
-              fontSize={fullscreen ? 12.5 : 11}
+              fontSize={fullscreen ? 13.5 : 12}
               fontWeight="600"
               fill="#6E5D84"
             >
@@ -499,8 +499,8 @@ export function Day40Chart({
               x={xOf(ti)}
               y={H - 4}
               textAnchor={ti === 0 ? 'start' : ti === days.length - 1 ? 'end' : 'middle'}
-              fontSize={fullscreen ? 12.5 : 11}
-              fill="#7A8A94"
+              fontSize={fullscreen ? 13 : 12}
+              fill="#60717C"
             >
               {formatDateParts(days[ti].date).mdDot}
             </text>
@@ -509,7 +509,7 @@ export function Day40Chart({
       </div>
 
       {!compact && (
-        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11.5px] text-[var(--ink-muted)]">
+        <div className="mt-2 flex items-center justify-between gap-2 text-[13px] text-[var(--ink-muted)]">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1">
               <span className="h-[2.5px] w-3.5 rounded-full bg-[#1B5674]" />

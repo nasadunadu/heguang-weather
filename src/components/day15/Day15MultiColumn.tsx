@@ -127,7 +127,7 @@ export function Day15MultiColumn({
                 }`}
               >
                 <span
-                  className={`text-[14.5px] leading-tight ${
+                  className={`text-[15.5px] leading-tight ${
                     isSel || isToday
                       ? 'font-semibold text-[var(--accent-celadon)]'
                       : 'font-medium text-[var(--ink-primary)]'
@@ -135,8 +135,8 @@ export function Day15MultiColumn({
                 >
                   {dayLabel}
                 </span>
-                <span className="text-[12px] text-[var(--ink-muted)]">{fp.md}</span>
-                <span className="mt-1.5 max-w-[68px] truncate text-[16px] font-semibold text-[var(--ink-primary)]">
+                <span className="text-[13px] text-[var(--ink-muted)]">{fp.md}</span>
+                <span className="mt-1.5 max-w-[68px] truncate text-[16.5px] font-semibold text-[var(--ink-primary)]">
                   {wmo.shortText}
                 </span>
               </button>
@@ -299,24 +299,24 @@ export function Day15MultiColumn({
               >
                 <div className="flex h-[20px] items-center justify-center">
                   {showRain ? (
-                    <span className="inline-flex items-center gap-0.5 text-[12px] font-medium text-[#2d7ea4]">
-                      <Umbrella className="h-3 w-3" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[#2d7ea4]">
+                      <Umbrella className="h-3.5 w-3.5" aria-hidden="true" />
                       {prob}%
                     </span>
                   ) : null}
                 </div>
 
-                <span className="max-w-[68px] truncate text-[16px] font-semibold text-[var(--ink-primary)]">
+                <span className="max-w-[68px] truncate text-[16.5px] font-semibold text-[var(--ink-primary)]">
                   {nightWmo.shortText}
                 </span>
 
                 <div className="mt-0.5 leading-[1.35]">
-                  <div className="text-[12.5px] text-[var(--ink-secondary)]">{windDir}</div>
-                  <div className="text-[12px] text-[var(--ink-muted)]">{windLv}级</div>
+                  <div className="text-[13.5px] text-[var(--ink-secondary)]">{windDir}</div>
+                  <div className="text-[13px] text-[var(--ink-muted)]">{windLv}级</div>
                 </div>
 
                 <span
-                  className={`mt-1 inline-block min-w-[44px] rounded-full px-2.5 py-0.5 text-[12px] font-medium ${pillStyle}`}
+                  className={`mt-1 inline-block min-w-[46px] rounded-full px-2.5 py-0.5 text-[13px] font-medium ${pillStyle}`}
                 >
                   {aqiTag.label}
                 </span>

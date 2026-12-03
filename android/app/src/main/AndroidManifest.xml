@@ -36,6 +36,34 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- 和光天气 · 原生 4×2 水墨逐时桌面小组件 -->
+        <receiver
+            android:name=".widget.HeguangWidget4x2Provider"
+            android:label="@string/widget_4x2_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.mykkai.heguangweather.ACTION_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/heguang_widget_4x2_info" />
+        </receiver>
+
+        <!-- 和光天气 · 原生 2×2 水墨方卡桌面小组件 -->
+        <receiver
+            android:name=".widget.HeguangWidget2x2Provider"
+            android:label="@string/widget_2x2_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.mykkai.heguangweather.ACTION_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/heguang_widget_2x2_info" />
+        </receiver>
     </application>
 
     <!-- Permissions -->
@@ -44,6 +72,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Android 14+ 普通权限：零弹窗、不读取相册，仅在用户主动截屏时给出极简分享卡片提示 -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.location.network" android:required="false" />
 </manifest>

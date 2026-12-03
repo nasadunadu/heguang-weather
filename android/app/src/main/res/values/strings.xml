@@ -4,4 +4,8 @@
     <string name="title_activity_main">和光天气</string>
     <string name="package_name">com.mykkai.heguangweather</string>
     <string name="custom_url_scheme">com.mykkai.heguangweather</string>
+    <string name="widget_4x2_name">和光天气 · 4×2 逐时水墨</string>
+    <string name="widget_4x2_desc">东方水墨实况、1km 短临提醒与未来 4 时段逐时预报</string>
+    <string name="widget_2x2_name">和光天气 · 2×2 水墨方卡</string>
+    <string name="widget_2x2_desc">极简东方水墨实况温度、高低温与空气质量</string>
 </resources>

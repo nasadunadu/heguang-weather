@@ -6,6 +6,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  Share2,
 } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAtmosphere } from '../../constants/atmosphere';
@@ -43,6 +44,7 @@ interface HomeViewProps {
   showSunGlowBanner: boolean;
   onOpenCities: () => void;
   onOpenSettings: () => void;
+  onOpenShare: () => void;
   onLocate: () => void;
   onRefresh: () => void;
   onSelectCityId: (id: string) => void;
@@ -63,6 +65,7 @@ export const HomeView = memo(function HomeView({
   showSunGlowBanner,
   onOpenCities,
   onOpenSettings,
+  onOpenShare,
   onLocate,
   onRefresh,
   onSelectCityId,
@@ -216,10 +219,10 @@ export const HomeView = memo(function HomeView({
               onClick={onOpenCities}
               className="flex max-w-full items-center gap-1 text-left"
             >
-              <span className="min-w-0 truncate text-[17.5px] font-semibold tracking-tight">
+              <span className="min-w-0 truncate text-[18.5px] font-semibold tracking-tight">
                 {location.name}
               </span>
-              <MapPin className="h-3.5 w-3.5 shrink-0 opacity-85" aria-hidden="true" />
+              <MapPin className="h-4 w-4 shrink-0 opacity-85" aria-hidden="true" />
             </button>
 
             {/* 固定圆点指示器：仅在关注 >= 2 座城市时展示，单城时不显示多余圆点 */}
@@ -247,7 +250,7 @@ export const HomeView = memo(function HomeView({
                   );
                 })}
               <span
-                className={`${cities.length > 1 ? 'ml-1' : ''} truncate text-[12px] font-medium ${
+                className={`${cities.length > 1 ? 'ml-1' : ''} truncate text-[13px] font-medium ${
                   scrolled ? 'text-[#334B59]' : heroSub
                 }`}
               >
@@ -257,12 +260,12 @@ export const HomeView = memo(function HomeView({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-0">
           <button
             type="button"
             onClick={onLocate}
             aria-label="GPS 重新定位"
-            className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
+            className="inline-flex h-10 w-[34px] items-center justify-center rounded-full hover:bg-white/20"
           >
             <Crosshair className={`h-[19px] w-[19px] ${locating ? 'animate-pulse' : ''}`} aria-hidden="true" />
           </button>
@@ -270,15 +273,23 @@ export const HomeView = memo(function HomeView({
             type="button"
             onClick={onRefresh}
             aria-label="刷新实时气象"
-            className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
+            className="inline-flex h-10 w-[34px] items-center justify-center rounded-full hover:bg-white/20"
           >
             <RefreshCw className={`h-[18px] w-[18px] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
           <button
             type="button"
+            onClick={onOpenShare}
+            aria-label="生成天气分享卡片"
+            className="inline-flex h-10 w-[34px] items-center justify-center rounded-full hover:bg-white/20"
+          >
+            <Share2 className="h-[18px] w-[18px]" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             onClick={onOpenSettings}
             aria-label="设置"
-            className="inline-flex h-10 w-9 items-center justify-center rounded-full hover:bg-white/20"
+            className="inline-flex h-10 w-[34px] items-center justify-center rounded-full hover:bg-white/20"
           >
             <Settings className="h-[19px] w-[19px]" aria-hidden="true" />
           </button>
@@ -389,44 +400,67 @@ export const HomeView = memo(function HomeView({
               </span>
             </div>
 
-            <div className={`mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[16px] font-medium ${heroSub}`}>
+            <div className={`mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[17px] font-medium ${heroSub}`}>
               <span>最高 {isPendingLive ? '--' : Math.round(today.tmax)}°</span>
               <span>最低 {isPendingLive ? '--' : Math.round(today.tmin)}°</span>
               <span className="opacity-60">|</span>
               <span>体感 {isPendingLive ? '--' : Math.round(current.apparent)}°</span>
             </div>
 
-            <div className={`mt-1.5 flex items-center gap-2.5 text-[15px] font-medium ${heroSub}`}>
+            <div className={`mt-1.5 flex items-center gap-2.5 text-[16px] font-medium ${heroSub}`}>
               <span>
                 {windDirToZh(current.windDir)} {windSpeedToLevel(current.windSpeed)}级
               </span>
               <span className="opacity-60">|</span>
               <span>湿度 {current.humidity}%</span>
               {current.obsAnchored && (
-                <span className="rounded-full bg-white/90 px-2 py-0.5 text-[12px] font-medium text-[var(--accent-celadon-deep)] [text-shadow:none]">
+                <span className="rounded-full bg-white/92 px-2.5 py-0.5 text-[12.5px] font-semibold text-[var(--accent-celadon-deep)] [text-shadow:none]">
                   {current.resolutionKm && current.resolutionKm <= 2 ? '1km 实况' : '实况校准'}
                 </span>
               )}
             </div>
           </div>
 
-          {/* 空气质量胶囊（干净留白，多源入口由底栏承接） */}
+          {/* 空气质量与 PM2.5 图标胶囊（微粒 Icon + 独立小徽章 + 宽间距粗体数字，绝不粘连成一串数字） */}
           <div className="pointer-events-auto mt-4 flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={onOpenHourlyDetail}
-              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-[14px] font-medium shadow-xs active:scale-95 ${glassPill}`}
+              className={`inline-flex items-center gap-2.5 rounded-full border px-4 py-2 text-[15px] font-medium shadow-xs active:scale-95 ${glassPill}`}
             >
-              <span
-                className="h-3.5 w-3.5 rounded-full border-[2.5px]"
-                style={{ borderColor: aqiRingColor }}
-                aria-hidden="true"
-              />
-              <span>
-                {aqi.level} {aqi.cnAqi}
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-3.5 w-3.5 shrink-0 rounded-full border-[2.5px]"
+                  style={{ borderColor: aqiRingColor }}
+                  aria-hidden="true"
+                />
+                <span className="font-semibold">
+                  {aqi.level} <span className="tabular-nums">{aqi.cnAqi}</span>
+                </span>
               </span>
-              <span className="opacity-50">·</span>
-              <span>PM2.5 {aqi.pm25}</span>
+              <span className="h-3.5 w-[1px] bg-current opacity-25" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5">
+                <svg
+                  className="h-4 w-4 shrink-0 opacity-85"
+                  viewBox="0 0 18 18"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <circle cx="5.2" cy="6.2" r="2.2" fill="currentColor" opacity="0.92" />
+                  <circle cx="12.4" cy="5.2" r="1.5" fill="currentColor" opacity="0.68" />
+                  <circle cx="9.2" cy="11.6" r="2.5" fill="currentColor" />
+                  <circle cx="14.3" cy="12.1" r="1.25" fill="currentColor" opacity="0.58" />
+                  <circle cx="3.7" cy="12.5" r="1.25" fill="currentColor" opacity="0.58" />
+                </svg>
+                <span
+                  className={`rounded-md px-1.5 py-[2px] text-[11px] leading-none font-semibold tracking-tight ${
+                    atm.isDarkText ? 'bg-[#182934]/10 text-[#182934]' : 'bg-white/18 text-white'
+                  }`}
+                >
+                  PM2.5
+                </span>
+                <strong className="text-[16px] leading-none font-bold tabular-nums">{aqi.pm25}</strong>
+              </span>
             </button>
           </div>
         </div>
@@ -434,7 +468,7 @@ export const HomeView = memo(function HomeView({
 
       {/* ==================== 2. 暖玉宣纸主体纵向信息流 ==================== */}
       <div className="relative z-10 -mt-5 space-y-3.5 px-3.5">
-        {/* 模块 A：紧凑单行「今天 / 明天」双栏卡（稳稳卡在第一屏底部，绝不折行） */}
+        {/* 模块 A：紧凑单行「今天 / 明天」双栏卡（稳稳卡在第一屏底部，适老清晰大字绝不折行） */}
         <section className="paper-card grid grid-cols-2 divide-x divide-[var(--border-hairline)] rounded-[20px]">
           <button
             type="button"
@@ -442,18 +476,18 @@ export const HomeView = memo(function HomeView({
             className="flex flex-col justify-between px-3.5 py-3 text-left transition active:bg-[var(--bg-card-soft)]"
           >
             <div className="flex items-center justify-between gap-1.5">
-              <span className="shrink-0 text-[15.5px] font-semibold text-[var(--ink-primary)]">今天</span>
-              <span className="flex min-w-0 items-center gap-1 text-[13.5px] text-[var(--ink-secondary)]">
-                <WeatherIcon code={today.code} size={18} />
+              <span className="shrink-0 text-[16.5px] font-semibold text-[var(--ink-primary)]">今天</span>
+              <span className="flex min-w-0 items-center gap-1 text-[15px] font-medium text-[var(--ink-secondary)]">
+                <WeatherIcon code={today.code} size={20} />
                 <span className="truncate">{todayWmo.shortText}</span>
               </span>
             </div>
             <div className="mt-2 flex items-center justify-between gap-1.5">
-              <span className="text-[16.5px] font-semibold whitespace-nowrap tabular-nums text-[var(--ink-primary)]">
+              <span className="text-[18px] font-semibold whitespace-nowrap tabular-nums text-[var(--ink-primary)]">
                 {Math.round(today.tmax)}°/{Math.round(today.tmin)}°
               </span>
               <span
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ${pillCls(todayAqiTag.colorKey)}`}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${pillCls(todayAqiTag.colorKey)}`}
               >
                 {todayAqiTag.label}
               </span>
@@ -466,18 +500,18 @@ export const HomeView = memo(function HomeView({
             className="flex flex-col justify-between px-3.5 py-3 text-left transition active:bg-[var(--bg-card-soft)]"
           >
             <div className="flex items-center justify-between gap-1.5">
-              <span className="shrink-0 text-[15.5px] font-semibold text-[var(--ink-primary)]">明天</span>
-              <span className="flex min-w-0 items-center gap-1 text-[13.5px] text-[var(--ink-secondary)]">
-                <WeatherIcon code={tomorrow.code} size={18} />
+              <span className="shrink-0 text-[16.5px] font-semibold text-[var(--ink-primary)]">明天</span>
+              <span className="flex min-w-0 items-center gap-1 text-[15px] font-medium text-[var(--ink-secondary)]">
+                <WeatherIcon code={tomorrow.code} size={20} />
                 <span className="truncate">{tomWmo.shortText}</span>
               </span>
             </div>
             <div className="mt-2 flex items-center justify-between gap-1.5">
-              <span className="text-[16.5px] font-semibold whitespace-nowrap tabular-nums text-[var(--ink-primary)]">
+              <span className="text-[18px] font-semibold whitespace-nowrap tabular-nums text-[var(--ink-primary)]">
                 {Math.round(tomorrow.tmax)}°/{Math.round(tomorrow.tmin)}°
               </span>
               <span
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ${pillCls(tomAqiTag.colorKey)}`}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${pillCls(tomAqiTag.colorKey)}`}
               >
                 {tomAqiTag.label}
               </span>
@@ -488,10 +522,10 @@ export const HomeView = memo(function HomeView({
         {/* 气象预警 / 短临降水 / 离线提示 */}
         {alerts.length > 0 && (
           <div className="paper-card flex items-start gap-2.5 rounded-2xl border-l-4 border-l-[var(--accent-terracotta)] px-4 py-3">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-terracotta)]" aria-hidden="true" />
-            <div className="min-w-0 text-[13px]">
+            <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-[var(--accent-terracotta)]" aria-hidden="true" />
+            <div className="min-w-0 text-[14.5px]">
               <div className="font-semibold text-[var(--ink-primary)]">{alerts[0].title}</div>
-              <p className="mt-0.5 line-clamp-2 text-[12.5px] text-[var(--ink-secondary)]">{alerts[0].text}</p>
+              <p className="mt-0.5 line-clamp-2 text-[13.5px] leading-relaxed text-[var(--ink-secondary)]">{alerts[0].text}</p>
             </div>
           </div>
         )}
@@ -528,9 +562,9 @@ export const HomeView = memo(function HomeView({
         <section ref={hourlySectionRef} className="paper-card overflow-hidden rounded-[22px] pt-4 pb-3">
           <div className="mb-2 flex items-center justify-between px-4">
             <div className="flex min-w-0 items-center gap-2">
-              <h2 className="shrink-0 text-[16px] font-semibold text-[var(--ink-primary)]">24小时预报</h2>
+              <h2 className="shrink-0 text-[17.5px] font-semibold text-[var(--ink-primary)]">24小时预报</h2>
               {selectedHour && (
-                <span className="truncate rounded-full bg-[var(--bg-card-soft)] px-2.5 py-0.5 text-[12px] text-[var(--ink-secondary)]">
+                <span className="truncate rounded-full bg-[var(--bg-card-soft)] px-2.5 py-0.5 text-[13px] font-medium text-[var(--ink-secondary)]">
                   {selectedHour.hourLabel} · {selectedHour.temp}° · {getWmoInfo(selectedHour.code).shortText}
                 </span>
               )}
@@ -538,7 +572,7 @@ export const HomeView = memo(function HomeView({
             <button
               type="button"
               onClick={onOpenHourlyDetail}
-              className="inline-flex shrink-0 items-center gap-0.5 text-[13px] font-medium text-[var(--accent-celadon)]"
+              className="inline-flex shrink-0 items-center gap-0.5 text-[14px] font-semibold text-[var(--accent-celadon)]"
             >
               <span>详情</span>
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -559,10 +593,10 @@ export const HomeView = memo(function HomeView({
           <div className="flex items-center justify-between px-4 pt-4 pb-1">
             <div className="flex items-center gap-2">
               <span className="h-4 w-1 rounded-full bg-[var(--accent-terracotta)]" aria-hidden="true" />
-              <h2 className="text-[16px] font-semibold text-[var(--ink-primary)]">15天预报</h2>
+              <h2 className="text-[17.5px] font-semibold text-[var(--ink-primary)]">15天预报</h2>
             </div>
             <div className="flex items-center gap-2">
-              <div className="inline-flex items-center rounded-lg bg-[var(--bg-card-soft)] p-0.5 text-[12px]">
+              <div className="inline-flex items-center rounded-lg bg-[var(--bg-card-soft)] p-0.5 text-[13px]">
                 <button
                   type="button"
                   onClick={() => setHomeDay15Mode('line')}
@@ -589,9 +623,9 @@ export const HomeView = memo(function HomeView({
               <button
                 type="button"
                 onClick={() => onGoDay15(today.date)}
-                className="inline-flex items-center text-[13px] font-medium text-[var(--accent-celadon)]"
+                className="inline-flex items-center text-[14px] font-medium text-[var(--accent-celadon)]"
               >
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                <ChevronRight className="h-4.5 w-4.5" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -606,12 +640,12 @@ export const HomeView = memo(function HomeView({
           />
         </section>
 
-        {/* 模块 D：40 天天气趋势与统计预览（整行全宽标题不折行，去掉冗余技术副标题，右下角 40DAY详情 >） */}
+        {/* 模块 D：40 天天气趋势与统计预览（中文清晰大字、零省略截断） */}
         <section className="paper-card rounded-[22px] p-4">
           <div className="mb-2.5 flex items-center gap-2">
             <span className="h-4 w-1 shrink-0 rounded-full bg-[var(--accent-celadon)]" aria-hidden="true" />
-            <h2 className="truncate text-[16px] font-semibold tracking-tight text-[var(--ink-primary)]">
-              未来40天，{stats40.coolingCount}次显著降温，{stats40.rainDays}天降水
+            <h2 className="truncate text-[17px] font-semibold tracking-tight text-[var(--ink-primary)]">
+              未来40天 · {stats40.coolingCount}次降温 · {stats40.rainDays}天雨
             </h2>
           </div>
 
@@ -628,16 +662,21 @@ export const HomeView = memo(function HomeView({
           <button
             type="button"
             onClick={onGoDay40}
-            className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-xl bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-[13px] text-[var(--ink-primary)] transition hover:bg-[#e1edf0] active:scale-[0.99]"
+            className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-xl bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-[14px] text-[var(--ink-primary)] transition hover:bg-[#e1edf0] active:scale-[0.99]"
           >
-            <span className="truncate">
-              最高 <strong className="text-[var(--accent-terracotta)]">{Math.round(stats40.maxDay.tmax)}°</strong>（
-              {formatDateParts(stats40.maxDay.date).md}）· 最低{' '}
-              <strong className="text-[var(--accent-celadon)]">{Math.round(stats40.minDay.tmin)}°</strong>（
-              {formatDateParts(stats40.minDay.date).md}）
+            <span className="min-w-0 truncate tabular-nums">
+              高 <strong className="text-[var(--accent-terracotta)]">{Math.round(stats40.maxDay.tmax)}°</strong>
+              <span className="text-[12.5px] text-[var(--ink-secondary)]">
+                ({formatDateParts(stats40.maxDay.date).md})
+              </span>
+              <span className="mx-1.5 opacity-40">·</span>
+              低 <strong className="text-[var(--accent-celadon)]">{Math.round(stats40.minDay.tmin)}°</strong>
+              <span className="text-[12.5px] text-[var(--ink-secondary)]">
+                ({formatDateParts(stats40.minDay.date).md})
+              </span>
             </span>
             <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-[var(--accent-celadon)]">
-              <span>40DAY详情</span>
+              <span>40天详情</span>
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </span>
           </button>

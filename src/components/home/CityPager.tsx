@@ -17,6 +17,7 @@ interface CityPagerProps {
   onSelectCityId: (id: string) => void;
   onOpenCities: () => void;
   onOpenSettings: () => void;
+  onOpenShare: () => void;
   onLocate: () => void;
   onRefresh: () => void;
   onOpenHourlyDetail: () => void;
@@ -43,6 +44,7 @@ export function CityPager({
   onSelectCityId,
   onOpenCities,
   onOpenSettings,
+  onOpenShare,
   onLocate,
   onRefresh,
   onOpenHourlyDetail,
@@ -212,6 +214,7 @@ export function CityPager({
               showSunGlowBanner={showSunGlowBanner}
               onOpenCities={onOpenCities}
               onOpenSettings={onOpenSettings}
+              onOpenShare={onOpenShare}
               onLocate={onLocate}
               onRefresh={onRefresh}
               onSelectCityId={scrollToCityById}

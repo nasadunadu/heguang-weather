@@ -116,7 +116,7 @@ export function Hourly24Strip({
               <CloudRain className="h-5 w-5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[14px] font-bold text-[#114A78]">
+              <div className="flex items-center gap-1.5 text-[15px] font-bold text-[#114A78]">
                 <span className="truncate">
                   {alignedNotice
                     ? alignedNotice.headline
@@ -124,18 +124,18 @@ export function Hourly24Strip({
                       ? '当前正在降雨'
                       : `预计 ${firstRainHour.hourLabel} 首次降雨`}
                 </span>
-                <span className="shrink-0 rounded-full bg-[#1E88E5] px-2 py-0.5 text-[11px] font-semibold text-white">
+                <span className="shrink-0 rounded-full bg-[#1E88E5] px-2 py-0.5 text-[12px] font-semibold text-white">
                   {alignedNotice?.rainText || firstRainWmo.shortText}
                 </span>
               </div>
-              <div className="truncate text-[12px] text-[#2B6488]">
+              <div className="mt-0.5 truncate text-[13.5px] text-[#2B6488]">
                 {alignedNotice
                   ? alignedNotice.detail
                   : `降水概率 ${firstRainHour.prob}%${firstRainHour.precip >= 0.2 ? ` · 约 ${firstRainHour.precip.toFixed(1)}mm/h` : ''} · 记得带伞`}
               </div>
             </div>
           </div>
-          <span className="shrink-0 text-[12px] font-semibold text-[#1E88E5]">
+          <span className="shrink-0 text-[13px] font-semibold text-[#1E88E5]">
             {firstRainIdx <= 12 ? '12h临期' : '首雨提醒'}
           </span>
         </button>
@@ -269,26 +269,26 @@ export function Hourly24Strip({
 
                   {/* 大号明确中文天气状态（晴 / 多云 / 阴 / 小雨） */}
                   <span
-                    className={`max-w-[66px] truncate leading-tight ${
+                    className={`max-w-[68px] truncate leading-tight ${
                       isFirstRain
-                        ? 'text-[14.5px] font-bold text-[#1466B3]'
+                        ? 'text-[15.5px] font-bold text-[#1466B3]'
                         : rain
-                          ? 'text-[13.5px] font-semibold text-[#1E75A8]'
-                          : 'text-[13.5px] font-medium text-[var(--ink-primary)]'
+                          ? 'text-[14.5px] font-semibold text-[#1E75A8]'
+                          : 'text-[14.5px] font-medium text-[var(--ink-primary)]'
                     }`}
                   >
                     {wmo.shortText}
                   </span>
 
                   {/* 仅下雨时才显示降雨提示，不下雨保持留白清爽 */}
-                  <div className="flex h-[16px] items-center justify-center">
+                  <div className="flex h-[18px] items-center justify-center">
                     {rain && (
                       <span
-                        className={`inline-flex items-center gap-0.5 text-[11.5px] tabular-nums ${
+                        className={`inline-flex items-center gap-0.5 text-[12.5px] tabular-nums ${
                           isFirstRain ? 'font-bold text-[#1E88E5]' : 'font-medium text-[#2A7FA8]'
                         }`}
                       >
-                        <Droplets className="h-3 w-3 opacity-85" aria-hidden="true" />
+                        <Droplets className="h-3.5 w-3.5 opacity-85" aria-hidden="true" />
                         有雨
                       </span>
                     )}
@@ -296,7 +296,7 @@ export function Hourly24Strip({
 
                   {/* 时间刻度 */}
                   <span
-                    className={`text-[13px] tabular-nums ${
+                    className={`text-[14px] tabular-nums ${
                       isFirstRain
                         ? 'font-bold text-[#114A78]'
                         : isAct

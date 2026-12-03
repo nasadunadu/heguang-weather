@@ -17,6 +17,47 @@ interface AppUpdatePlugin {
   openDownloadUrl(options: { url: string }): Promise<void>;
 }
 
+interface ShareBridgePlugin {
+  shareImage(options: { dataUrl: string; fileName: string; text?: string }): Promise<void>;
+  saveImageToGallery(options: {
+    dataUrl: string;
+    fileName: string;
+  }): Promise<{ saved: boolean; fallbackShared?: boolean }>;
+}
+
+interface WidgetSyncPlugin {
+  syncWeatherSnapshot(options: { payload: string }): Promise<void>;
+}
+
+export interface NativeWidgetHourlyItem {
+  label: string;
+  temp: number;
+  code: number;
+  isDay: boolean;
+}
+
+export interface NativeWidgetPayload {
+  cityId: string;
+  cityName: string;
+  fullName: string;
+  lat: number;
+  lon: number;
+  temp: number;
+  code: number;
+  weatherText: string;
+  isDay: boolean;
+  aqi: number;
+  aqiLevel: string;
+  aqiColorKey: 'jade' | 'ochre' | 'amber' | 'rose';
+  tmax: number;
+  tmin: number;
+  sceneFile: string;
+  isDarkText: boolean;
+  rainNotice: string;
+  updatedAt: number;
+  hourly: NativeWidgetHourlyItem[];
+}
+
 export interface AppUpdateInfo {
   hasUpdate: boolean;
   currentVersion: string;
@@ -31,6 +72,8 @@ export interface AppUpdateInfo {
 
 const ChinaLocation = registerPlugin<ChinaLocationPlugin>('ChinaLocation');
 const AppUpdate = registerPlugin<AppUpdatePlugin>('AppUpdate');
+const ShareBridge = registerPlugin<ShareBridgePlugin>('ShareBridge');
+const WidgetSync = registerPlugin<WidgetSyncPlugin>('WidgetSync');
 
 const DEFAULT_NATIVE_API_ORIGIN = 'https://weather.mykkai.com';
 const UPDATE_MANIFEST_URL = (
@@ -215,15 +258,15 @@ function compareSemver(a: string, b: string): number {
 }
 
 export async function getNativeAppVersion(): Promise<{ version: string; code: number }> {
-  if (!isNativeApp()) return { version: '1.2.10', code: 13 };
+  if (!isNativeApp()) return { version: '1.3.0', code: 14 };
   try {
     const info = await CapApp.getInfo();
     return {
-      version: info.version || '1.2.10',
+      version: info.version || '1.3.0',
       code: parseInt(info.build || '0', 10) || 0,
     };
   } catch {
-    return { version: '1.2.10', code: 13 };
+    return { version: '1.3.0', code: 14 };
   }
 }
 
@@ -305,4 +348,42 @@ export async function openNativeDownloadUrl(url: string): Promise<void> {
     }
   }
   window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+/** 安卓原生：通过 FileProvider 调起系统分享面板发送高清天气明信片 */
+export async function shareNativeImage(
+  dataUrl: string,
+  fileName: string,
+  text?: string
+): Promise<boolean> {
+  if (!isNativeAndroid()) return false;
+  try {
+    await ShareBridge.shareImage({ dataUrl, fileName, text });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 安卓原生：通过 MediaStore（Android 10+ 零存储权限）将明信片写入系统相册 */
+export async function saveNativeShareImage(
+  dataUrl: string,
+  fileName: string
+): Promise<{ saved: boolean; fallbackShared?: boolean }> {
+  if (!isNativeAndroid()) return { saved: false };
+  try {
+    return await ShareBridge.saveImageToGallery({ dataUrl, fileName });
+  } catch {
+    return { saved: false };
+  }
+}
+
+/** 安卓原生：将最新城市气象快照同步至桌面 4×2 / 2×2 水墨小组件（零额外网络消耗） */
+export async function syncNativeWidgetSnapshot(payload: NativeWidgetPayload): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await WidgetSync.syncWeatherSnapshot({ payload: JSON.stringify(payload) });
+  } catch {
+    // ignore on older bridge or non-widget environment
+  }
 }

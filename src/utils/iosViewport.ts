@@ -1,7 +1,7 @@
 import { isNativeAndroid } from '../services/nativeBridge';
 
-export const APP_VERSION = '1.2.10';
-export const SW_SHELL_CACHE = 'hgtc-shell-v42';
+export const APP_VERSION = '1.3.0';
+export const SW_SHELL_CACHE = 'hgtc-shell-v43';
 
 function isStandaloneWebApp(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;

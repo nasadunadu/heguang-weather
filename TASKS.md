@@ -2,14 +2,14 @@
 
 > **治理决议**：全项目收敛至**唯一主线程（`0e040f07`）**统一负责 Web PWA、iOS Standalone 与 Android Capacitor 三端同源研发、验收与发布；历史分散线程全部作废归档，后续如需拆分并行一律由主线程指派独立 worktree 并负责回收。
 
-## 一、当前三端统一基线（`v1.2.10` 全量对齐）
+## 一、当前三端统一基线（`v1.3.0` 全量对齐）
 
 | 分发端 | 当前版本 | 线上地址 / 标识 |
 | :--- | :--- | :--- |
-| **Web / iOS PWA** | **`v1.2.10`** | `https://weather.mykkai.com/`（`hgtc-shell-v42`） |
-| **Android 原生 APK & OTA** | **`v1.2.10`** (`versionCode 13`) | `https://k.mykkai.com/heguang/` & `version.json` |
+| **Web / iOS PWA** | **`v1.3.0`** | `https://weather.mykkai.com/`（`hgtc-shell-v43`） |
+| **Android 原生 APK & OTA** | **`v1.3.0`** (`versionCode 14`) | `https://k.mykkai.com/heguang/` & `version.json` |
 | **ECS 后端代理** | `daily15` + `?fresh=1` | `/srv/weather-regeo/regeo-proxy.mjs` |
-| **GitHub 源码与 Release** | **`v1.2.10`** | `https://github.com/nasadunadu/heguang-weather` |
+| **GitHub 源码与 Release** | **`v1.3.0`** | `https://github.com/nasadunadu/heguang-weather` |
 
 ## 二、已收敛并作废的历史线程清单
 

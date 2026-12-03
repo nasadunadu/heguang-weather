@@ -8,9 +8,11 @@ import { AndroidInstallPrompt } from './components/modals/AndroidInstallPrompt';
 import { CityDrawer } from './components/modals/CityDrawer';
 import { HourlyDetailModal } from './components/modals/HourlyDetailModal';
 import { SettingsModal } from './components/modals/SettingsModal';
+import { ShareCardModal } from './components/modals/ShareCardModal';
 import { UpdateModal } from './components/modals/UpdateModal';
 import { ScenicView } from './components/scenic/ScenicView';
 import { resolveAtmosphere } from './constants/atmosphere';
+import { getWmoInfo } from './constants/weather';
 import { useAppState } from './hooks/useAppState';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { useSwipeBack } from './hooks/useSwipeBack';
@@ -23,8 +25,10 @@ import {
   openNativeDownloadUrl,
   registerNativeBackHandler,
   syncNativeSystemBars,
+  syncNativeWidgetSnapshot,
   type AppUpdateInfo,
 } from './services/nativeBridge';
+import { detectImpendingRain } from './services/weatherEvents';
 
 type TabId = 'home' | 'day15' | 'day40' | 'scenic';
 
@@ -58,9 +62,11 @@ export default function App() {
   const [hourlyOpen, setHourlyOpen] = useState(false);
   const [citiesOpen, setCitiesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const lastScreenshotAtRef = useRef<number>(0);
 
   const {
     env: pwaEnv,
@@ -119,6 +125,10 @@ export default function App() {
   }, []);
 
   const goBack = useCallback(() => {
+    if (shareOpen) {
+      setShareOpen(false);
+      return;
+    }
     if (updateOpen) {
       setUpdateOpen(false);
       return;
@@ -145,7 +155,7 @@ export default function App() {
       return nextStack;
     });
     subScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [citiesOpen, hourlyOpen, settingsOpen, updateOpen]);
+  }, [citiesOpen, hourlyOpen, settingsOpen, shareOpen, updateOpen]);
 
   const canGoBack = tab !== 'home' || navStack.length > 1;
 
@@ -191,11 +201,95 @@ export default function App() {
     }
   }, [checkingUpdate, setGeoNotice]);
 
+  // 监听 Android 14+ 零权限截屏回调（方案 B）：直接弹出成品水墨二维码分享卡片预览，弹窗已开时静默跳过
+  useEffect(() => {
+    const onScreenshot = () => {
+      const now = Date.now();
+      if (now - lastScreenshotAtRef.current < 3000) return;
+      if (shareOpen || citiesOpen || settingsOpen || updateOpen || hourlyOpen) return;
+      lastScreenshotAtRef.current = now;
+      setShareOpen(true);
+    };
+    window.addEventListener('heguang:screenshot', onScreenshot);
+    return () => {
+      window.removeEventListener('heguang:screenshot', onScreenshot);
+    };
+  }, [citiesOpen, hourlyOpen, settingsOpen, shareOpen, updateOpen]);
+
+  // 监听安卓桌面小组件点击传入的目标城市 ID，直达对应城市首页
+  useEffect(() => {
+    const onWidgetSelectCity = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ cityId?: string }>).detail;
+      if (detail?.cityId && cities.some((c) => c.id === detail.cityId)) {
+        selectCity(detail.cityId);
+        setTab('home');
+      }
+    };
+    window.addEventListener('heguang:select-city', onWidgetSelectCity);
+    return () => window.removeEventListener('heguang:select-city', onWidgetSelectCity);
+  }, [cities, selectCity]);
+
+  // App 实时数据刷新或切城后，毫秒级推送精简快照给 Android 4×2 / 2×2 水墨桌面小组件
+  useEffect(() => {
+    if (!isNativeAndroid() || !bundle.isLive) return;
+    const today = bundle.daily16[0];
+    if (!today) return;
+    const wmo = getWmoInfo(bundle.current.code);
+    const atm = resolveAtmosphere(
+      bundle.current.code,
+      bundle.current.isDay,
+      bundle.current.windSpeed,
+      activeCityIdx
+    );
+    const sceneFile = atm.sceneSrc.split('/').pop() || 'sunny-01.jpg';
+    const rain = detectImpendingRain(
+      bundle.hourly48,
+      bundle.minutelyRain,
+      bundle.current.humidity,
+      bundle.current.precip,
+      Date.now()
+    );
+    const rainNotice =
+      rain && (rain.urgency === 'radar' || rain.urgency === 'now') ? rain.headline : '';
+    const shortCityName = bundle.location.name.split('·')[0]?.trim() || bundle.location.name;
+    const hourlySlots = [0, 3, 6, 9]
+      .map((offset) => bundle.hourly48[offset])
+      .filter(Boolean)
+      .map((pt, i) => ({
+        label: i === 0 ? '现在' : `${pt.hourLabel.slice(0, 2)}时`,
+        temp: Math.round(pt.temp),
+        code: pt.code,
+        isDay: pt.isDay,
+      }));
+
+    void syncNativeWidgetSnapshot({
+      cityId: bundle.location.id,
+      cityName: shortCityName,
+      fullName: bundle.location.name,
+      lat: bundle.location.lat,
+      lon: bundle.location.lon,
+      temp: Math.round(bundle.current.temp),
+      code: bundle.current.code,
+      weatherText: wmo.shortText,
+      isDay: bundle.current.isDay,
+      aqi: bundle.aqi.cnAqi,
+      aqiLevel: bundle.aqi.level,
+      aqiColorKey: bundle.aqi.colorKey,
+      tmax: Math.round(today.tmax),
+      tmin: Math.round(today.tmin),
+      sceneFile,
+      isDarkText: atm.isDarkText,
+      rainNotice,
+      updatedAt: bundle.updatedAt || Date.now(),
+      hourly: hourlySlots,
+    });
+  }, [activeCityIdx, bundle]);
+
   // 接管安卓原生侧滑返回 / 返回键（优先关弹窗与子页，首页二次侧滑退出）
   useEffect(() => {
     return registerNativeBackHandler(
       () => {
-        if (updateOpen || hourlyOpen || citiesOpen || settingsOpen || tab !== 'home') {
+        if (shareOpen || updateOpen || hourlyOpen || citiesOpen || settingsOpen || tab !== 'home') {
           goBack();
           return true;
         }
@@ -203,7 +297,7 @@ export default function App() {
       },
       () => setGeoNotice('再滑一次退出和光天气')
     );
-  }, [citiesOpen, goBack, hourlyOpen, setGeoNotice, settingsOpen, tab, updateOpen]);
+  }, [citiesOpen, goBack, hourlyOpen, setGeoNotice, settingsOpen, shareOpen, tab, updateOpen]);
 
   const { dragOffset, handlers: swipeHandlers } = useSwipeBack({
     enabled: tab !== 'home' && !hourlyOpen && !citiesOpen && !settingsOpen,
@@ -220,7 +314,11 @@ export default function App() {
   );
   const handleOpenCities = useCallback(() => setCitiesOpen(true), []);
   const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
+  const handleOpenShare = useCallback(() => setShareOpen(true), []);
   const handleOpenHourlyDetail = useCallback(() => setHourlyOpen(true), []);
+  const handleEnsureActiveDay40 = useCallback(() => {
+    void ensureExtended40Days(activeCity);
+  }, [activeCity, ensureExtended40Days]);
   const handleLocateManual = useCallback(() => locateCurrentPosition(false), [locateCurrentPosition]);
   const handleRefreshManual = useCallback(() => refreshWeather(true), [refreshWeather]);
   const handleGoDay40 = useCallback(() => navigateTo('day40'), [navigateTo]);
@@ -285,6 +383,7 @@ export default function App() {
               onSelectCityId={selectCity}
               onOpenCities={handleOpenCities}
               onOpenSettings={handleOpenSettings}
+              onOpenShare={handleOpenShare}
               onLocate={handleLocateManual}
               onRefresh={handleRefreshManual}
               onOpenHourlyDetail={handleOpenHourlyDetail}
@@ -368,9 +467,9 @@ export default function App() {
                       active ? 'bg-[var(--accent-celadon-soft)]' : ''
                     }`}
                   >
-                    <Icon className="relative z-10 h-[19px] w-[19px]" strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
+                    <Icon className="relative z-10 h-[20px] w-[20px]" strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
                   </span>
-                  <span className={`text-[12px] ${active ? 'font-semibold' : 'font-medium'}`}>{t.label}</span>
+                  <span className={`text-[13px] ${active ? 'font-semibold' : 'font-medium'}`}>{t.label}</span>
                 </button>
               );
             })}
@@ -395,8 +494,16 @@ export default function App() {
         onClose={() => setCitiesOpen(false)}
       />
 
-      {/* 原生 <dialog> 详情与设置弹窗 */}
+      {/* 原生 <dialog> 详情、分享明信片与设置弹窗 */}
       <HourlyDetailModal open={hourlyOpen} bundle={bundle} onClose={() => setHourlyOpen(false)} />
+      <ShareCardModal
+        open={shareOpen}
+        bundle={bundle}
+        cityIndex={activeCityIdx}
+        onEnsureDay40={handleEnsureActiveDay40}
+        onNotify={setGeoNotice}
+        onClose={() => setShareOpen(false)}
+      />
       <SettingsModal
         open={settingsOpen}
         settings={settings}
