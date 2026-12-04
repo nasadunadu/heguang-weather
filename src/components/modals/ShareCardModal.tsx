@@ -1,6 +1,9 @@
 import { Check, Download, Loader2, Share2, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
+  renderCalendarShareCard,
+} from '../../services/calendarShareCardRenderer';
+import {
   isNativeAndroid,
   saveNativeShareImage,
   shareNativeImage,
@@ -12,10 +15,16 @@ import {
 import type { WeatherBundle } from '../../types/weather';
 import { ModalSheet } from '../common/ModalSheet';
 
+export type ShareCardVariant = 'weather' | 'calendar';
+
 interface ShareCardModalProps {
   open: boolean;
   bundle: WeatherBundle;
   cityIndex: number;
+  initialVariant?: ShareCardVariant;
+  selectedDateKey?: string;
+  todayKey?: string;
+  isSelectedBlessed?: boolean;
   onEnsureDay40: () => void;
   onNotify: (msg: string) => void;
   onClose: () => void;
@@ -42,10 +51,16 @@ export function ShareCardModal({
   open,
   bundle,
   cityIndex,
+  initialVariant = 'weather',
+  selectedDateKey,
+  todayKey,
+  isSelectedBlessed = false,
   onEnsureDay40,
   onNotify,
   onClose,
 }: ShareCardModalProps) {
+  const [overrideVariant, setOverrideVariant] = useState<ShareCardVariant | null>(null);
+  const variant: ShareCardVariant = overrideVariant ?? initialVariant;
   const [privacyDistrictOnly, setPrivacyDistrictOnly] = useState<boolean>(readInitialPrivacy);
   const [card, setCard] = useState<RenderedShareCard | null>(null);
   const [rendering, setRendering] = useState<boolean>(false);
@@ -53,13 +68,21 @@ export function ShareCardModal({
   const [savedOk, setSavedOk] = useState<boolean>(false);
   const renderSeqRef = useRef<number>(0);
 
-  // 打开弹窗时，若 P1 16–40 天数据尚未到达，自动静默触发一次补齐，确保卡片呈现完整 40 天曲线
+  // 关闭弹窗时复位手动切换态并清空旧卡预览，确保下次跨页截屏首帧即对齐目标样式
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setOverrideVariant(null);
+      setCard(null);
+    }
+  }, [open]);
+
+  // 仅天气卡模式且 P1 16–40 天数据尚未到达时，静默补齐 40 天趋势曲线
+  useEffect(() => {
+    if (!open || variant !== 'weather') return;
     if (bundle.daily40.length < 30 || !bundle.sourceHealth.some((s) => s.id === 'seasonal' && s.status === 'ok')) {
       onEnsureDay40();
     }
-  }, [open, bundle.daily40.length, bundle.sourceHealth, onEnsureDay40]);
+  }, [open, variant, bundle.daily40.length, bundle.sourceHealth, onEnsureDay40]);
 
   useEffect(() => {
     if (!open) return;
@@ -67,10 +90,20 @@ export function ShareCardModal({
     setRendering(true);
     setSavedOk(false);
 
-    void renderShareCard(bundle, {
-      cityIndex,
-      privacyDistrictOnly,
-    })
+    const task =
+      variant === 'calendar'
+        ? renderCalendarShareCard(bundle, {
+            selectedDateKey,
+            todayKey,
+            isBlessed: isSelectedBlessed,
+            privacyDistrictOnly,
+          })
+        : renderShareCard(bundle, {
+            cityIndex,
+            privacyDistrictOnly,
+          });
+
+    void task
       .then((res) => {
         if (seq !== renderSeqRef.current) return;
         setCard(res);
@@ -84,7 +117,17 @@ export function ShareCardModal({
           setRendering(false);
         }
       });
-  }, [open, bundle, cityIndex, privacyDistrictOnly, onNotify]);
+  }, [
+    open,
+    variant,
+    bundle,
+    cityIndex,
+    selectedDateKey,
+    todayKey,
+    isSelectedBlessed,
+    privacyDistrictOnly,
+    onNotify,
+  ]);
 
   const togglePrivacy = () => {
     setPrivacyDistrictOnly((prev) => {
@@ -98,6 +141,8 @@ export function ShareCardModal({
     });
   };
 
+  const isCalendar = variant === 'calendar';
+
   const handleSave = async () => {
     if (!card || busyAction) return;
     setBusyAction('save');
@@ -106,7 +151,7 @@ export function ShareCardModal({
         const res = await saveNativeShareImage(card.dataUrl, card.fileName);
         if (res.saved) {
           setSavedOk(true);
-          onNotify('已保存高清天气卡片到相册');
+          onNotify(isCalendar ? '已保存高清日历卡片到相册' : '已保存高清天气卡片到相册');
         } else if (res.fallbackShared) {
           onNotify('请在系统面板中选择保存或发送');
         } else {
@@ -123,7 +168,7 @@ export function ShareCardModal({
           if (navigator.canShare?.({ files: [file] })) {
             await navigator.share({
               files: [file],
-              title: `${card.locationLabel} · 和光天气`,
+              title: isCalendar ? '宋韵黄历 · 和光天气' : `${card.locationLabel} · 和光天气`,
             });
             setSavedOk(true);
             return;
@@ -131,7 +176,11 @@ export function ShareCardModal({
         } catch (err) {
           if ((err as Error)?.name === 'AbortError') return;
         }
-        onNotify('请长按上方天气卡片，选择「存储到“照片”」');
+        onNotify(
+          isCalendar
+            ? '请长按上方日历卡片，选择「存储到“照片”」'
+            : '请长按上方天气卡片，选择「存储到“照片”」'
+        );
         return;
       }
 
@@ -142,7 +191,7 @@ export function ShareCardModal({
       a.click();
       a.remove();
       setSavedOk(true);
-      onNotify('已下载高清天气分享卡片');
+      onNotify(isCalendar ? '已下载高清日历分享卡片' : '已下载高清天气分享卡片');
     } finally {
       setBusyAction(null);
     }
@@ -156,7 +205,9 @@ export function ShareCardModal({
         const ok = await shareNativeImage(
           card.dataUrl,
           card.fileName,
-          `${card.locationLabel}天气 · 和光天气（零广告 1km 精准天气）`
+          isCalendar
+            ? `宋韵黄历 · 和光天气（${card.locationLabel}）`
+            : `${card.locationLabel}天气 · 和光天气（零广告 1km 精准天气）`
         );
         if (!ok) {
           onNotify('暂无法调起系统分享，请点击「保存相册」');
@@ -170,8 +221,10 @@ export function ShareCardModal({
           if (navigator.canShare?.({ files: [file] })) {
             await navigator.share({
               files: [file],
-              title: `${card.locationLabel} · 和光天气`,
-              text: `${card.locationLabel}实况与未来40天趋势`,
+              title: isCalendar ? '宋韵黄历 · 和光天气' : `${card.locationLabel} · 和光天气`,
+              text: isCalendar
+                ? `${card.locationLabel} · 今日黄历与祈福灵符`
+                : `${card.locationLabel}实况与未来40天趋势`,
             });
             return;
           }
@@ -191,17 +244,61 @@ export function ShareCardModal({
   return (
     <ModalSheet
       open={open}
-      title="分享天气"
-      subtitle="含 1km 短临提醒、40 天趋势与体验二维码"
+      title={isCalendar ? '分享日历' : '分享天气'}
+      subtitle={
+        isCalendar
+          ? '含宋韵黄历、道教灵符、精简天气与体验二维码'
+          : '含 1km 短临提醒、40 天趋势与体验二维码'
+      }
       onClose={onClose}
     >
       <div className="space-y-3.5">
-        {/* 水墨分享卡片实时预览（长按同样可直接保存） */}
+        {/* 卡片样式快速切换：按当前所在页自动默认，也支持一键互切 */}
+        <div className="flex justify-center">
+          <div
+            role="tablist"
+            aria-label="分享卡片样式"
+            className="inline-flex rounded-full border border-[var(--border-hairline)] bg-[#efeae0]/85 p-[3px]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isCalendar}
+              onClick={() => setOverrideVariant('calendar')}
+              className={`rounded-full px-4 py-1 text-[13px] font-semibold transition ${
+                isCalendar
+                  ? 'bg-white text-[var(--ink-primary)] shadow-xs'
+                  : 'text-[var(--ink-muted)]'
+              }`}
+            >
+              日历签
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isCalendar}
+              onClick={() => setOverrideVariant('weather')}
+              className={`rounded-full px-4 py-1 text-[13px] font-semibold transition ${
+                !isCalendar
+                  ? 'bg-white text-[var(--ink-primary)] shadow-xs'
+                  : 'text-[var(--ink-muted)]'
+              }`}
+            >
+              天气卡
+            </button>
+          </div>
+        </div>
+
+        {/* 分享卡片实时预览（长按同样可直接保存） */}
         <div className="relative mx-auto w-full max-w-[274px] overflow-hidden rounded-[20px] border border-[var(--border-hairline)] bg-[var(--bg-card-soft)] shadow-[0_14px_30px_-14px_rgba(24,41,52,0.28)]">
           {card ? (
             <img
               src={card.dataUrl}
-              alt={`${card.locationLabel} 和光天气分享明信片`}
+              alt={
+                isCalendar
+                  ? `${card.locationLabel} 和光天气宋韵日历明信片`
+                  : `${card.locationLabel} 和光天气分享明信片`
+              }
               className={`block w-full select-auto transition-opacity duration-200 ${
                 rendering ? 'opacity-70' : 'opacity-100'
               }`}
@@ -209,7 +306,7 @@ export function ShareCardModal({
           ) : (
             <div className="flex aspect-[2/3] w-full flex-col items-center justify-center gap-2 text-[14px] text-[var(--ink-muted)]">
               <Loader2 className="h-6 w-6 animate-spin text-[var(--accent-celadon)]" aria-hidden="true" />
-              <span>正在绘制水墨天气卡片…</span>
+              <span>{isCalendar ? '正在绘制宋韵日历卡片…' : '正在绘制水墨天气卡片…'}</span>
             </div>
           )}
 

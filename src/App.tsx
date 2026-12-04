@@ -1,21 +1,29 @@
-import { Calendar, CalendarRange, Sparkles, Sun } from 'lucide-react';
+import { Calendar, CalendarDays, CalendarRange, Sun } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BlessingRitualOverlay,
+  type BlessingRitualRequest,
+} from './components/calendar/BlessingRitualOverlay';
+import { CalendarView, type CalendarMode } from './components/calendar/CalendarView';
 import { Day15View } from './components/day15/Day15View';
 import { Day40View } from './components/day40/Day40View';
 import { CityPager } from './components/home/CityPager';
 import { AndroidInstallPrompt } from './components/modals/AndroidInstallPrompt';
 import { CityDrawer } from './components/modals/CityDrawer';
 import { HourlyDetailModal } from './components/modals/HourlyDetailModal';
+import { ScenicModal } from './components/modals/ScenicModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { ShareCardModal } from './components/modals/ShareCardModal';
 import { UpdateModal } from './components/modals/UpdateModal';
-import { ScenicView } from './components/scenic/ScenicView';
 import { resolveAtmosphere } from './constants/atmosphere';
 import { getWmoInfo } from './constants/weather';
+import type { DailyCalendarTheme } from './data/dailyCalendarCatalog';
 import { useAppState } from './hooks/useAppState';
+import { useBlessingCheckIn } from './hooks/useBlessingCheckIn';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { useSwipeBack } from './hooks/useSwipeBack';
+import { parseDateKey } from './services/calendarEngine';
 import {
   checkForAppUpdate,
   getSkippedUpdateCode,
@@ -30,7 +38,7 @@ import {
 } from './services/nativeBridge';
 import { detectImpendingRain } from './services/weatherEvents';
 
-type TabId = 'home' | 'day15' | 'day40' | 'scenic';
+type TabId = 'home' | 'day15' | 'day40' | 'calendar';
 
 export default function App() {
   const {
@@ -60,6 +68,7 @@ export default function App() {
   const [navStack, setNavStack] = useState<TabId[]>(['home']);
   const [selectedDay15Date, setSelectedDay15Date] = useState<string>('');
   const [hourlyOpen, setHourlyOpen] = useState(false);
+  const [scenicOpen, setScenicOpen] = useState(false);
   const [citiesOpen, setCitiesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -67,6 +76,18 @@ export default function App() {
   const [updateOpen, setUpdateOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const lastScreenshotAtRef = useRef<number>(0);
+
+  // 万年历双态与道教灵符祈福状态
+  const { todayKey, isBlessed, markBlessed, streakDays } = useBlessingCheckIn();
+  const todayParts = parseDateKey(todayKey);
+  const [calendarMode, setCalendarMode] = useState<CalendarMode>('art');
+  const [calYear, setCalYear] = useState<number>(todayParts.year);
+  const [calMonth, setCalMonth] = useState<number>(todayParts.month);
+  const [calSelectedDate, setCalSelectedDate] = useState<string>(todayKey);
+  const [ritualReq, setRitualReq] = useState<BlessingRitualRequest | null>(null);
+  const [replayingToday, setReplayingToday] = useState(false);
+  const ritualSeqRef = useRef(0);
+  const calendarSubBackRef = useRef<(() => boolean) | null>(null);
 
   const {
     env: pwaEnv,
@@ -137,12 +158,19 @@ export default function App() {
       setHourlyOpen(false);
       return;
     }
+    if (scenicOpen) {
+      setScenicOpen(false);
+      return;
+    }
     if (citiesOpen) {
       setCitiesOpen(false);
       return;
     }
     if (settingsOpen) {
       setSettingsOpen(false);
+      return;
+    }
+    if (tab === 'calendar' && calendarSubBackRef.current?.()) {
       return;
     }
     setNavStack((stack) => {
@@ -155,7 +183,7 @@ export default function App() {
       return nextStack;
     });
     subScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [citiesOpen, hourlyOpen, settingsOpen, shareOpen, updateOpen]);
+  }, [citiesOpen, hourlyOpen, scenicOpen, settingsOpen, shareOpen, tab, updateOpen]);
 
   const canGoBack = tab !== 'home' || navStack.length > 1;
 
@@ -201,12 +229,12 @@ export default function App() {
     }
   }, [checkingUpdate, setGeoNotice]);
 
-  // 监听 Android 14+ 零权限截屏回调（方案 B）：直接弹出成品水墨二维码分享卡片预览，弹窗已开时静默跳过
+  // 监听 Android 14+ 零权限截屏回调（方案 B）：按当前所在页自动弹出对应分享卡片（日历页弹日历签，天气页弹天气卡）
   useEffect(() => {
     const onScreenshot = () => {
       const now = Date.now();
       if (now - lastScreenshotAtRef.current < 3000) return;
-      if (shareOpen || citiesOpen || settingsOpen || updateOpen || hourlyOpen) return;
+      if (shareOpen || citiesOpen || settingsOpen || updateOpen || hourlyOpen || scenicOpen || ritualReq) return;
       lastScreenshotAtRef.current = now;
       setShareOpen(true);
     };
@@ -214,7 +242,7 @@ export default function App() {
     return () => {
       window.removeEventListener('heguang:screenshot', onScreenshot);
     };
-  }, [citiesOpen, hourlyOpen, settingsOpen, shareOpen, updateOpen]);
+  }, [citiesOpen, hourlyOpen, ritualReq, scenicOpen, settingsOpen, shareOpen, updateOpen]);
 
   // 监听安卓桌面小组件点击传入的目标城市 ID，直达对应城市首页
   useEffect(() => {
@@ -289,7 +317,15 @@ export default function App() {
   useEffect(() => {
     return registerNativeBackHandler(
       () => {
-        if (shareOpen || updateOpen || hourlyOpen || citiesOpen || settingsOpen || tab !== 'home') {
+        if (
+          shareOpen ||
+          updateOpen ||
+          hourlyOpen ||
+          scenicOpen ||
+          citiesOpen ||
+          settingsOpen ||
+          tab !== 'home'
+        ) {
           goBack();
           return true;
         }
@@ -297,10 +333,21 @@ export default function App() {
       },
       () => setGeoNotice('再滑一次退出和光天气')
     );
-  }, [citiesOpen, goBack, hourlyOpen, setGeoNotice, settingsOpen, shareOpen, tab, updateOpen]);
+  }, [
+    citiesOpen,
+    goBack,
+    hourlyOpen,
+    scenicOpen,
+    setGeoNotice,
+    settingsOpen,
+    shareOpen,
+    tab,
+    updateOpen,
+  ]);
 
   const { dragOffset, handlers: swipeHandlers } = useSwipeBack({
-    enabled: tab !== 'home' && !hourlyOpen && !citiesOpen && !settingsOpen,
+    enabled:
+      tab !== 'home' && !hourlyOpen && !scenicOpen && !citiesOpen && !settingsOpen && !ritualReq,
     onBack: goBack,
     edgeWidth: 44,
   });
@@ -322,7 +369,68 @@ export default function App() {
   const handleLocateManual = useCallback(() => locateCurrentPosition(false), [locateCurrentPosition]);
   const handleRefreshManual = useCallback(() => refreshWeather(true), [refreshWeather]);
   const handleGoDay40 = useCallback(() => navigateTo('day40'), [navigateTo]);
-  const handleGoScenic = useCallback(() => navigateTo('scenic'), [navigateTo]);
+  const handleGoScenic = useCallback(() => setScenicOpen(true), []);
+
+  const handleJumpToday = useCallback(() => {
+    const p = parseDateKey(todayKey);
+    setCalYear(p.year);
+    setCalMonth(p.month);
+    setCalSelectedDate(todayKey);
+    subScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [todayKey]);
+
+  const handleChangeCalendarMode = useCallback((nextMode: CalendarMode) => {
+    setCalendarMode(nextMode);
+    subScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const registerCalendarBack = useCallback((fn: (() => boolean) | null) => {
+    calendarSubBackRef.current = fn;
+  }, []);
+
+  const handleTriggerBlessing = useCallback(
+    (theme: DailyCalendarTheme, targetDateKey: string) => {
+      if (ritualReq) return;
+      ritualSeqRef.current += 1;
+      if (isBlessed(targetDateKey)) {
+        setReplayingToday(true);
+      }
+      setRitualReq({
+        id: ritualSeqRef.current,
+        theme,
+        targetDateKey,
+      });
+    },
+    [isBlessed, ritualReq]
+  );
+
+  const handleRitualSwitchToMonth = useCallback(() => {
+    const p = parseDateKey(todayKey);
+    setCalYear(p.year);
+    setCalMonth(p.month);
+    setCalSelectedDate(todayKey);
+    setCalendarMode('month');
+    subScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+  }, [todayKey]);
+
+  const handleRitualImpact = useCallback(
+    (req: BlessingRitualRequest) => {
+      setReplayingToday(false);
+      markBlessed({
+        date: req.targetDateKey,
+        lunarDay: req.theme.lunarDay,
+        talismanId: req.theme.talismanId,
+        color: req.theme.color,
+      });
+      setGeoNotice('祈福礼成 · 今日日历已落朱砂福印');
+    },
+    [markBlessed, setGeoNotice]
+  );
+
+  const handleRitualComplete = useCallback(() => {
+    setReplayingToday(false);
+    setRitualReq(null);
+  }, []);
 
   const effectiveDay15Date = selectedDay15Date || bundle.daily16[0]?.date || '';
 
@@ -330,7 +438,7 @@ export default function App() {
     { id: 'home', label: '今日', icon: Sun },
     { id: 'day15', label: '15天', icon: Calendar },
     { id: 'day40', label: '40天', icon: CalendarRange },
-    { id: 'scenic', label: '观景', icon: Sparkles },
+    { id: 'calendar', label: '日历', icon: CalendarDays },
   ];
 
   const appInner = (
@@ -412,7 +520,7 @@ export default function App() {
                 onOpenCities={() => setCitiesOpen(true)}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onRefresh={() => refreshWeather(true)}
-                onGoScenic={() => navigateTo('scenic')}
+                onGoScenic={handleGoScenic}
               />
             )}
 
@@ -428,16 +536,28 @@ export default function App() {
               />
             )}
 
-            {tab === 'scenic' && (
-              <ScenicView
+            {tab === 'calendar' && (
+              <CalendarView
                 bundle={bundle}
-                canGoBack={canGoBack}
-                loading={loading}
-                onBack={goBack}
-                onOpenCities={() => setCitiesOpen(true)}
-                onOpenSettings={() => setSettingsOpen(true)}
-                onRefresh={() => refreshWeather(true)}
-                onQuickAddCity={addCity}
+                mode={calendarMode}
+                viewYear={calYear}
+                viewMonth={calMonth}
+                selectedDateKey={calSelectedDate}
+                todayKey={todayKey}
+                streakDays={streakDays}
+                animRunning={Boolean(ritualReq)}
+                replayingToday={replayingToday}
+                isBlessed={isBlessed}
+                onChangeMode={handleChangeCalendarMode}
+                onChangeMonth={(y, m) => {
+                  setCalYear(y);
+                  setCalMonth(m);
+                }}
+                onSelectDate={setCalSelectedDate}
+                onScrollTop={() => subScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                onJumpToday={handleJumpToday}
+                onTriggerBlessing={handleTriggerBlessing}
+                registerBackHandler={registerCalendarBack}
               />
             )}
           </div>
@@ -494,12 +614,24 @@ export default function App() {
         onClose={() => setCitiesOpen(false)}
       />
 
-      {/* 原生 <dialog> 详情、分享明信片与设置弹窗 */}
+      {/* 原生 <dialog> 详情、观景志、分享明信片与设置弹窗 */}
       <HourlyDetailModal open={hourlyOpen} bundle={bundle} onClose={() => setHourlyOpen(false)} />
+      <ScenicModal
+        open={scenicOpen}
+        bundle={bundle}
+        loading={loading}
+        onRefresh={() => refreshWeather(true)}
+        onQuickAddCity={addCity}
+        onClose={() => setScenicOpen(false)}
+      />
       <ShareCardModal
         open={shareOpen}
         bundle={bundle}
         cityIndex={activeCityIdx}
+        initialVariant={tab === 'calendar' ? 'calendar' : 'weather'}
+        selectedDateKey={calSelectedDate}
+        todayKey={todayKey}
+        isSelectedBlessed={isBlessed(calSelectedDate)}
         onEnsureDay40={handleEnsureActiveDay40}
         onNotify={setGeoNotice}
         onClose={() => setShareOpen(false)}
@@ -541,6 +673,14 @@ export default function App() {
           }
           setUpdateOpen(false);
         }}
+      />
+
+      {/* 60fps 符化光球落印祈福动效层（挂载于 appInner 独立合成层，零触碰首页水墨天幕） */}
+      <BlessingRitualOverlay
+        request={ritualReq}
+        onSwitchToMonth={handleRitualSwitchToMonth}
+        onImpact={handleRitualImpact}
+        onComplete={handleRitualComplete}
       />
 
       {/* 安卓浏览器专属：原生一键安装 + 微信/国产浏览器智能分流轻提示 */}

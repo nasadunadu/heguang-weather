@@ -115,9 +115,9 @@ export function Hourly24Strip({
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1E88E5] text-white shadow-sm">
               <CloudRain className="h-5 w-5" aria-hidden="true" />
             </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[15px] font-bold text-[#114A78]">
-                <span className="truncate">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5 text-[14.5px] font-bold leading-snug text-[#114A78]">
+                <span>
                   {alignedNotice
                     ? alignedNotice.headline
                     : firstRainIdx === 0
@@ -128,7 +128,7 @@ export function Hourly24Strip({
                   {alignedNotice?.rainText || firstRainWmo.shortText}
                 </span>
               </div>
-              <div className="mt-0.5 truncate text-[13.5px] text-[#2B6488]">
+              <div className="mt-0.5 text-[13px] leading-snug text-[#2B6488]">
                 {alignedNotice
                   ? alignedNotice.detail
                   : `降水概率 ${firstRainHour.prob}%${firstRainHour.precip >= 0.2 ? ` · 约 ${firstRainHour.precip.toFixed(1)}mm/h` : ''} · 记得带伞`}

@@ -9,8 +9,12 @@ export interface WeatherChangeAlert {
   daysAway: number;
   startDate: string;
   dateLabel: string;
-  /** 顶栏紧凑标签（如「12月8日 下周二 起降温」） */
+  /** 顶栏提醒短标签（如「降温提醒」「升温提醒」「连雨提醒」） */
+  alertTag: string;
+  /** 顶栏紧凑胶囊标签（如「12月7日 降9°」） */
   badgeLabel: string;
+  /** 顶栏完整一行精简摘要（如「12月7日(下周一) 降温 9° · 降至 19°/11°」） */
+  compactSummary: string;
   /** 首屏动态提示条精炼主文案（绝不截断、绝不与体感矛盾） */
   headline: string;
   /** 辅助数值与行动建议 */
@@ -213,6 +217,8 @@ export function detectUpcomingWeatherChanges(
     if (isWarmCoolDown && ev.drop < 8.0) continue;
 
     const fmt = formatZhWeekdayDate(ev.startDate, todayDate);
+    const [, sm, sd] = ev.startDate.split('-').map(Number);
+    const mdText = `${sm}月${sd}日`;
     const levelWord = isColdWave
       ? '寒潮降温'
       : isWarmCoolDown
@@ -220,6 +226,8 @@ export function detectUpcomingWeatherChanges(
         : totalDrop >= 10
           ? '大幅降温'
           : '明显降温';
+    const actionWord = isWarmCoolDown ? '转凉' : '降温';
+    const roundedTmin = Math.round(troughTmin);
 
     const advice = isColdWave
       ? '注意防寒保暖'
@@ -234,16 +242,20 @@ export function detectUpcomingWeatherChanges(
       daysAway: idx,
       startDate: ev.startDate,
       dateLabel: fmt.isTomorrow ? '明日' : fmt.full,
+      alertTag: isColdWave ? '寒潮提醒' : isWarmCoolDown ? '转凉提醒' : '降温提醒',
       badgeLabel: fmt.isTomorrow
-        ? `明日${levelWord}`
-        : `${fmt.full} ${isWarmCoolDown ? '起转凉' : '起降温'}`,
+        ? `明日降${totalDrop}°`
+        : `${mdText} 降${totalDrop}°`,
+      compactSummary: fmt.isTomorrow
+        ? `明日${actionWord} ${totalDrop}° · 降至 ${destTemp}°/${roundedTmin}°`
+        : `${mdText}(${fmt.shortWeek}) ${actionWord} ${totalDrop}° · 降至 ${destTemp}°/${roundedTmin}°`,
       headline: fmt.isTomorrow
-        ? `明日${levelWord}至 ${destTemp}°`
-        : `${fmt.shortWeek}${levelWord}至 ${destTemp}°`,
+        ? `明日${levelWord} ${totalDrop}°（至 ${destTemp}°）`
+        : `${mdText} ${actionWord} ${totalDrop}°（至 ${destTemp}°）`,
       detail:
-        singleDrop >= 5
-          ? `单日直降 ${Math.round(singleDrop)}°（过程累计降 ${totalDrop}°），${advice}`
-          : `过程累计降温 ${totalDrop}°，最低 ${Math.round(troughTmin)}°，${advice}`,
+        singleDrop >= 5 && Math.round(singleDrop) < totalDrop - 1
+          ? `首日直降 ${Math.round(singleDrop)}° · 最低 ${roundedTmin}° · ${advice}`
+          : `最低 ${roundedTmin}° · ${advice}`,
       priority: idx === 1 ? 1 : 10 + idx,
     });
     break;
@@ -268,11 +280,13 @@ export function detectUpcomingWeatherChanges(
 
     if (dayRise >= 5.0 || (rise48 >= 6.5 && dayRise >= 3.0)) {
       const fmt = formatZhWeekdayDate(cur.date, todayDate);
+      const [, wm, wd] = cur.date.split('-').map(Number);
+      const wMdText = `${wm}月${wd}日`;
       const todayGain = Math.round(riseFromToday);
       const dayGain = Math.round(dayRise);
       const detailPrefix =
         dayGain >= todayGain + 2
-          ? `单日回升 +${dayGain}°（较今日 +${todayGain}°）`
+          ? `单日升 +${dayGain}°（较今日 +${todayGain}°）`
           : `较今日回暖 +${todayGain}°`;
 
       alerts.push({
@@ -280,11 +294,15 @@ export function detectUpcomingWeatherChanges(
         daysAway: i,
         startDate: cur.date,
         dateLabel: fmt.isTomorrow ? '明日' : fmt.full,
-        badgeLabel: fmt.isTomorrow ? `明日明显升温` : `${fmt.full} 升温`,
+        alertTag: '升温提醒',
+        badgeLabel: fmt.isTomorrow ? `明日升+${todayGain}°` : `${wMdText} 升+${todayGain}°`,
+        compactSummary: fmt.isTomorrow
+          ? `明日升温 +${todayGain}° · 最高 ${Math.round(cur.tmax)}°`
+          : `${wMdText}(${fmt.shortWeek}) 升温 +${todayGain}° · 最高 ${Math.round(cur.tmax)}°`,
         headline: fmt.isTomorrow
-          ? `明日明显升温至 ${Math.round(cur.tmax)}°`
-          : `${fmt.shortWeek}明显升温至 ${Math.round(cur.tmax)}°`,
-        detail: `${detailPrefix}，昼夜温差 ${Math.round(cur.tmax - cur.tmin)}°`,
+          ? `明日升温 +${todayGain}°（至 ${Math.round(cur.tmax)}°）`
+          : `${wMdText} 升温 +${todayGain}°（至 ${Math.round(cur.tmax)}°）`,
+        detail: `${detailPrefix} · 昼夜温差 ${Math.round(cur.tmax - cur.tmin)}°`,
         priority: i === 1 ? 2 : 12 + i,
       });
       break;
@@ -319,14 +337,20 @@ export function detectUpcomingWeatherChanges(
     if (qualifies && rStart <= 10) {
       const startDay = daily16[rStart];
       const fmt = formatZhWeekdayDate(startDay.date, todayDate);
+      const [, rm, rd] = startDay.date.split('-').map(Number);
+      const rMdText = `${rm}月${rd}日`;
       alerts.push({
         kind: 'rain-streak',
         daysAway: rStart,
         startDate: startDay.date,
         dateLabel: fmt.isTomorrow ? '明日' : fmt.full,
-        badgeLabel: fmt.isTomorrow ? `明起连雨${rLen}天` : `${fmt.full} 起连雨`,
-        headline: fmt.isTomorrow ? `明起连续 ${rLen} 天降雨` : `${fmt.shortWeek}起连雨 ${rLen} 天`,
-        detail: `过程累计雨量约 ${Math.round(rMm)}mm，出行注意备伞防滑`,
+        alertTag: '连雨提醒',
+        badgeLabel: fmt.isTomorrow ? `明起连雨${rLen}天` : `${rMdText} 连雨${rLen}天`,
+        compactSummary: fmt.isTomorrow
+          ? `明起连雨 ${rLen} 天 · 累计约 ${Math.round(rMm)}mm`
+          : `${rMdText}(${fmt.shortWeek}) 起连雨 ${rLen} 天 · 约 ${Math.round(rMm)}mm`,
+        headline: fmt.isTomorrow ? `明起连雨 ${rLen} 天` : `${rMdText} 起连雨 ${rLen} 天`,
+        detail: `累计雨量约 ${Math.round(rMm)}mm · 出行注意备伞`,
         priority: rStart === 1 ? 1.5 : 11 + rStart,
       });
       break;

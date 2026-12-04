@@ -89,7 +89,7 @@ export function SettingsModal({
           <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-[var(--bg-card-soft)] px-3.5 py-2.5">
             <div>
               <div className="text-[13px] font-medium text-[var(--ink-primary)]">首屏朝霞 / 晚霞提醒</div>
-              <div className="text-[11.5px] text-[var(--ink-muted)]">默认关闭，观景摄影需求可开启（随时可在底栏「观景」查看）</div>
+              <div className="text-[11.5px] text-[var(--ink-muted)]">默认关闭，观景摄影需求可开启（随时可在首页日照卡查看）</div>
             </div>
             <input
               type="checkbox"

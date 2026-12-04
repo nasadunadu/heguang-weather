@@ -60,7 +60,7 @@ export function formatPrivacyLocationName(
   return district || rawName || '当前位置';
 }
 
-function loadImage(src: string): Promise<HTMLImageElement | null> {
+export function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -70,7 +70,7 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-function drawRoundedRectPath(
+export function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -88,7 +88,7 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
-function drawCoverImage(
+export function drawCoverImage(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
   dx: number,
@@ -107,7 +107,7 @@ function drawCoverImage(
   ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
 }
 
-function drawPinIcon(
+export function drawPinIcon(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -274,7 +274,7 @@ function traceSmoothCurve(
 }
 
 /** 离线生成高扫描可靠度的标准二维码（带独立白底圆角静区） */
-function drawOfflineQrCode(
+export function drawOfflineQrCode(
   ctx: CanvasRenderingContext2D,
   url: string,
   x: number,

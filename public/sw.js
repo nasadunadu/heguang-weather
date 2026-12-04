@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hgtc-shell-v46';
+const CACHE_NAME = 'hgtc-shell-v48';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -6,6 +6,11 @@ const PRECACHE_URLS = [
   './apple-touch-icon.png',
   './icon-192.png',
   './favicon-32.png',
+  './calendar-assets/builtin/talisman-yellow-qilin.webp',
+  './calendar-assets/builtin/talisman-purple-phoenix.webp',
+  './calendar-assets/builtin/talisman-green-qinglong.webp',
+  './calendar-assets/builtin/talisman-red-koi.webp',
+  './calendar-assets/builtin/daily-art-demo.webp',
 ];
 
 self.addEventListener('install', (event) => {

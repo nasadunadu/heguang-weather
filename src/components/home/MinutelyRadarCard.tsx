@@ -15,11 +15,6 @@ interface MinutelyRadarCardProps {
   highlighted?: boolean;
 }
 
-function extractSpotShortName(name: string): string {
-  const parts = name.split('·').map((s) => s.trim()).filter(Boolean);
-  return parts.length >= 2 ? parts[parts.length - 1] : name.trim();
-}
-
 function classifyRain5m(mm5: number): { label: string; barColor: string } {
   if (mm5 <= 0) return { label: '无降水', barColor: 'bg-[var(--accent-celadon)]/18' };
   if (mm5 < 0.08) return { label: '微雨', barColor: 'bg-[#7db5c4]' };
@@ -35,7 +30,6 @@ function formatFxClock(fxTime: string, idx: number): string {
 }
 
 export function MinutelyRadarCard({
-  locationName,
   elevation,
   current,
   hourly48,
@@ -60,9 +54,7 @@ export function MinutelyRadarCard({
     }
   }, [forceExpandSignal]);
 
-  const spotName = extractSpotShortName(locationName);
-
-  // 与顶部播报、24h 逐时共享同一 evaluateMinutelyRainBand 判定口径，保证三处完全一致且交代来源与动态变化
+  // 与顶部播报、24h 逐时共享同一 evaluateMinutelyRainBand 判定口径，核心结论前置（无冗长前缀、绝不截断「无降雨」）
   const analysis = useMemo(() => {
     const maxMm = band.maxMm;
 
@@ -80,11 +72,9 @@ export function MinutelyRadarCard({
     if (!hasRain || band.onsetIdx < 0) {
       return {
         maxMm,
-        headline: hasWeakEcho
-          ? `${spotName} · 周边有零星云团回波，暂未稳定落地`
-          : `${spotName} · 1km 内未来 2 小时无明显降水`,
+        headline: hasWeakEcho ? '暂未降雨 · 周边零星云团' : '2小时内无降雨',
         advice: hasWeakEcho
-          ? `局地短临云团变化快，点开查看 5 分钟雷达走势${laterRainHour ? ` · 约 ${laterRainHour} 小时后有降水可能` : ''}`
+          ? `局地变化快，点看 5 分钟雷达${laterRainHour ? ` · 约 ${laterRainHour} 小时后有雨` : ''}`
           : laterRainHour
             ? `约 ${laterRainHour} 小时后有降水可能`
             : '',
@@ -98,7 +88,7 @@ export function MinutelyRadarCard({
     if (band.isSteadyLocalRain) {
       return {
         maxMm,
-        headline: `${spotName}正在下${onsetLabel}`,
+        headline: `正在下${onsetLabel}`,
         advice: band.stopClock ? `预计 ${band.stopClock} 前后渐停 · 建议带伞` : '1km 实况持续降雨 · 建议带伞',
       };
     }
@@ -106,7 +96,7 @@ export function MinutelyRadarCard({
     if (band.isNearby1kmRaining || liveStartMin <= 1) {
       return {
         maxMm,
-        headline: `${spotName}附近 1km 有${onsetLabel}`,
+        headline: `附近 1km 有${onsetLabel}`,
         advice: band.stopClock ? `约 ${band.stopClock} 渐弱 · 局地随时波及` : '局地阵雨随时波及 · 建议备伞',
       };
     }
@@ -115,17 +105,17 @@ export function MinutelyRadarCard({
       const durMin = Math.max(5, liveStopMin - liveStartMin);
       return {
         maxMm,
-        headline: `约 ${liveStartMin} 分前后附近有${onsetLabel}`,
+        headline: `约 ${liveStartMin} 分钟后有${onsetLabel}`,
         advice: `预计持续 ${durMin} 分 · 云团随时有变`,
       };
     }
 
     return {
       maxMm,
-      headline: `约 ${liveStartMin} 分前后附近有${onsetLabel}`,
+      headline: `约 ${liveStartMin} 分钟后有${onsetLabel}`,
       advice: '1km 雷达追踪，云团随时有变',
     };
-  }, [band, hasRain, hasWeakEcho, hourly48, spotName]);
+  }, [band, hasRain, hasWeakEcho, hourly48]);
 
   const activePoint = selectedIdx !== null ? points[selectedIdx] : null;
   const scaleMax = Math.max(0.45, analysis.maxMm * 1.15);
@@ -153,12 +143,12 @@ export function MinutelyRadarCard({
               <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--accent-celadon)]" />
             </span>
           )}
-          <div className="min-w-0">
-            <div className="truncate text-[15px] font-semibold text-[var(--ink-primary)]">
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-semibold leading-snug text-[var(--ink-primary)]">
               {analysis.headline}
             </div>
             {analysis.advice && (
-              <div className="mt-0.5 truncate text-[13.5px] text-[var(--ink-secondary)]">
+              <div className="mt-0.5 text-[13px] leading-snug text-[var(--ink-secondary)]">
                 {analysis.advice}
               </div>
             )}

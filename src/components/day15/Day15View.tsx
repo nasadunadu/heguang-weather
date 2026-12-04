@@ -72,6 +72,7 @@ export function Day15View({
         onOpenCities={onOpenCities}
         onOpenSettings={onOpenSettings}
         onRefresh={onRefresh}
+        onSelectAlertDate={onSelectDate}
       />
 
       <div className="space-y-3.5 px-3.5 pt-3.5">

@@ -1,5 +1,5 @@
-import { ChevronLeft, MapPin, RefreshCw, Search, Settings } from 'lucide-react';
-import { detectUpcomingWeatherChanges } from '../../services/weatherEvents';
+import { ChevronLeft, ChevronRight, MapPin, RefreshCw, Search, Settings } from 'lucide-react';
+import { detectUpcomingWeatherChanges, type WeatherChangeAlert } from '../../services/weatherEvents';
 import type { WeatherBundle } from '../../types/weather';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -13,6 +13,7 @@ interface BrandHeaderProps {
   onOpenCities: () => void;
   onOpenSettings: () => void;
   onRefresh: () => void;
+  onSelectAlertDate?: (date: string) => void;
 }
 
 /**
@@ -28,26 +29,27 @@ export function BrandHeader({
   onOpenCities,
   onOpenSettings,
   onRefresh,
+  onSelectAlertDate,
 }: BrandHeaderProps) {
   const { location, current, daily16, stats40 } = bundle;
 
   // 统一走国标气象变化识别引擎（精准定位起降/升温/连雨日，绝不张冠李戴）
-  const { pillLabel, isAlertTone } = (() => {
-    if (pageTag) return { pillLabel: pageTag, isAlertTone: false };
+  const { activeAlert, pillLabel } = ((): { activeAlert: WeatherChangeAlert | null; pillLabel: string } => {
+    if (pageTag) return { activeAlert: null, pillLabel: pageTag };
     const changes = detectUpcomingWeatherChanges(daily16, stats40.coolingEvents);
     // 15 天页优先突出即将到来的大幅降温，其次升温/连雨
     const cooling = changes.find((c) => c.kind === 'cooling');
     const top = changes[0];
     if (top && top.daysAway === 1) {
-      return { pillLabel: top.badgeLabel, isAlertTone: true };
+      return { activeAlert: top, pillLabel: top.badgeLabel };
     }
     if (cooling) {
-      return { pillLabel: cooling.badgeLabel, isAlertTone: true };
+      return { activeAlert: cooling, pillLabel: cooling.badgeLabel };
     }
     if (top) {
-      return { pillLabel: top.badgeLabel, isAlertTone: true };
+      return { activeAlert: top, pillLabel: top.badgeLabel };
     }
-    return { pillLabel: '近期平稳', isAlertTone: false };
+    return { activeAlert: null, pillLabel: '近期平稳' };
   })();
 
   if (mode === 'compact') {
@@ -161,48 +163,72 @@ export function BrandHeader({
         </button>
       </div>
 
-      {/* 底部青瓷实况胶囊栏（对齐 B2 视觉结构） */}
+      {/* 底部青瓷实况胶囊栏：有重要变温/连雨提醒时采用双行展示，完整露出日期、降温幅度与地点，零截断 */}
       <div className="relative px-3.5 pb-2.5">
-        <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#d6e4e8] bg-[#e5eff1]/90 px-2.5 py-1.5">
-          <span
-            className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ${
-              isAlertTone
-                ? 'bg-[var(--accent-terracotta)] text-white'
-                : 'bg-[var(--accent-celadon)] text-white'
-            }`}
-          >
-            {pillLabel}
-          </span>
+        <div className="overflow-hidden rounded-2xl border border-[#d6e4e8] bg-[#e5eff1]/92">
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+            {!activeAlert && (
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent-celadon)] px-2.5 py-0.5 text-[11.5px] font-medium text-white">
+                {pillLabel}
+              </span>
+            )}
 
-          <button
-            type="button"
-            onClick={onOpenCities}
-            aria-label="切换监测城市"
-            className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-[var(--ink-primary)]"
-          >
-            <span className="truncate">{location.name}</span>
-            <WeatherIcon code={current.code} isNight={!current.isDay} size={17} />
-            <span className="font-semibold">{Math.round(current.temp)}°</span>
-          </button>
-
-          <div className="flex items-center">
             <button
               type="button"
               onClick={onOpenCities}
-              aria-label="搜索城市"
-              className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/60"
+              aria-label="切换监测城市"
+              className={`flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px] font-medium text-[var(--ink-primary)] ${
+                activeAlert ? 'pl-1 text-left' : 'justify-center'
+              }`}
             >
-              <Search className="h-4 w-4" aria-hidden="true" />
+              {activeAlert && (
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--accent-celadon)]" aria-hidden="true" />
+              )}
+              <span className="min-w-0 truncate">{location.name}</span>
+              <WeatherIcon code={current.code} isNight={!current.isDay} size={17} />
+              <span className="shrink-0 font-semibold tabular-nums">{Math.round(current.temp)}°</span>
             </button>
+
+            <div className="flex shrink-0 items-center">
+              <button
+                type="button"
+                onClick={onOpenCities}
+                aria-label="搜索城市"
+                className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/60"
+              >
+                <Search className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                aria-label="设置与数据源"
+                className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/60"
+              >
+                <Settings className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          {activeAlert && (
             <button
               type="button"
-              onClick={onOpenSettings}
-              aria-label="设置与数据源"
-              className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/60"
+              onClick={() => onSelectAlertDate?.(activeAlert.startDate)}
+              disabled={!onSelectAlertDate}
+              className="flex w-full items-center justify-between gap-2 border-t border-[#d1e1e6] bg-[#f4efe7]/85 px-2.5 py-1.5 text-left transition active:bg-[#ece4d8]"
             >
-              <Settings className="h-4 w-4" aria-hidden="true" />
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent-terracotta)] px-2 py-0.5 text-[11px] font-semibold text-white">
+                  {activeAlert.alertTag}
+                </span>
+                <span className="text-[12.5px] font-semibold leading-snug text-[#7A351E] tabular-nums">
+                  {activeAlert.compactSummary}
+                </span>
+              </div>
+              {onSelectAlertDate && (
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#9B5B44]" aria-hidden="true" />
+              )}
             </button>
-          </div>
+          )}
         </div>
       </div>
     </header>

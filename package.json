@@ -1,6 +1,6 @@
 {
   "name": "heguang-weather",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "和光天气 · 零广告 1km 国内极速多源气象 PWA / Android 客户端（聚焦中国含港澳台）",
   "license": "MIT",
   "homepage": "https://weather.mykkai.com/",
@@ -41,6 +41,7 @@
     "@capacitor/core": "^6.2.4",
     "@capacitor/status-bar": "^6.0.3",
     "lucide-react": "^0.511.0",
+    "lunar-javascript": "^1.7.8",
     "motion": "^14.14.0",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",

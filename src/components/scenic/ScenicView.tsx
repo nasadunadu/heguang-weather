@@ -22,6 +22,7 @@ interface ScenicViewProps {
   bundle: WeatherBundle;
   canGoBack: boolean;
   loading: boolean;
+  embedded?: boolean;
   onBack: () => void;
   onOpenCities: () => void;
   onOpenSettings: () => void;
@@ -70,6 +71,7 @@ export function ScenicView({
   bundle,
   canGoBack,
   loading,
+  embedded = false,
   onBack,
   onOpenCities,
   onOpenSettings,
@@ -164,20 +166,22 @@ export function ScenicView({
     : [];
 
   return (
-    <div className="min-h-full bg-[var(--bg-canvas)] pb-content-safe">
-      <BrandHeader
-        bundle={bundle}
-        mode="compact"
-        pageTag="观景志"
-        canGoBack={canGoBack}
-        loading={loading}
-        onBack={onBack}
-        onOpenCities={onOpenCities}
-        onOpenSettings={onOpenSettings}
-        onRefresh={onRefresh}
-      />
+    <div className={embedded ? '' : 'min-h-full bg-[var(--bg-canvas)] pb-content-safe'}>
+      {!embedded && (
+        <BrandHeader
+          bundle={bundle}
+          mode="compact"
+          pageTag="观景志"
+          canGoBack={canGoBack}
+          loading={loading}
+          onBack={onBack}
+          onOpenCities={onOpenCities}
+          onOpenSettings={onOpenSettings}
+          onRefresh={onRefresh}
+        />
+      )}
 
-      <div className="space-y-3.5 px-3.5 pt-3">
+      <div className={embedded ? 'space-y-3.5' : 'space-y-3.5 px-3.5 pt-3'}>
         {/* ==================== 模块 1：莉景灵感 × 和光风格「朝霞 · 晚霞 · 火烧云」大卡 ==================== */}
         {activeEvent && (
           <section className="paper-card overflow-hidden rounded-[24px]">
