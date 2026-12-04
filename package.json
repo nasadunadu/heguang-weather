@@ -40,7 +40,7 @@
     "@capacitor/app": "^6.0.3",
     "@capacitor/core": "^6.2.4",
     "@capacitor/status-bar": "^6.0.3",
-    "lucide-react": "^0.511.0",
+    "lucide-react": "^1.85.0",
     "lunar-javascript": "^1.7.8",
     "motion": "^14.14.0",
     "qrcode": "^1.5.4",
