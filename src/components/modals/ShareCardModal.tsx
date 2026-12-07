@@ -333,7 +333,7 @@ export function ShareCardModal({
                 <span className="block text-[14.5px] font-medium text-[var(--ink-primary)]">
                   隐私保护：仅显示区县
                 </span>
-                <span className="block truncate text-[12.5px] text-[var(--ink-muted)]">
+                <span className="mt-0.5 block text-[12.5px] leading-snug text-[var(--ink-muted)]">
                   当前显示「{card?.locationLabel || '区县'}」，隐藏精确小区名
                 </span>
               </span>

@@ -165,7 +165,7 @@ export function SunArcCard({ today, current, sunGlow, onGoScenic }: SunArcCardPr
           onClick={onGoScenic}
           className="mt-3 flex w-full items-center justify-between gap-2 rounded-xl border border-[#ebdfd0] bg-[var(--bg-card-soft)] px-3.5 py-2.5 text-[15.5px] text-[var(--ink-primary)] transition active:scale-[0.99]"
         >
-          <span className="flex min-w-0 items-center gap-1.5 truncate">
+          <span className="flex min-w-0 items-center gap-1.5 text-left">
             {nextGlow.tier === 'firecloud' ? (
               <Flame className="h-4.5 w-4.5 shrink-0 text-[#DC4D2B]" aria-hidden="true" />
             ) : nextGlow.kind === 'sunrise' ? (
@@ -173,7 +173,7 @@ export function SunArcCard({ today, current, sunGlow, onGoScenic }: SunArcCardPr
             ) : (
               <Sunset className="h-4.5 w-4.5 shrink-0 text-[var(--accent-terracotta)]" aria-hidden="true" />
             )}
-            <span className="truncate font-medium">
+            <span className="leading-snug font-medium">
               {nextGlow.title} <strong className="text-[16.5px] font-bold tabular-nums">{nextGlow.score}%</strong>
               {nextGlow.tier === 'firecloud' ? ' · 火烧云' : ''}
             </span>

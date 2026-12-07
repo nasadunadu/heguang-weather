@@ -308,7 +308,7 @@ export function AlmanacDetailCard({
               showSceneHeader ? 'justify-start pr-28' : 'justify-between'
             }`}
           >
-            <span className="truncate">十二时辰吉凶 · 胎神 · 彭祖百忌</span>
+            <span className="text-left leading-snug">十二时辰吉凶 · 胎神 · 彭祖百忌</span>
             <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#eef5f7] px-2 py-0.5 text-[11px] font-semibold text-[#2a6478]">
               <span>{showMore ? '收起' : '展开'}</span>
               {showMore ? (

@@ -144,14 +144,14 @@ export function AndroidInstallPrompt({
               />
 
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[13.5px] font-bold text-[var(--ink-primary)]">
+                <div className="text-[13.5px] leading-snug font-bold text-[var(--ink-primary)]">
                   {effectiveEnv.inApp
                     ? '在浏览器打开可装到桌面'
                     : effectiveNative
                       ? '安装「和光天气」到桌面'
                       : `添加「和光天气」到${effectiveEnv.brandLabel}桌面`}
                 </div>
-                <div className="truncate text-[11.5px] text-[var(--ink-secondary)]">
+                <div className="mt-0.5 text-[11.5px] leading-snug text-[var(--ink-secondary)]">
                   {effectiveEnv.inApp
                     ? '点右上角「···」→ 在浏览器打开即可一键安装'
                     : effectiveNative

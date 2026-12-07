@@ -306,13 +306,13 @@ export function Day40Chart({
           <div className="flex min-w-0 items-center gap-2">
             <WeatherIcon code={activeDay.code} size={24} />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 truncate text-[14px] font-semibold text-[var(--ink-primary)]">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] leading-snug font-semibold text-[var(--ink-primary)]">
                 <span className="tabular-nums">
                   {fp.zhDate} {fp.weekday}
                 </span>
                 <span className="text-[12.5px] font-medium text-[var(--ink-secondary)]">{wmo.shortText}</span>
               </div>
-              <div className="truncate text-[11.5px] text-[var(--ink-muted)]">
+              <div className="mt-0.5 text-[11.5px] leading-snug text-[var(--ink-muted)]">
                 第{activeDay.dayIndex}天 · {activeDay.tier === 'deterministic' ? '6模型精报' : 'EC46集合'}
                 {activeIsRain && (
                   <span className="ml-1 font-medium text-[#1674C9]">
@@ -679,7 +679,7 @@ export function Day40Chart({
               <Droplets className="h-3 w-3" aria-hidden="true" />
             </span>
             <span
-              className={`truncate text-[12px] font-medium ${
+              className={`text-[12px] leading-snug font-medium ${
                 activeIsRain ? 'text-[#135DA0]' : 'text-[var(--ink-secondary)]'
               }`}
             >

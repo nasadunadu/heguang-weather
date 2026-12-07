@@ -205,10 +205,10 @@ export function Day15View({
             <button
               type="button"
               onClick={onGoScenic}
-              className="flex w-full items-center justify-between rounded-xl border border-[#d9e5e8] bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-[13px] text-[var(--ink-secondary)] transition hover:bg-[#dfecf0]"
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#d9e5e8] bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-left text-[13px] text-[var(--ink-secondary)] transition hover:bg-[#dfecf0]"
             >
-              <span className="truncate">
-                日出日落 · 朝霞晚霞与沿海潮汐观景预报
+              <span className="leading-snug">
+                朝霞晚霞 · 沿海潮汐观景预报
               </span>
               <span className="flex shrink-0 items-center gap-1 font-medium text-[var(--accent-celadon)]">
                 <span>进入观景</span>

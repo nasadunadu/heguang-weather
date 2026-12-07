@@ -1,5 +1,4 @@
 import {
-  AlertTriangle,
   ChevronRight,
   Crosshair,
   MapPin,
@@ -30,6 +29,7 @@ import { LifestyleCard } from './LifestyleCard';
 import { MinutelyRadarCard } from './MinutelyRadarCard';
 import { SunArcCard } from './SunArcCard';
 import { SunGlowBanner } from './SunGlowBanner';
+import { WeatherAlertBanner } from './WeatherAlertBanner';
 import { WeatherChangeBanner } from './WeatherChangeBanner';
 
 interface HomeViewProps {
@@ -519,15 +519,7 @@ export const HomeView = memo(function HomeView({
         </section>
 
         {/* 气象预警 / 短临降水 / 离线提示 */}
-        {alerts.length > 0 && (
-          <div className="paper-card flex items-start gap-2.5 rounded-2xl border-l-4 border-l-[var(--accent-terracotta)] px-4 py-3">
-            <AlertTriangle className="mt-0.5 h-4.5 w-4.5 shrink-0 text-[var(--accent-terracotta)]" aria-hidden="true" />
-            <div className="min-w-0 text-[14.5px]">
-              <div className="font-semibold text-[var(--ink-primary)]">{alerts[0].title}</div>
-              <p className="mt-0.5 line-clamp-2 text-[13.5px] leading-relaxed text-[var(--ink-secondary)]">{alerts[0].text}</p>
-            </div>
-          </div>
-        )}
+        <WeatherAlertBanner alerts={alerts} locationName={location.name} />
 
         {minutelyRain && (
           <div ref={radarSectionRef}>

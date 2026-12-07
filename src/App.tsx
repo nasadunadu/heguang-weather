@@ -317,6 +317,11 @@ export default function App() {
   useEffect(() => {
     return registerNativeBackHandler(
       () => {
+        const openDialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
+        if (openDialogs.length > 0) {
+          openDialogs[openDialogs.length - 1].close();
+          return true;
+        }
         if (
           shareOpen ||
           updateOpen ||

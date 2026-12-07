@@ -105,9 +105,9 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
             <Waves className="h-4 w-4 shrink-0 text-[var(--accent-celadon)]" aria-hidden="true" />
             <h2 className="text-[14.5px] font-semibold text-[var(--ink-primary)]">沿海潮汐 · 赶海指南</h2>
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-[var(--ink-secondary)]">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-snug text-[var(--ink-secondary)]">
             <span
-              className={`inline-flex items-center gap-0.5 font-semibold ${
+              className={`inline-flex shrink-0 items-center gap-0.5 font-semibold ${
                 tide.trend === 'falling' ? 'text-[var(--accent-jade)]' : 'text-[var(--accent-celadon)]'
               }`}
             >
@@ -121,7 +121,7 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
             {tide.nextTurnLabel && (
               <>
                 <span className="opacity-40">·</span>
-                <span className="truncate">{tide.nextTurnLabel}</span>
+                <span>{tide.nextTurnLabel}</span>
               </>
             )}
           </div>
