@@ -2,6 +2,18 @@
 
 所有 Web PWA、iOS Standalone 与 Android 客户端发布均以此文件与 `package.json` 版本号作为唯一真相源。
 
+## [1.4.3]
+
+### Fixed & Improved
+- **iPhone 15 Pro 等机型 iOS PWA Standalone 底部满屏与双段天幕底色修复**：
+  - 新增严格限定于 iPhone 竖屏 Standalone（`< 520px`）的物理屏高补偿与 Home Indicator 底部安全留白，彻底根治 WebKit 截短视口导致底栏下方露出色块断层的问题（完全不误伤 Safari 浏览器、iPad、桌面端与安卓端）。
+  - 移动端顶栏状态区保持天幕色、底栏兜底固定为宣纸瓷白（`#FCFAF5`）双段底色，桌面端（`>= 520px`）保持纯粹宣纸画布底色。
+- **日历页悬浮「今日纳福」胶囊支持全屏自由拖动与位置记忆**：
+  - 悬浮胶囊挂载于主壳独立图层，支持在顶栏与底栏之间任意拖动并自动按相对比例持久化记忆；首访贴合首卡缝隙、抽屉滑出与侧滑返回零漂移、拖动与轻点互不误触，展开年月选择面板时稳定叠于胶囊之上。
+- **Web / PWA 主动版本检测自动无感刷新与 Android 前台复检**：
+  - 构建期自动生成同源 `version.json`（含 `version`、`swCache`、`buildId`），Service Worker 放行版本清单直连网络；冷启动与前后台切换时主动比对云端版本，发现新版本自动清旧壳并安全执行单次无感刷新（带双存储冷却守卫、URL token 防循环与 `controllerchange` 竞态防重刷）。
+  - Android 原生端在后台切回前台超过 30 分钟时自动静默复检 OTA 新版本。
+
 ## [1.4.2]
 
 ### Fixed & Improved

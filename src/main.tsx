@@ -3,6 +3,13 @@ import { createRoot } from 'react-dom/client';
 import './styles/theme.css';
 import App from './App';
 import { isNativeAndroid, isNativeApp } from './services/nativeBridge';
+import {
+  checkAndAutoRefreshWebApp,
+  cleanRefreshQueryParams,
+  isReloadingForUpdate,
+} from './utils/iosViewport';
+
+cleanRefreshQueryParams();
 
 // 首帧渲染前同步写入平台标记与缓存的物理安全区高度，彻底消除冷启动顶栏/底栏二次跳动
 if (typeof document !== 'undefined' && isNativeAndroid()) {
@@ -31,45 +38,59 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>
 );
 
-if (!isNativeApp() && 'serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    const hadController = Boolean(navigator.serviceWorker.controller);
-    let reloaded = false;
+if (!isNativeApp() && import.meta.env.PROD) {
+  let lastVersionCheck = Date.now();
+  // 首帧载入立刻异步比对云端 version.json：若有新版本，自动清旧壳并帮用户强制刷新一次
+  void checkAndAutoRefreshWebApp();
 
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hadController || reloaded) return;
-      try {
-        const lastReload = Number(sessionStorage.getItem('hgtc_sw_reloaded_at') || 0);
-        if (Date.now() - lastReload < 10000) return;
-        sessionStorage.setItem('hgtc_sw_reloaded_at', String(Date.now()));
-      } catch {
-        // ignore
-      }
-      reloaded = true;
-      window.location.reload();
-    });
+  const triggerWakeCheck = (force = false, swReg?: ServiceWorkerRegistration) => {
+    const now = Date.now();
+    if (!force && now - lastVersionCheck < 15 * 1000) return;
+    lastVersionCheck = now;
+    void checkAndAutoRefreshWebApp();
+    swReg?.update().catch(() => {});
+  };
 
-    navigator.serviceWorker
-      .register('./sw.js', { updateViaCache: 'none' })
-      .then((reg) => {
-        let lastCheck = Date.now();
-        // 冷启动立即检查一次新版本，杜绝 iOS 桌面 Web App 挂起缓存滞留
-        reg.update().catch(() => {});
+  let activeReg: ServiceWorkerRegistration | undefined;
 
-        const checkSwOnWake = () => {
-          if (Date.now() - lastCheck > 15 * 1000) {
-            lastCheck = Date.now();
-            reg.update().catch(() => {});
-          }
-        };
-
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') {
-            checkSwOnWake();
-          }
-        });
-        window.addEventListener('pageshow', checkSwOnWake);
-      })
-      .catch(() => {});
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      triggerWakeCheck(false, activeReg);
+    }
   });
+  window.addEventListener('pageshow', (e) => {
+    triggerWakeCheck(Boolean(e.persisted), activeReg);
+  });
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let reloaded = false;
+
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || reloaded || isReloadingForUpdate()) return;
+        try {
+          const lastReload = Number(sessionStorage.getItem('hgtc_sw_reloaded_at') || 0);
+          if (Date.now() - lastReload < 15000) return;
+          sessionStorage.setItem('hgtc_sw_reloaded_at', String(Date.now()));
+        } catch {
+          // ignore
+        }
+        reloaded = true;
+        window.location.reload();
+      });
+
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          activeReg = reg;
+          if (reg.waiting) {
+            reg.waiting.postMessage('SKIP_WAITING');
+          }
+          // 冷启动立即检查一次 SW 新版本，配合 version.json 主动校验形成双保险
+          reg.update().catch(() => {});
+        })
+        .catch(() => {});
+    });
+  }
 }

@@ -203,13 +203,22 @@ dialog.wg-dialog[open] {
   padding-bottom: calc(86px + max(0px, var(--android-safe-bottom, env(safe-area-inset-bottom, 0px))));
 }
 
-/* Mobile full-bleed container：纯 CSS 四边钉死可视区，高度完全由系统 WebView 决定（零 JS） */
+/* Mobile full-bleed container：纯 CSS 四边钉死可视区；当检测到 iOS Standalone 底部截断 Bug 时锁定精确物理屏高 */
 @media (max-width: 519px) {
   html,
   body {
     overflow: hidden;
     overscroll-behavior: none;
     height: 100%;
+    background-color: #fcfaf5;
+    background-image: linear-gradient(
+      to bottom,
+      var(--top-theme-color, #f5f2eb) 0%,
+      var(--top-theme-color, #f5f2eb) 45%,
+      #fcfaf5 45%,
+      #fcfaf5 100%
+    );
+    background-repeat: no-repeat;
   }
 
   .mobile-full-shell {
@@ -218,6 +227,25 @@ dialog.wg-dialog[open] {
     width: auto;
     height: auto !important;
     min-height: 0 !important;
+  }
+
+  html[data-ios-gap="true"],
+  html[data-ios-gap="true"] body {
+    height: var(--ios-standalone-height);
+    min-height: var(--ios-standalone-height);
+  }
+
+  html[data-ios-gap="true"] .mobile-full-shell {
+    bottom: auto;
+    height: var(--ios-standalone-height) !important;
+  }
+
+  html[data-ios-gap="true"] .pb-safe-tab {
+    padding-bottom: max(10px, var(--ios-safe-bottom-fallback, 0px), var(--android-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  }
+
+  html[data-ios-gap="true"] .pb-content-safe {
+    padding-bottom: calc(86px + max(0px, var(--ios-safe-bottom-fallback, 0px), var(--android-safe-bottom, env(safe-area-inset-bottom, 0px))));
   }
 }
 

@@ -37,6 +37,7 @@ import {
   type AppUpdateInfo,
 } from './services/nativeBridge';
 import { detectImpendingRain } from './services/weatherEvents';
+import { initIosStandaloneViewportFix } from './utils/iosViewport';
 
 type TabId = 'home' | 'day15' | 'day40' | 'calendar';
 
@@ -108,10 +109,12 @@ export default function App() {
       return;
     }
     document.documentElement.removeAttribute('data-platform');
+    return initIosStandaloneViewportFix();
   }, [settings.theme]);
 
   // 动态同步 theme-color、html/body 背景色与 color-scheme：
-  // 配合 .mobile-full-shell 真正 top:0/bottom:0 满屏后，既让 iOS 26 状态栏在夜空下恢复纯白字且无白雾，也不会在底栏下方露边
+  // 顶部状态栏/灵动岛区域保持天幕色（topThemeColor），底部画布兜底固定为宣纸瓷白（#FCFAF5），
+  // 配合 iOS Standalone 物理屏高补偿，彻底杜绝夜晚主题在底栏下方露出深蓝色块。
   const activeCityIdx = Math.max(
     0,
     cities.findIndex((c) => c.id === activeCity.id)
@@ -130,8 +133,7 @@ export default function App() {
     if (meta && meta.content !== topThemeColor) {
       meta.content = topThemeColor;
     }
-    document.documentElement.style.backgroundColor = topThemeColor;
-    document.body.style.backgroundColor = topThemeColor;
+    document.documentElement.style.setProperty('--top-theme-color', topThemeColor);
     document.documentElement.style.colorScheme = isDarkTop ? 'dark' : 'light';
     void syncNativeSystemBars(isDarkTop);
   }, [topThemeColor, isDarkTop]);
@@ -194,18 +196,32 @@ export default function App() {
     }
   }, [tab, activeCity, ensureExtended40Days]);
 
-  // 安卓原生端启动后静默检查一次新版本（延迟 2.2s，绝不影响冷启速度）
+  // 安卓原生端启动后静默检查一次新版本（延迟 2.2s），并在后台切回前台超过 30 分钟时自动复检
   useEffect(() => {
     if (!isNativeAndroid()) return;
-    const timer = window.setTimeout(() => {
+    let lastCheckedAt = 0;
+
+    const runSilentCheck = () => {
+      lastCheckedAt = Date.now();
       void checkForAppUpdate().then((res) => {
         if (res && res.hasUpdate && res.latestCode !== getSkippedUpdateCode()) {
           setUpdateInfo(res);
           setUpdateOpen(true);
         }
       });
-    }, 2200);
-    return () => window.clearTimeout(timer);
+    };
+
+    const timer = window.setTimeout(runSilentCheck, 2200);
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastCheckedAt > 30 * 60 * 1000) {
+        runSilentCheck();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, []);
 
   const handleManualCheckUpdate = useCallback(async () => {
@@ -453,6 +469,7 @@ export default function App() {
     >
       {/* 主内容区：抽屉关闭时传数值 0 让 Motion 彻底清除 transform:none，杜绝常驻 transform 触发 Android WebView 回滚丢字 */}
       <motion.div
+        data-app-shell-host="true"
         animate={{ x: citiesOpen ? '84%' : 0 }}
         transition={{ type: 'spring', stiffness: 360, damping: 36 }}
         style={{ willChange: citiesOpen ? 'transform' : 'auto' }}

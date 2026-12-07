@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DailyCalendarTheme } from '../../data/dailyCalendarCatalog';
 import {
@@ -10,6 +10,7 @@ import {
 import type { DailyForecast, WeatherBundle } from '../../types/weather';
 import { AlmanacDetailCard } from './AlmanacDetailCard';
 import { TalismanBlessingCard } from './ArtCalendarCard';
+import { DraggableBlessingPill } from './DraggableBlessingPill';
 import { MonthGridCard } from './MonthGridCard';
 import { TalismanWallpaperDialog } from './TalismanWallpaperDialog';
 
@@ -59,6 +60,7 @@ export function CalendarView({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerYear, setPickerYear] = useState(viewYear);
   const [previewTheme, setPreviewTheme] = useState<DailyCalendarTheme | null>(null);
+  const topCardAnchorRef = useRef<HTMLDivElement>(null);
   const blessingRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -186,7 +188,7 @@ export function CalendarView({
   return (
     <div className="relative min-h-full bg-[#f6f3ec] pb-content-safe text-[#1c2e3a]">
       {/* 统一稳定顶栏（pt-safe 彻底避开状态栏）：左 年月，右 [月历 | 单日] + 今 */}
-      <header className="pt-safe sticky top-0 z-20 border-b border-[#e6e0d4]/80 bg-[#f6f3ec]/95 px-3.5 backdrop-blur-md">
+      <header className="pt-safe sticky top-0 z-30 border-b border-[#e6e0d4]/80 bg-[#f6f3ec]/95 px-3.5 backdrop-blur-md">
         <div className="flex h-[42px] items-center justify-between gap-2">
           <button
             type="button"
@@ -314,33 +316,18 @@ export function CalendarView({
         )}
       </header>
 
-      {/* 核心主体：严格 1-2-3 排序，两卡之间仅保留紧致 10px 缝隙，纳福气泡绝对定位于缝隙右侧不占文档流高度 */}
+      {/* 核心主体：严格 1-2-3 排序，两卡之间保留紧致 10px 缝隙；今日纳福胶囊支持全屏任意位置自由拖动与记忆 */}
       <div className="space-y-2.5 px-3 pt-1.5">
-        <div className="relative">
+        <div ref={topCardAnchorRef} className="relative">
           {mode === 'art' ? dayDetailCard : monthCard}
-
-          {/* 悬浮纳福小气泡：零文档流占位，稳稳骑跨在单日卡与月历卡 10px 缝隙的右侧 */}
-          <button
-            type="button"
-            onClick={handleScrollToBlessing}
-            aria-label="前往今日纳福灵符与壁纸详情"
-            className={`absolute right-1.5 -bottom-[21px] z-20 inline-flex items-center gap-1.5 rounded-full border-2 py-1 pr-3.5 pl-1.5 text-[13px] font-bold shadow-[0_8px_22px_-6px_rgba(168,42,28,0.58)] backdrop-blur-md transition active:scale-95 ${
-              isTodayBlessedVisual
-                ? 'border-[#f0cf7b]/85 bg-[#1d2d37]/94 text-[#ffedb8]'
-                : 'border-[#fae09b]/90 bg-gradient-to-br from-[#cf4430] to-[#9f2416] text-[#fff8e6]'
-            }`}
-          >
-            <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-[#ffe8ad]/85 bg-black/20 shadow-xs">
-              <img
-                src={selectedDetail.theme.talismanSrc}
-                alt=""
-                className="h-full w-full object-cover"
-              />
-            </span>
-            <span>{isTodayBlessedVisual ? '福 · 壁纸' : '今日纳福'}</span>
-            <Sparkles className="h-3.5 w-3.5 opacity-90" aria-hidden="true" />
-          </button>
         </div>
+
+        <DraggableBlessingPill
+          talismanSrc={selectedDetail.theme.talismanSrc}
+          isTodayBlessedVisual={isTodayBlessedVisual}
+          anchorRef={topCardAnchorRef}
+          onActivate={handleScrollToBlessing}
+        />
 
         {mode === 'art' ? monthCard : dayDetailCard}
 

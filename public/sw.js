@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hgtc-shell-v50';
+const CACHE_NAME = 'hgtc-shell-v51';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -40,9 +40,10 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // 仅缓存同源静态资源；/api/* 同源动态接口与外部实时气象 API 直连网络
+  // 仅缓存同源静态资源；/api/* 同源动态接口、version.json 版本清单与外部实时气象 API 直连网络
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.endsWith('/version.json')) return;
 
   // HTML 走 Network-First + no-store（绕过 iOS WebKit 磁盘启发式缓存，确保每次发布新版本第一时间拉到最新壳）
   if (req.mode === 'navigate' || url.pathname.endsWith('.html')) {
