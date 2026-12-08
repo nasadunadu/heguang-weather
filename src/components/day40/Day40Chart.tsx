@@ -294,7 +294,7 @@ export function Day40Chart({
 
   return (
     <div className={`w-full ${fullscreen ? 'flex h-full flex-col justify-between' : ''}`}>
-      {/* 顶部选中日实时联动温度读数栏（点下方雨滴或滑曲线，此处立刻跟着变） */}
+      {/* 顶部选中日实时联动温度读数栏（固定三行等高布局，切换有雨/无雨零抖动） */}
       {!compact && !fullscreen && (
         <div
           className={`mb-2.5 flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 transition-colors ${
@@ -306,19 +306,23 @@ export function Day40Chart({
           <div className="flex min-w-0 items-center gap-2">
             <WeatherIcon code={activeDay.code} size={24} />
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] leading-snug font-semibold text-[var(--ink-primary)]">
+              <div className="flex items-baseline gap-1.5 whitespace-nowrap text-[14px] leading-[19px] font-semibold text-[var(--ink-primary)]">
                 <span className="tabular-nums">
                   {fp.zhDate} {fp.weekday}
                 </span>
                 <span className="text-[12.5px] font-medium text-[var(--ink-secondary)]">{wmo.shortText}</span>
               </div>
-              <div className="mt-0.5 text-[11.5px] leading-snug text-[var(--ink-muted)]">
+              <div className="mt-0.5 whitespace-nowrap text-[11.5px] leading-[16px] text-[var(--ink-muted)] tabular-nums">
                 第{activeDay.dayIndex}天 · {activeDay.tier === 'deterministic' ? '6模型精报' : 'EC46集合'}
-                {activeIsRain && (
-                  <span className="ml-1 font-medium text-[#1674C9]">
-                    · 降水 {activeDay.prob}%{activeDay.precip >= 0.4 ? ` (${activeDay.precip}mm)` : ''}
-                  </span>
-                )}
+              </div>
+              <div
+                className={`mt-0.5 whitespace-nowrap text-[11.5px] leading-[16px] tabular-nums ${
+                  activeIsRain ? 'font-medium text-[#1674C9]' : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                {activeIsRain
+                  ? `降水 ${activeDay.prob}%${activeDay.precip >= 0.4 ? ` · ${activeDay.precip}mm` : ''}`
+                  : '无明显降水'}
               </div>
             </div>
           </div>
@@ -667,10 +671,10 @@ export function Day40Chart({
         </svg>
       </div>
 
-      {/* 曲线正下方的「降雨联动行」：点击左右雨日或直接点击上方蓝水滴，上方气温同步切换 */}
+      {/* 曲线正下方的「降雨联动行」：固定双行等高，点击雨日或日历格子零抖动 */}
       {showRainTrack && !fullscreen && (
         <div className="mt-2.5 flex items-center justify-between gap-2 rounded-2xl border border-[#dceaf4] bg-[#f4f9fd] px-2.5 py-2">
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-2">
             <span
               className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
                 activeIsRain ? 'bg-[#1E88E5] text-white' : 'bg-[#dfe9ef] text-[#5c7482]'
@@ -678,16 +682,24 @@ export function Day40Chart({
             >
               <Droplets className="h-3 w-3" aria-hidden="true" />
             </span>
-            <span
-              className={`text-[12px] leading-snug font-medium ${
-                activeIsRain ? 'text-[#135DA0]' : 'text-[var(--ink-secondary)]'
-              }`}
-            >
-              {fp.zhDate} {wmo.shortText}
-              {activeIsRain
-                ? ` · 概率 ${activeDay.prob}%${activeDay.precip >= 0.4 ? ` · ${activeDay.precip}mm` : ''}`
-                : ' · 无明显降水'}
-            </span>
+            <div className="min-w-0">
+              <div
+                className={`whitespace-nowrap text-[12px] leading-[17px] font-semibold tabular-nums ${
+                  activeIsRain ? 'text-[#135DA0]' : 'text-[var(--ink-primary)]'
+                }`}
+              >
+                {fp.zhDate} · {wmo.shortText}
+              </div>
+              <div
+                className={`mt-0.5 whitespace-nowrap text-[11.5px] leading-[16px] tabular-nums ${
+                  activeIsRain ? 'font-medium text-[#1674C9]' : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                {activeIsRain
+                  ? `降水概率 ${activeDay.prob}%${activeDay.precip >= 0.4 ? ` · ${activeDay.precip}mm` : ''}`
+                  : '无明显降水'}
+              </div>
+            </div>
           </div>
 
           {rainIndices.length > 0 && onSelectIdx ? (
@@ -703,7 +715,7 @@ export function Day40Chart({
               <button
                 type="button"
                 onClick={() => jumpRainDay(1)}
-                className="px-1 tabular-nums"
+                className="min-w-[66px] px-1 text-center whitespace-nowrap tabular-nums"
                 title="点击切换下一个降水日"
               >
                 {activeRainPos >= 0 ? `雨日 ${activeRainPos + 1}/${rainIndices.length}` : `${rainIndices.length}天降水`}
@@ -718,7 +730,7 @@ export function Day40Chart({
               </button>
             </div>
           ) : (
-            <span className="shrink-0 text-[11.5px] text-[var(--ink-muted)]">未来40天偏干爽</span>
+            <span className="shrink-0 whitespace-nowrap text-[11.5px] text-[var(--ink-muted)]">未来40天偏干爽</span>
           )}
         </div>
       )}

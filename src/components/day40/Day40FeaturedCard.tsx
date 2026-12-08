@@ -285,7 +285,7 @@ export function Day40FeaturedCard({ day, stats, isCooling = false, historical }:
 
       {/* 顶行：醒目衬线日期 + 星期徽章 + 右侧语义彩标（窄屏零挤压） */}
       <div className="relative z-10 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
           <span
             className="font-serif-editorial text-[21px] leading-none font-bold tracking-tight tabular-nums"
             style={{ color: theme.dateColor }}
@@ -301,7 +301,7 @@ export function Day40FeaturedCard({ day, stats, isCooling = false, historical }:
         </div>
 
         <span
-          className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] leading-tight font-semibold shadow-2xs"
+          className="shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] leading-tight font-semibold shadow-2xs"
           style={{ background: statusBadge.bg, color: statusBadge.text }}
         >
           {statusBadge.label}
