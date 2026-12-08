@@ -1,4 +1,3 @@
-import { ArrowDown, ArrowUp } from 'lucide-react';
 import { getWmoInfo, type WmoInfo } from '../../constants/weather';
 import type { HistoricalDayPoint } from '../../services/historicalApi';
 import type { Daily40Point, WeatherStats40 } from '../../types/weather';
@@ -319,54 +318,42 @@ export function Day40FeaturedCard({ day, stats, isCooling = false, historical }:
           </div>
 
           <div className="min-w-0">
-            <div className="truncate text-[17px] leading-tight font-bold" style={{ color: theme.dateColor }}>
+            <div className="truncate text-[18px] leading-tight font-bold" style={{ color: theme.dateColor }}>
               {wmo.text}
             </div>
-            <div className="mt-1 truncate text-[11.5px] leading-none" style={{ color: theme.subColor }}>
-              {isHist
-                ? `参考去年 ${historical!.sourceDate}`
-                : day.tier === 'deterministic'
-                  ? '6模型融合精报'
-                  : 'EC46 51成员集合'}
-            </div>
+            {isHist && (
+              <div className="mt-1 truncate text-[11.5px] leading-none" style={{ color: theme.subColor }}>
+                {`参考去年 ${historical!.sourceDate}`}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* 右侧：精致双温主视觉（最高温 + 最低温 + 40天相对温条） */}
+        {/* 右侧：精致双温主视觉（最高 + 最低 + 40天相对温条） */}
         <div className="shrink-0 text-right">
-          <div className="flex items-end justify-end gap-2 tabular-nums">
-            <div className="flex flex-col items-end">
-              <span className="text-[9.5px] leading-none font-medium opacity-75" style={{ color: theme.highColor }}>
+          <div className="flex items-baseline justify-end gap-3 whitespace-nowrap tabular-nums">
+            <div className="flex items-baseline gap-1">
+              <span className="text-[11px] leading-none font-medium opacity-80" style={{ color: theme.highColor }}>
                 最高
               </span>
-              <div className="mt-0.5 flex items-baseline gap-0.5">
-                <ArrowUp className="h-3 w-3 shrink-0 self-center opacity-85" style={{ color: theme.highColor }} aria-hidden="true" />
-                <span
-                  className="font-serif-editorial text-[24px] leading-none font-bold"
-                  style={{ color: theme.highColor }}
-                >
-                  {tmax}°
-                </span>
-              </div>
+              <span
+                className="font-serif-editorial text-[24px] leading-none font-bold"
+                style={{ color: theme.highColor }}
+              >
+                {tmax}°
+              </span>
             </div>
 
-            <span className="mb-0.5 text-[14px] opacity-25" style={{ color: theme.dateColor }}>
-              /
-            </span>
-
-            <div className="flex flex-col items-end">
-              <span className="text-[9.5px] leading-none font-medium opacity-75" style={{ color: theme.lowColor }}>
+            <div className="flex items-baseline gap-1">
+              <span className="text-[11px] leading-none font-medium opacity-80" style={{ color: theme.lowColor }}>
                 最低
               </span>
-              <div className="mt-0.5 flex items-baseline gap-0.5">
-                <ArrowDown className="h-3 w-3 shrink-0 self-center opacity-85" style={{ color: theme.lowColor }} aria-hidden="true" />
-                <span
-                  className="font-serif-editorial text-[21px] leading-none font-semibold"
-                  style={{ color: theme.lowColor }}
-                >
-                  {tmin}°
-                </span>
-              </div>
+              <span
+                className="font-serif-editorial text-[21px] leading-none font-semibold"
+                style={{ color: theme.lowColor }}
+              >
+                {tmin}°
+              </span>
             </div>
           </div>
 

@@ -461,7 +461,7 @@ export function Day40View({
         </section>
 
         <p className="pb-2 text-center text-[12px] text-[var(--ink-muted)]">
-          1–16天 6模型精报 · 17–40天 EC46 集合趋势 · 第41天起展示去年历史同期实况（ERA5）
+          1–16天 近期精准预报 · 17–40天 远期趋势参考 · 第41天起参考去年同期实况
         </p>
       </div>
 

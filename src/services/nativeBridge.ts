@@ -258,15 +258,15 @@ function compareSemver(a: string, b: string): number {
 }
 
 export async function getNativeAppVersion(): Promise<{ version: string; code: number }> {
-  if (!isNativeApp()) return { version: '1.4.4', code: 19 };
+  if (!isNativeApp()) return { version: '1.4.5', code: 20 };
   try {
     const info = await CapApp.getInfo();
     return {
-      version: info.version || '1.4.4',
+      version: info.version || '1.4.5',
       code: parseInt(info.build || '0', 10) || 0,
     };
   } catch {
-    return { version: '1.4.4', code: 19 };
+    return { version: '1.4.5', code: 20 };
   }
 }
 

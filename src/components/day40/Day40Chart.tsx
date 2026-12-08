@@ -313,7 +313,7 @@ export function Day40Chart({
                 <span className="text-[12.5px] font-medium text-[var(--ink-secondary)]">{wmo.shortText}</span>
               </div>
               <div className="mt-0.5 whitespace-nowrap text-[11.5px] leading-[16px] text-[var(--ink-muted)] tabular-nums">
-                第{activeDay.dayIndex}天 · {activeDay.tier === 'deterministic' ? '6模型精报' : 'EC46集合'}
+                第{activeDay.dayIndex}天 · {activeDay.tier === 'deterministic' ? '近期精准预报' : '远期趋势参考'}
               </div>
               <div
                 className={`mt-0.5 whitespace-nowrap text-[11.5px] leading-[16px] tabular-nums ${
@@ -400,10 +400,10 @@ export function Day40Chart({
           {!compact && (
             <>
               <text x={padL + 6} y={padT - 10} fontSize={fullscreen ? 12 : 10.5} fontWeight="500" fill="#6F838E">
-                1–16天 6模型融合精报
+                1–16天 近期精准预报
               </text>
               <text x={dividerX + 8} y={padT - 10} fontSize={fullscreen ? 12 : 10.5} fontWeight="500" fill="#6F838E">
-                17–40天 EC46 集合趋势 (P10–P90)
+                17–40天 远期趋势参考
               </text>
             </>
           )}
@@ -753,7 +753,7 @@ export function Day40Chart({
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-xs bg-[#88B9CA]/45" />
-              P10–P90
+              可能温区
             </span>
             {showRainTrack && (
               <span className="inline-flex items-center gap-1 text-[#1E75C4]">
