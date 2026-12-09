@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+/**
+ * 和光天气极简埋点汇总查询脚本（零外部依赖，本地或 ECS 直接运行）
+ * 用法：node query-stats.mjs [天数，默认 7] [stats目录，默认同级 stats/]
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const daysLimit = Math.max(1, Math.min(90, Number(process.argv[2] || 7) || 7));
+const statsDir = process.argv[3] || path.join(path.dirname(fileURLToPath(import.meta.url)), 'stats');
+
+if (!fs.existsSync(statsDir)) {
+  console.log(`暂无统计目录: ${statsDir}`);
+  process.exit(0);
+}
+
+const files = fs
+  .readdirSync(statsDir)
+  .filter((f) => /^\d{4}-\d{2}\.jsonl$/.test(f))
+  .sort();
+
+const byDay = new Map();
+const getBucket = (day) => {
+  if (!byDay.has(day)) {
+    byDay.set(day, {
+      dlViewPv: 0,
+      dlViewUv: new Set(),
+      apkClickPv: 0,
+      apkClickUv: new Set(),
+      webClickUv: new Set(),
+      wxCopyUv: new Set(),
+      dauAll: new Set(),
+      dauIosPwa: new Set(),
+      dauIosWeb: new Set(),
+      dauAndApp: new Set(),
+      dauAndWeb: new Set(),
+      dauDesktop: new Set(),
+      openSessions: 0,
+      pwaInstalls: new Set(),
+      channels: new Map(),
+      versions: new Map(),
+    });
+  }
+  return byDay.get(day);
+};
+
+for (const f of files) {
+  const content = fs.readFileSync(path.join(statsDir, f), 'utf8');
+  for (const line of content.split('\n')) {
+    if (!line.trim()) continue;
+    let rec;
+    try {
+      rec = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const b = getBucket(rec.day);
+    const id = rec.d && rec.d !== 'anon' && rec.d !== 'ephemeral' ? `d:${rec.d}` : `i:${rec.ip || 'x'}`;
+    if (rec.e === 'dl_view') {
+      b.dlViewPv += 1;
+      b.dlViewUv.add(id);
+    } else if (rec.e === 'dl_apk_click') {
+      b.apkClickPv += 1;
+      b.apkClickUv.add(id);
+    } else if (rec.e === 'dl_web_click') {
+      b.webClickUv.add(id);
+    } else if (rec.e === 'dl_wx_copy') {
+      b.wxCopyUv.add(id);
+    } else if (rec.e === 'app_dau' || rec.e === 'app_open') {
+      b.dauAll.add(id);
+      if (rec.p === 'ios_pwa') b.dauIosPwa.add(id);
+      else if (rec.p === 'ios_web') b.dauIosWeb.add(id);
+      else if (rec.p === 'android_app') b.dauAndApp.add(id);
+      else if (rec.p === 'android_web' || rec.p === 'android_pwa') b.dauAndWeb.add(id);
+      else b.dauDesktop.add(id);
+      if (rec.e === 'app_open') b.openSessions += 1;
+    } else if (rec.e === 'pwa_install') {
+      b.pwaInstalls.add(id);
+    }
+    if (rec.ch) {
+      if (!b.channels.has(rec.ch)) b.channels.set(rec.ch, new Set());
+      b.channels.get(rec.ch).add(id);
+    }
+    if (rec.v && (rec.e === 'app_dau' || rec.e === 'app_open')) {
+      if (!b.versions.has(rec.v)) b.versions.set(rec.v, new Set());
+      b.versions.get(rec.v).add(id);
+    }
+  }
+}
+
+const sortedDays = Array.from(byDay.keys()).sort().slice(-daysLimit);
+if (!sortedDays.length) {
+  console.log('暂无埋点记录');
+  process.exit(0);
+}
+
+console.log('Day        | DL浏览(PV/UV) | APK点(次/人) | 点网页 | 总DAU | iOS桌面 | iOS网页 | 安卓App | 安卓网页 | 桌面 | 会话 | PWA新增');
+console.log('-'.repeat(118));
+const wauAll = new Set();
+for (const day of sortedDays) {
+  const b = byDay.get(day);
+  for (const id of b.dauAll) wauAll.add(id);
+  console.log(
+    [
+      day.padEnd(10),
+      `${b.dlViewPv}/${b.dlViewUv.size}`.padStart(13),
+      `${b.apkClickPv}/${b.apkClickUv.size}`.padStart(12),
+      String(b.webClickUv.size).padStart(6),
+      String(b.dauAll.size).padStart(5),
+      String(b.dauIosPwa.size).padStart(7),
+      String(b.dauIosWeb.size).padStart(7),
+      String(b.dauAndApp.size).padStart(7),
+      String(b.dauAndWeb.size).padStart(8),
+      String(b.dauDesktop.size).padStart(4),
+      String(b.openSessions).padStart(4),
+      String(b.pwaInstalls.size).padStart(7),
+    ].join(' | ')
+  );
+}
+console.log('-'.repeat(118));
+console.log(`区间去重总活跃设备(${sortedDays.length}天): ${wauAll.size}`);
+
+// 次日留存（最近两个有数据的相邻日）
+if (sortedDays.length >= 2) {
+  const prevDay = sortedDays[sortedDays.length - 2];
+  const lastDay = sortedDays[sortedDays.length - 1];
+  const prevSet = byDay.get(prevDay).dauAll;
+  const lastSet = byDay.get(lastDay).dauAll;
+  let retained = 0;
+  for (const id of prevSet) if (lastSet.has(id)) retained += 1;
+  const rate = prevSet.size ? ((retained / prevSet.size) * 100).toFixed(1) : '0.0';
+  console.log(`相邻日留存(${prevDay} -> ${lastDay}): ${retained}/${prevSet.size} (${rate}%)`);
+}
+
+// 最新一天渠道分布
+const latest = byDay.get(sortedDays[sortedDays.length - 1]);
+const chSummary = Array.from(latest.channels.entries())
+  .map(([k, s]) => `${k}:${s.size}`)
+  .sort()
+  .join(', ');
+const verSummary = Array.from(latest.versions.entries())
+  .map(([k, s]) => `v${k}:${s.size}`)
+  .sort()
+  .join(', ');
+console.log(`最新一日渠道(UV): ${chSummary || '-'}`);
+console.log(`最新一日版本(DAU): ${verSummary || '-'}`);

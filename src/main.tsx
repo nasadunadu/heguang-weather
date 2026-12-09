@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/theme.css';
 import App from './App';
+import { initAnalytics } from './services/analytics';
 import { isNativeAndroid, isNativeApp } from './services/nativeBridge';
 import {
   checkAndAutoRefreshWebApp,
@@ -37,6 +38,8 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>
 );
+
+initAnalytics();
 
 if (!isNativeApp() && import.meta.env.PROD) {
   let lastVersionCheck = Date.now();

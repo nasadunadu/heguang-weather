@@ -23,7 +23,10 @@
  */
 
 import http from 'node:http';
-import { URL } from 'node:url';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { URL, fileURLToPath } from 'node:url';
 
 function sanitizeHost(raw) {
   const cleaned = String(raw || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
@@ -74,6 +77,85 @@ const QW_DAILY_HARD_LIMIT = parsePositiveInt(process.env.QW_DAILY_HARD_LIMIT, 15
 const RATE_LIMIT_PER_MIN = parsePositiveInt(process.env.RATE_LIMIT_PER_MIN, 40, 5, 600);
 const MAX_CACHE_ENTRIES = 10000;
 const MAX_URL_LENGTH = 512;
+const STATS_DIR = (process.env.STATS_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), 'stats')).trim();
+const STATS_MAX_FILE_BYTES = 50 * 1024 * 1024;
+const TELEMETRY_EVENTS = new Set([
+  'dl_view',
+  'dl_apk_click',
+  'dl_web_click',
+  'dl_wx_copy',
+  'app_dau',
+  'app_open',
+  'pwa_install',
+]);
+const TELEMETRY_ORIGIN_RE = /^https?:\/\/(weather\.mykkai\.com|k\.mykkai\.com|localhost(:\d+)?|127\.0\.0\.1(:\d+)?)(\/|\?|$)|^capacitor:\/\/localhost(\/|$)/i;
+let statsDirReady = false;
+
+function sanitizeToken(raw, maxLen = 24) {
+  return String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]/g, '')
+    .slice(0, maxLen);
+}
+
+function checkTelemetryOrigin(req) {
+  if (!ENFORCE_SAME_ORIGIN || isLocalDirectRequest(req)) return true;
+  const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
+  if (!ua || ua.length < 12 || BOT_UA_RE.test(ua)) return false;
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  const referer = typeof req.headers.referer === 'string' ? req.headers.referer.trim() : '';
+  const secFetchSite = typeof req.headers['sec-fetch-site'] === 'string' ? req.headers['sec-fetch-site'].trim().toLowerCase() : '';
+  const xrw = typeof req.headers['x-requested-with'] === 'string' ? req.headers['x-requested-with'].trim() : '';
+  if (origin && !TELEMETRY_ORIGIN_RE.test(origin)) return false;
+  if (referer && !TELEMETRY_ORIGIN_RE.test(referer)) return false;
+  return Boolean(
+    (origin && TELEMETRY_ORIGIN_RE.test(origin)) ||
+      (referer && TELEMETRY_ORIGIN_RE.test(referer)) ||
+      secFetchSite === 'same-origin' ||
+      secFetchSite === 'same-site' ||
+      xrw === 'HeguangWeather'
+  );
+}
+
+async function appendTelemetryEvent(req, url, ip) {
+  const e = sanitizeToken(url.searchParams.get('e'), 20);
+  if (!TELEMETRY_EVENTS.has(e)) return false;
+
+  const bj = new Date(Date.now() + 8 * 3600 * 1000);
+  const iso = bj.toISOString();
+  const day = iso.slice(0, 10);
+  const month = iso.slice(0, 7);
+  const h = Number(iso.slice(11, 13));
+
+  const rec = {
+    day,
+    h,
+    e,
+    d: sanitizeToken(url.searchParams.get('d'), 16) || 'anon',
+    p: sanitizeToken(url.searchParams.get('p'), 16) || 'other',
+    ch: sanitizeToken(url.searchParams.get('ch'), 16) || 'other',
+    v: sanitizeToken(url.searchParams.get('v'), 16) || '',
+    ip: crypto.createHash('sha256').update(`hg:${ip}`).digest('hex').slice(0, 10),
+  };
+
+  try {
+    if (!statsDirReady) {
+      await fs.mkdir(STATS_DIR, { recursive: true });
+      statsDirReady = true;
+    }
+    const filePath = path.join(STATS_DIR, `${month}.jsonl`);
+    try {
+      const st = await fs.stat(filePath);
+      if (st.size >= STATS_MAX_FILE_BYTES) return true;
+    } catch {
+      // file does not exist yet
+    }
+    await fs.appendFile(filePath, `${JSON.stringify(rec)}\n`, 'utf8');
+  } catch {
+    // 统计写入异常绝不影响主服务
+  }
+  return true;
+}
 
 const regeoCache = new Map();
 const searchCache = new Map();
@@ -1064,6 +1146,19 @@ export function createServer() {
       const ip = getClientIp(req);
       if (!checkRateLimit(ip)) {
         return sendJson(req, res, 429, { error: 'rate_limited' });
+      }
+
+      if (url.pathname === '/api/t') {
+        if (!checkTelemetryOrigin(req)) {
+          return sendJson(req, res, 403, { error: 'telemetry_forbidden' });
+        }
+        await appendTelemetryEvent(req, url, ip);
+        res.writeHead(204, {
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end();
+        return;
       }
 
       const guard = checkAntiBotAndOrigin(req);
