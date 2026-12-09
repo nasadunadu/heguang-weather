@@ -24,6 +24,7 @@
 
 import http from 'node:http';
 import crypto from 'node:crypto';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
@@ -78,6 +79,11 @@ const RATE_LIMIT_PER_MIN = parsePositiveInt(process.env.RATE_LIMIT_PER_MIN, 40, 
 const MAX_CACHE_ENTRIES = 10000;
 const MAX_URL_LENGTH = 512;
 const STATS_DIR = (process.env.STATS_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), 'stats')).trim();
+const FEISHU_ALERT_FILE = (
+  process.env.FEISHU_ALERT_FILE || path.join(path.dirname(fileURLToPath(import.meta.url)), 'feishu-alert.json')
+).trim();
+const ENV_FEISHU_WEBHOOK_URL = (process.env.FEISHU_WEBHOOK_URL || '').trim();
+const ENV_FEISHU_WEBHOOK_SECRET = (process.env.FEISHU_WEBHOOK_SECRET || '').trim();
 const STATS_MAX_FILE_BYTES = 50 * 1024 * 1024;
 const TELEMETRY_EVENTS = new Set([
   'dl_view',
@@ -168,20 +174,145 @@ const qwAqiCache = new Map();       // 0.05° (~5.5km)
 const qwInflight = new Map();
 const rateMap = new Map();
 
-// 按北京时间自然日统计穿透到和风的上游请求量（仅有人访问且未命中缓存时计数）
+// 按北京时间自然日统计穿透到和风的上游请求量（仅有人访问且未命中缓存时计数，并跨重启持久化）
 let qwQuotaDay = '';
 let qwDailyCalls = 0;
+let qwAlertsSent = { throttle: false, hard: false, upstreamLimit: false };
+let qwQuotaLoaded = false;
 
 function getBjDayKey() {
   return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-function getQwQuotaState() {
+function getQwQuotaFilePath() {
+  return path.join(STATS_DIR, 'qw-quota.json');
+}
+
+function ensureQwQuotaDay() {
   const today = getBjDayKey();
+  if (!qwQuotaLoaded) {
+    qwQuotaLoaded = true;
+    try {
+      const raw = fsSync.readFileSync(getQwQuotaFilePath(), 'utf8');
+      const saved = JSON.parse(raw);
+      if (saved && saved.day === today) {
+        qwQuotaDay = today;
+        qwDailyCalls = Number.isFinite(Number(saved.calls)) ? Math.max(0, Math.floor(Number(saved.calls))) : 0;
+        qwAlertsSent = {
+          throttle: Boolean(saved.alerts?.throttle),
+          hard: Boolean(saved.alerts?.hard),
+          upstreamLimit: Boolean(saved.alerts?.upstreamLimit),
+        };
+      }
+    } catch {
+      // ignore first run
+    }
+  }
   if (qwQuotaDay !== today) {
     qwQuotaDay = today;
     qwDailyCalls = 0;
+    qwAlertsSent = { throttle: false, hard: false, upstreamLimit: false };
   }
+  return today;
+}
+
+function persistQwQuotaState() {
+  const payload = JSON.stringify({
+    day: qwQuotaDay,
+    calls: qwDailyCalls,
+    alerts: qwAlertsSent,
+  });
+  void fs
+    .mkdir(STATS_DIR, { recursive: true })
+    .then(() => fs.writeFile(getQwQuotaFilePath(), payload, 'utf8'))
+    .catch(() => {});
+}
+
+function loadFeishuConfig() {
+  let webhookUrl = ENV_FEISHU_WEBHOOK_URL;
+  let secret = ENV_FEISHU_WEBHOOK_SECRET;
+  if (!webhookUrl && FEISHU_ALERT_FILE) {
+    try {
+      const raw = fsSync.readFileSync(FEISHU_ALERT_FILE, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (typeof parsed?.webhookUrl === 'string') webhookUrl = parsed.webhookUrl.trim();
+      if (typeof parsed?.secret === 'string') secret = parsed.secret.trim();
+    } catch {
+      // not configured yet
+    }
+  }
+  if (!/^https:\/\/open\.(feishu\.cn|larksuite\.com)\/open-apis\/bot\/v2\/hook\/[A-Za-z0-9_-]+$/.test(webhookUrl)) {
+    return null;
+  }
+  return { webhookUrl, secret };
+}
+
+async function sendFeishuAlert(title, lines) {
+  const cfg = loadFeishuConfig();
+  if (!cfg) return { ok: false, reason: 'feishu_not_configured' };
+
+  const text = [title, ...lines].join('\n');
+  const body = { msg_type: 'text', content: { text } };
+  if (cfg.secret) {
+    const ts = String(Math.floor(Date.now() / 1000));
+    body.timestamp = ts;
+    body.sign = crypto
+      .createHmac('sha256', `${ts}\n${cfg.secret}`)
+      .update('')
+      .digest('base64');
+  }
+
+  try {
+    const res = await fetch(cfg.webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(5000),
+    });
+    const data = await res.json().catch(() => ({}));
+    const ok = res.ok && (data.code === 0 || data.StatusCode === 0);
+    return { ok, status: res.status, code: data.code ?? data.StatusCode ?? null };
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : 'network_error' };
+  }
+}
+
+function maybeNotifyQwQuota(triggerKind, extra = '') {
+  ensureQwQuotaDay();
+  if (triggerKind === 'throttle') {
+    if (qwAlertsSent.throttle) return;
+    qwAlertsSent.throttle = true;
+    persistQwQuotaState();
+    void sendFeishuAlert('【和光天气 · 和风配额预警】已进入省额节流态', [
+      `当前调用：${qwDailyCalls} / ${QW_DAILY_HARD_LIMIT}（触发 ${QW_DAILY_THROTTLE_LIMIT} 预警线）`,
+      `缓存网格：实况 ${qwObsCache.size} · 逐时 ${qwHourlyCache.size} · 15天 ${qwDailyCache.size}`,
+      '系统动作：缓存有效期已自动翻倍延长，减缓上游消耗。',
+      '建议：若晚间流量持续增长，可考虑扩容和风配额。',
+    ]);
+  } else if (triggerKind === 'hard') {
+    if (qwAlertsSent.hard) return;
+    qwAlertsSent.hard = true;
+    persistQwQuotaState();
+    void sendFeishuAlert('【和光天气 · 和风配额顶格告警】已达每日硬上限', [
+      `当前调用：${qwDailyCalls} / ${QW_DAILY_HARD_LIMIT}（100% 顶格）`,
+      `缓存网格：实况 ${qwObsCache.size} · 逐时 ${qwHourlyCache.size} · 15天 ${qwDailyCache.size}`,
+      '系统动作：已自动切入保护模式（优先命中已有网格缓存，新点位由前端 Open-Meteo 兜底）。',
+      '待决策：请决定是否付费扩容和风配额，或调整缓存策略 / 更换数据源。',
+    ]);
+  } else if (triggerKind === 'upstreamLimit') {
+    if (qwAlertsSent.upstreamLimit) return;
+    qwAlertsSent.upstreamLimit = true;
+    persistQwQuotaState();
+    void sendFeishuAlert('【和光天气 · 和风上游限流告警】平台返回配额/欠费错误', [
+      `上游响应：HTTP ${extra || '402/429'}`,
+      `本地计数：${qwDailyCalls} / ${QW_DAILY_HARD_LIMIT}`,
+      '待决策：和风平台侧可能已触达额度上限或账单限制，请检查控制台决定是否扩容或切源。',
+    ]);
+  }
+}
+
+function getQwQuotaState() {
+  const today = ensureQwQuotaDay();
   const mode =
     qwDailyCalls >= QW_DAILY_HARD_LIMIT
       ? 'guarded'
@@ -192,12 +323,15 @@ function getQwQuotaState() {
 }
 
 function recordQwUpstreamCall() {
-  const today = getBjDayKey();
-  if (qwQuotaDay !== today) {
-    qwQuotaDay = today;
-    qwDailyCalls = 0;
-  }
+  ensureQwQuotaDay();
   qwDailyCalls += 1;
+  if (qwDailyCalls >= QW_DAILY_HARD_LIMIT) {
+    maybeNotifyQwQuota('hard');
+  } else if (qwDailyCalls >= QW_DAILY_THROTTLE_LIMIT) {
+    maybeNotifyQwQuota('throttle');
+  } else if (qwDailyCalls % 10 === 0) {
+    persistQwQuotaState();
+  }
 }
 
 // ==================== WGS-84 <-> GCJ-02 坐标系转换 ====================
@@ -502,7 +636,12 @@ async function fetchQWeatherJson(path) {
     headers: { 'X-QW-Api-Key': QWEATHER_KEY },
     signal: AbortSignal.timeout(4500),
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    if (res.status === 402 || res.status === 429) {
+      maybeNotifyQwQuota('upstreamLimit', String(res.status));
+    }
+    return null;
+  }
   return res.json();
 }
 
@@ -1119,16 +1258,28 @@ export function createServer() {
           });
         }
         const quota = getQwQuotaState();
+        let testAlertResult = null;
+        if (isLocalDirectRequest(req) && url.searchParams.get('testAlert') === '1') {
+          testAlertResult = await sendFeishuAlert('【和光天气 · 配额告警通道测试】', [
+            `当前和风调用：${quota.calls} / ${QW_DAILY_HARD_LIMIT}（状态：${quota.mode}）`,
+            `预警阈值：${QW_DAILY_THROTTLE_LIMIT}（节流提醒）/ ${QW_DAILY_HARD_LIMIT}（顶格告警）`,
+            '说明：这是一条配置验收消息；后续仅在真正触达阈值或上游报 402/429 时触发，每日最多各推 1 条。',
+          ]);
+        }
         return sendJson(req, res, 200, {
           ok: true,
           providers,
           qweather: Boolean(QWEATHER_KEY && QWEATHER_HOST),
           qweatherResolutionKm: 1,
+          feishuAlertConfigured: Boolean(loadFeishuConfig()),
+          ...(testAlertResult ? { testAlertResult } : {}),
           qwQuota: {
             day: quota.day,
             calls: quota.calls,
             mode: quota.mode,
+            throttleLimit: QW_DAILY_THROTTLE_LIMIT,
             hardLimit: QW_DAILY_HARD_LIMIT,
+            alertsSent: qwAlertsSent,
           },
           regeoCacheSize: regeoCache.size,
           searchCacheSize: searchCache.size,
