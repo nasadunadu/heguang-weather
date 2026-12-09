@@ -67,7 +67,7 @@ jobs:
           fi
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: heguang-weather-android-apk
           path: android/${{ env.APK_PATH }}
