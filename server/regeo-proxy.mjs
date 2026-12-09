@@ -70,9 +70,12 @@ const QW_MANUAL_FRESH_FLOOR_MS = 2 * 60 * 1000; // 手动刷新软冷底线：2 
 const QW_MIN_ACTIVE_TTL_MS = 10 * 60 * 1000;   // 1km 雷达短临（阴雨/潜在降雨态）：10 分钟（灵敏度不降）
 const QW_MIN_ECO_TTL_MS = 60 * 60 * 1000;      // 1km 雷达短临（晴朗无雨省额态）：60 分钟
 const QW_HOURLY_TTL_MS = 45 * 60 * 1000;       // 3.3km 24h 逐时：45 分钟（保满 24 格准点对齐且省额 33%）
-const QW_DAILY_TTL_MS = 6 * 60 * 60 * 1000;    // 15 天日预报（5.5km）：6 小时
-const QW_ALERT_TTL_MS = 40 * 60 * 1000;        // 官方预警（10km 区县级网格）：40 分钟
-const QW_AQI_TTL_MS = 60 * 60 * 1000;          // 国控 AQI（10km 区县级网格，对齐整点发布）：60 分钟
+const QW_DAILY_TTL_MS = 12 * 60 * 60 * 1000;   // 15 天日预报（0.15° ≈ 16km 市辖区级）：12 小时
+const QW_ALERT_ACTIVE_TTL_MS = 30 * 60 * 1000; // 官方预警（0.15° ≈ 16km · 上次/当前有预警）：30 分钟
+const QW_ALERT_WET_TTL_MS = 40 * 60 * 1000;    // 官方预警（0.15° ≈ 16km · 无预警阴雨态）：40 分钟
+const QW_ALERT_ECO_TTL_MS = 90 * 60 * 1000;    // 官方预警（0.15° ≈ 16km · 无预警晴朗态）：90 分钟
+const QW_AQI_TTL_MS = 90 * 60 * 1000;          // 国控 AQI（0.20° ≈ 22km 市辖区级）：90 分钟
+const QW_CACHE_FLUSH_INTERVAL_MS = 60 * 1000;  // 网格缓存快照节流落盘周期：60 秒
 const QW_DAILY_THROTTLE_LIMIT = parsePositiveInt(process.env.QW_DAILY_THROTTLE_LIMIT, 1200, 10, 500000);
 const QW_DAILY_HARD_LIMIT = parsePositiveInt(process.env.QW_DAILY_HARD_LIMIT, 1550, 20, 500000);
 const RATE_LIMIT_PER_MIN = parsePositiveInt(process.env.RATE_LIMIT_PER_MIN, 40, 5, 600);
@@ -178,14 +181,29 @@ const regeoCache = new Map();
 const searchCache = new Map();
 const qwObsCache = new Map();       // 0.01° (~1.1km) 1km 实况
 const qwMinutelyCache = new Map();  // 0.01° (~1.1km) 1km 雷达短临
-const qwHourlyCache = new Map();    // 0.03° (~3.3km)
-const qwDailyCache = new Map();     // 0.05° (~5.5km) 15天日预报
-const qwAlertCache = new Map();     // 0.10° (~11km) 区县级官方预警
-const qwAqiCache = new Map();       // 0.10° (~11km) 区县级国控 AQI
+const qwHourlyCache = new Map();    // 0.03° (~3.3km) 24h 逐时
+const qwDailyCache = new Map();     // 0.15° (~16km) 市辖区级 15 天日预报
+const qwAlertCache = new Map();     // 0.15° (~16km) 市辖区级官方预警
+const qwAqiCache = new Map();       // 0.20° (~22km) 市辖区级国控 AQI
 const qwInflight = new Map();
 const caiyunBundleCache = new Map(); // 0.01° (~1.1km) 彩云 1km 接力缓存（独立存储，不污染和风 15 天日预报缓存）
 const caiyunInflight = new Map();
 const rateMap = new Map();
+
+const QW_CACHE_SNAPSHOT_SPECS = [
+  { name: 'obs', map: qwObsCache, maxTtlMs: QW_OBS_TTL_MS * 2, maxEntries: 500 },
+  { name: 'minutely', map: qwMinutelyCache, maxTtlMs: QW_MIN_ECO_TTL_MS * 2, maxEntries: 500 },
+  { name: 'hourly', map: qwHourlyCache, maxTtlMs: QW_HOURLY_TTL_MS * 2, maxEntries: 400 },
+  { name: 'daily', map: qwDailyCache, maxTtlMs: QW_DAILY_TTL_MS * 2, maxEntries: 300 },
+  { name: 'alert', map: qwAlertCache, maxTtlMs: QW_ALERT_ECO_TTL_MS * 2, maxEntries: 300 },
+  { name: 'aqi', map: qwAqiCache, maxTtlMs: QW_AQI_TTL_MS * 2, maxEntries: 300 },
+  { name: 'caiyun', map: caiyunBundleCache, maxTtlMs: CAIYUN_BUNDLE_TTL_MS * 2, maxEntries: 300 },
+];
+const QW_PERSISTED_CACHE_MAPS = new Set(QW_CACHE_SNAPSHOT_SPECS.map((s) => s.map));
+let qwCacheDirty = false;
+let qwCacheRestoredEntries = 0;
+let qwCacheLastSavedAt = 0;
+let qwMinutelyEcoSkips = 0;
 
 // 按北京时间自然日统计穿透到和风与彩云接力的上游请求量（仅有人访问且未命中缓存时计数，并跨重启持久化）
 let qwQuotaDay = '';
@@ -201,6 +219,98 @@ function getBjDayKey() {
 
 function getQwQuotaFilePath() {
   return path.join(STATS_DIR, 'qw-quota.json');
+}
+
+function getQwCacheFilePath() {
+  return path.join(STATS_DIR, 'qw-cache.json');
+}
+
+export function loadQwCacheSnapshotSync(filePath = getQwCacheFilePath()) {
+  let restored = 0;
+  try {
+    if (!fsSync.existsSync(filePath)) return 0;
+    const raw = fsSync.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.caches) return 0;
+    const now = Date.now();
+    for (const spec of QW_CACHE_SNAPSHOT_SPECS) {
+      const entries = parsed.caches[spec.name];
+      if (!Array.isArray(entries)) continue;
+      const valid = entries
+        .filter(
+          (item) =>
+            Array.isArray(item) &&
+            typeof item[0] === 'string' &&
+            item[1] &&
+            typeof item[1].ts === 'number' &&
+            now - item[1].ts <= spec.maxTtlMs
+        )
+        .slice(-spec.maxEntries);
+      for (const [k, rec] of valid) {
+        spec.map.set(k, { ts: rec.ts, val: rec.val });
+        restored += 1;
+      }
+    }
+    qwCacheRestoredEntries = restored;
+  } catch {
+    // 快照损坏或不可读时安全冷启，绝不阻塞主服务
+  }
+  return restored;
+}
+
+export function saveQwCacheSnapshotSync(filePath = getQwCacheFilePath()) {
+  try {
+    const now = Date.now();
+    const caches = {};
+    let totalSaved = 0;
+    for (const spec of QW_CACHE_SNAPSHOT_SPECS) {
+      const fresh = [];
+      for (const [k, rec] of spec.map.entries()) {
+        if (!rec || typeof rec.ts !== 'number' || now - rec.ts > spec.maxTtlMs) {
+          spec.map.delete(k);
+          continue;
+        }
+        fresh.push([k, rec]);
+      }
+      const trimmed = fresh.length > spec.maxEntries ? fresh.slice(-spec.maxEntries) : fresh;
+      caches[spec.name] = trimmed;
+      totalSaved += trimmed.length;
+    }
+    fsSync.mkdirSync(path.dirname(filePath), { recursive: true });
+    const tmpPath = `${filePath}.tmp`;
+    fsSync.writeFileSync(
+      tmpPath,
+      JSON.stringify({ version: 1, savedAt: now, caches }),
+      { encoding: 'utf8', mode: 0o600 }
+    );
+    fsSync.renameSync(tmpPath, filePath);
+    try {
+      fsSync.chmodSync(filePath, 0o600);
+    } catch {
+      // ignore chmod fallback
+    }
+    qwCacheDirty = false;
+    qwCacheLastSavedAt = now;
+    return totalSaved;
+  } catch {
+    return 0;
+  }
+}
+
+function persistQwQuotaStateSync() {
+  try {
+    ensureQwQuotaDay();
+    fsSync.mkdirSync(STATS_DIR, { recursive: true });
+    const payload = JSON.stringify({
+      day: qwQuotaDay,
+      calls: qwDailyCalls,
+      caiyunCalls: caiyunDailyCalls,
+      alerts: qwAlertsSent,
+    });
+    fsSync.writeFileSync(getQwQuotaFilePath(), payload, 'utf8');
+  } catch {
+    // ignore
+  }
 }
 
 function ensureQwQuotaDay() {
@@ -921,6 +1031,48 @@ function shouldUseActiveRadar(obs, hourly24, prevMinutely) {
   return false;
 }
 
+/**
+ * 晴天按需跳过 1km 5 分钟雷达首拉（极保守零漏报门槛）：
+ * 仅在非手动刷新且全部 6 项晴干指标同时满足时跳过 `/v7/minutely/5m`，
+ * 任意一项不满足（含阴天/雾/高湿/未来 3h 弱降水信号/历史雷达曾有回波/手动下拉刷新）立即照常拉 1km 雷达。
+ */
+export function shouldSkipSunnyMinutely(obs, hourly24, prevMinutely, isManualFresh = false) {
+  if (isManualFresh) return false;
+  if (!obs) return false;
+  if (obs.precip > 0) return false;
+  // 仅晴(0)/大部晴朗(1)/多云(2)才允许跳过；阴(3)、雾(45)及所有雨雪雷暴码均不跳过
+  if (typeof obs.wmoCode !== 'number' || obs.wmoCode < 0 || obs.wmoCode > 2) return false;
+  if (typeof obs.cloud !== 'number' || obs.cloud >= 45) return false;
+  if (typeof obs.humidity !== 'number' || obs.humidity >= 75) return false;
+  if (!Array.isArray(hourly24) || hourly24.length === 0) return false;
+  for (const h of hourly24.slice(0, 3)) {
+    if (!h) return false;
+    if (h.precip >= 0.05 || h.prob >= 10 || h.wmoCode >= 51) return false;
+  }
+  if (prevMinutely?.points?.some((p) => p.precip > 0)) return false;
+  return true;
+}
+
+/**
+ * 构造与前端 MinutelyRadarCard / evaluateMinutelyRainBand 完全兼容的 24 格零回波晴朗雷达对象
+ * （展开 5 分钟雷达图时完整呈现 24 根静默底柱，无空白框、无类型异常）。
+ */
+export function buildEcoSkippedMinutely(nowMs = Date.now()) {
+  const bjNowMs = nowMs + 8 * 3600 * 1000;
+  const baseBjMs = Math.floor(bjNowMs / (5 * 60 * 1000)) * (5 * 60 * 1000);
+  const points = [];
+  for (let i = 0; i < 24; i++) {
+    const iso = new Date(baseBjMs + i * 5 * 60 * 1000).toISOString().slice(0, 16);
+    points.push({ fxTime: `${iso}+08:00`, precip: 0 });
+  }
+  return {
+    summary: '未来两小时无明显降水',
+    points,
+    source: 'qweather',
+    ecoSkipped: true,
+  };
+}
+
 // ==================== 彩云天气 v2.6 (HMAC-SHA256) 自动无缝接力 ====================
 const CAIYUN_SKYCON_MAP = {
   CLEAR_DAY: { wmo: 0, text: '晴' },
@@ -1258,11 +1410,11 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
   const mult = quota.ttlMult;
   const allowSoftFresh = Boolean(fresh && quota.mode === 'normal');
 
-  // 四层空间网格解耦（守住 1km 核心实况/雷达精度，外围按发布粒度降耗省额）：
-  // - 1.1km 网格 (0.01° ≈ 1.1km): 1km 实况 + 1km 2h 雷达分钟降水
-  // - 3.3km 网格 (0.03° ≈ 3.3km): 1km 模型 24h 逐小时（45 分钟缓存，与前端 24h 准点对齐无损衔接）
-  // - 5.5km 网格 (0.05° ≈ 5.5km): 15 天日预报（6 小时）
-  // - 11km 网格 (0.10° ≈ 11km): 区县级官方预警（40 分钟）+ 国控 AQI（60 分钟对齐整点）
+  // 四层空间网格解耦（严守 1km 核心实况/雷达精度，外围扩大至市辖区级共享省额）：
+  // - 1.1km 网格 (0.01° ≈ 1.1km): 1km 实况 + 1km 2h 雷达分钟降水（晴天保守按需跳过首拉）
+  // - 3.3km 网格 (0.03° ≈ 3.3km): 1km 模型 24h 逐小时（45 分钟缓存，保满 24 格准点对齐）
+  // - 16km 网格 (0.15° ≈ 16km): 市辖区级 15 天日预报（12 小时）+ 官方预警（动态 30/40/90 分钟）
+  // - 22km 网格 (0.20° ≈ 22km): 市辖区级国控 AQI（90 分钟）
   const lat1 = Math.round(lat * 100) / 100;
   const lon1 = Math.round(lon * 100) / 100;
   const key1km = `${lat1.toFixed(2)},${lon1.toFixed(2)}`;
@@ -1271,28 +1423,33 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
   const lon3 = Math.round((lon * 100) / 3) * 0.03;
   const key3km = `${lat3.toFixed(2)},${lon3.toFixed(2)}`;
 
-  const lat5 = Math.round(lat * 20) / 20;
-  const lon5 = Math.round(lon * 20) / 20;
-  const key5km = `${lat5.toFixed(2)},${lon5.toFixed(2)}`;
+  const lat15 = Math.round((lat * 100) / 15) * 0.15;
+  const lon15 = Math.round((lon * 100) / 15) * 0.15;
+  const key16km = `${lat15.toFixed(2)},${lon15.toFixed(2)}`;
 
-  const lat10 = Math.round(lat * 10) / 10;
-  const lon10 = Math.round(lon * 10) / 10;
-  const key10km = `${lat10.toFixed(2)},${lon10.toFixed(2)}`;
+  const lat20 = Math.round(lat * 5) / 5;
+  const lon20 = Math.round(lon * 5) / 5;
+  const key22km = `${lat20.toFixed(2)},${lon20.toFixed(2)}`;
 
   const obsTtl = allowSoftFresh ? QW_MANUAL_FRESH_FLOOR_MS : QW_OBS_TTL_MS * mult;
   const cachedObs = cacheGet(qwObsCache, key1km, obsTtl);
   const cachedHourly = cacheGet(qwHourlyCache, key3km, QW_HOURLY_TTL_MS * mult);
-  const cachedDaily = cacheGet(qwDailyCache, key5km, QW_DAILY_TTL_MS * mult);
-  const cachedAlerts = cacheGet(qwAlertCache, key10km, QW_ALERT_TTL_MS * mult);
-  const cachedAqi = cacheGet(qwAqiCache, key10km, QW_AQI_TTL_MS * mult);
+  const cachedDaily = cacheGet(qwDailyCache, key16km, QW_DAILY_TTL_MS * mult);
+  const cachedAqi = cacheGet(qwAqiCache, key22km, QW_AQI_TTL_MS * mult);
 
-  // 先检查 1km 雷达缓存：按上次/当前天象动态决定 active(10m) 或 eco(60m) TTL；手动刷新按 2 分钟软冷底线
+  // 先检查 1km 雷达缓存与动态预警缓存：按上次/当前天象动态决定 TTL；手动刷新按 2 分钟软冷底线
   const rawMinRec = qwMinutelyCache.get(key1km);
   const activeHint = shouldUseActiveRadar(cachedObs, cachedHourly, rawMinRec?.val);
   const minTtl = allowSoftFresh
     ? QW_MANUAL_FRESH_FLOOR_MS
     : (activeHint ? QW_MIN_ACTIVE_TTL_MS : QW_MIN_ECO_TTL_MS) * mult;
   const cachedMinutely = cacheGet(qwMinutelyCache, key1km, minTtl);
+
+  const rawAlertRec = qwAlertCache.get(key16km);
+  const hadActiveAlerts = Array.isArray(rawAlertRec?.val) && rawAlertRec.val.length > 0;
+  const alertTtl =
+    (hadActiveAlerts ? QW_ALERT_ACTIVE_TTL_MS : activeHint ? QW_ALERT_WET_TTL_MS : QW_ALERT_ECO_TTL_MS) * mult;
+  const cachedAlerts = cacheGet(qwAlertCache, key16km, alertTtl);
 
   if (cachedObs && cachedMinutely && cachedHourly && cachedDaily && cachedAlerts !== null && cachedAqi !== null) {
     return {
@@ -1381,10 +1538,10 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
     const lat3Str = lat3.toFixed(2);
     const lon3Str = lon3.toFixed(2);
     const loc3 = `${lon3Str},${lat3Str}`;
-    const lat5Str = lat5.toFixed(2);
-    const lon5Str = lon5.toFixed(2);
-    const lat10Str = lat10.toFixed(2);
-    const lon10Str = lon10.toFixed(2);
+    const lat15Str = lat15.toFixed(2);
+    const lon15Str = lon15.toFixed(2);
+    const lat20Str = lat20.toFixed(2);
+    const lon20Str = lon20.toFixed(2);
 
     let obs = cachedObs;
     let minutely = cachedMinutely;
@@ -1394,6 +1551,24 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
     let aqi = cachedAqi;
 
     const reqs = [];
+    const fetchMinutelyNow = async () => {
+      try {
+        const minRes = await fetchQWeatherJson(`/v7/minutely/5m?location=${loc1}`);
+        if (minRes?.code === '200' && Array.isArray(minRes.minutely)) {
+          minutely = {
+            summary: String(minRes.summary || '未来两小时无明显降水'),
+            points: minRes.minutely.map((p) => ({
+              fxTime: String(p.fxTime || ''),
+              precip: Number(p.precip || 0),
+            })),
+            source: 'qweather',
+          };
+          cacheSet(qwMinutelyCache, key1km, minutely);
+        }
+      } catch {
+        // ignore
+      }
+    };
 
     // 1. 1km 格点实况（0.01° ≈ 1.1km 严守精度；/weather/v1/current 优先，失败自动回退 /v7/weather/now）
     if (!obs) {
@@ -1413,25 +1588,16 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
       );
     }
 
-    // 2. 1km 2 小时 5 分钟雷达短临（0.01° ≈ 1.1km 严守精度；/v7/minutely/5m）
+    // 2. 1km 2 小时 5 分钟雷达短临（0.01° ≈ 1.1km）：
+    //    - 手动下拉刷新或已知阴雨/潜在降雨态（activeHint）直接并发首拉，零额外耗时；
+    //    - 其余情况等本轮 obs + hourly24 就绪后按极保守 6 项晴干条件决定跳过还是实拉。
+    let deferredMinutely = false;
     if (!minutely) {
-      reqs.push(
-        fetchQWeatherJson(`/v7/minutely/5m?location=${loc1}`)
-          .then((minRes) => {
-            if (minRes?.code === '200' && Array.isArray(minRes.minutely)) {
-              minutely = {
-                summary: String(minRes.summary || '未来两小时无明显降水'),
-                points: minRes.minutely.map((p) => ({
-                  fxTime: String(p.fxTime || ''),
-                  precip: Number(p.precip || 0),
-                })),
-                source: 'qweather',
-              };
-              cacheSet(qwMinutelyCache, key1km, minutely);
-            }
-          })
-          .catch(() => {})
-      );
+      if (fresh || activeHint) {
+        reqs.push(fetchMinutelyNow());
+      } else {
+        deferredMinutely = true;
+      }
     }
 
     // 3. 1km 模型 24h 逐小时（按 3.3km 共享网格复用；/weather/v1/hourly 优先，失败回退 /v7/weather/24h）
@@ -1454,29 +1620,29 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
       );
     }
 
-    // 3b. 5.5km 15 天日预报（6 小时共享缓存，优先 /v7/weather/15d，失败回退 /v7/weather/7d）
+    // 3b. 16km 市辖区级 15 天日预报（12 小时共享缓存，优先 /v7/weather/15d，失败回退 /v7/weather/7d）
     if (!daily15) {
       reqs.push(
         (async () => {
-          const loc5 = `${lon5Str},${lat5Str}`;
-          const d15 = await fetchQWeatherJson(`/v7/weather/15d?location=${loc5}`).catch(() => null);
+          const loc15 = `${lon15Str},${lat15Str}`;
+          const d15 = await fetchQWeatherJson(`/v7/weather/15d?location=${loc15}`).catch(() => null);
           let parsed = parseQwV7Daily(d15);
           if (parsed.length === 0) {
-            const d7 = await fetchQWeatherJson(`/v7/weather/7d?location=${loc5}`).catch(() => null);
+            const d7 = await fetchQWeatherJson(`/v7/weather/7d?location=${loc15}`).catch(() => null);
             parsed = parseQwV7Daily(d7);
           }
           if (parsed.length > 0) {
             daily15 = parsed;
-            cacheSet(qwDailyCache, key5km, daily15);
+            cacheSet(qwDailyCache, key16km, daily15);
           }
         })()
       );
     }
 
-    // 4. 10km 区县级官方预警（40 分钟缓存）
+    // 4. 16km 市辖区级官方预警（动态 TTL：有预警 30m / 阴雨 40m / 晴朗 90m）
     if (alerts === null) {
       reqs.push(
-        fetchQWeatherJson(`/weatheralert/v1/current/${lat10Str}/${lon10Str}`)
+        fetchQWeatherJson(`/weatheralert/v1/current/${lat15Str}/${lon15Str}`)
           .then((alertRes) => {
             const list = [];
             if (Array.isArray(alertRes?.alerts)) {
@@ -1495,16 +1661,16 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
               }
             }
             alerts = list;
-            cacheSet(qwAlertCache, key10km, alerts);
+            cacheSet(qwAlertCache, key16km, alerts);
           })
           .catch(() => {})
       );
     }
 
-    // 5. 10km 区县级国控 AQI（60 分钟缓存，对齐国控站整点更新）
+    // 5. 22km 市辖区级国控 AQI（90 分钟缓存）
     if (aqi === null) {
       reqs.push(
-        fetchQWeatherJson(`/airquality/v1/current/${lat10Str}/${lon10Str}`)
+        fetchQWeatherJson(`/airquality/v1/current/${lat20Str}/${lon20Str}`)
           .then((airRes) => {
             if (Array.isArray(airRes?.indexes)) {
               const cnIdx = airRes.indexes.find((x) => x.code === 'cn-mee') || airRes.indexes[0];
@@ -1524,7 +1690,7 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
                   no2: getPol('no2'),
                   source: 'qweather',
                 };
-                cacheSet(qwAqiCache, key10km, aqi);
+                cacheSet(qwAqiCache, key22km, aqi);
               }
             }
           })
@@ -1544,6 +1710,17 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
         if (relayed) return relayed;
       }
       return { available: false };
+    }
+
+    // 延迟雷达裁决：保守 6 项晴干条件全满足则合成标准 24 格零回波对象（0 上游消耗），否则立刻实拉 1km 雷达
+    if (deferredMinutely && !minutely) {
+      if (shouldSkipSunnyMinutely(obs, hourly24, rawMinRec?.val, Boolean(fresh))) {
+        minutely = buildEcoSkippedMinutely();
+        cacheSet(qwMinutelyCache, key1km, minutely);
+        qwMinutelyEcoSkips += 1;
+      } else {
+        await fetchMinutelyNow();
+      }
     }
 
     const finalRadarMode = shouldUseActiveRadar(obs, hourly24, minutely) ? 'active' : 'eco';
@@ -1591,6 +1768,9 @@ function cacheSet(map, key, val) {
     if (oldestKey !== undefined) map.delete(oldestKey);
   }
   map.set(key, { ts: Date.now(), val });
+  if (QW_PERSISTED_CACHE_MAPS.has(map)) {
+    qwCacheDirty = true;
+  }
 }
 
 function checkRateLimit(ip) {
@@ -1773,10 +1953,16 @@ export function createServer() {
             obs1km: qwObsCache.size,
             min1km: qwMinutelyCache.size,
             hourly3km: qwHourlyCache.size,
-            daily5km: qwDailyCache.size,
-            alert10km: qwAlertCache.size,
-            aqi10km: qwAqiCache.size,
+            daily16km: qwDailyCache.size,
+            alert16km: qwAlertCache.size,
+            aqi22km: qwAqiCache.size,
             caiyun1km: caiyunBundleCache.size,
+          },
+          qwMinutelyEcoSkips,
+          qwCacheSnapshot: {
+            restoredEntries: qwCacheRestoredEntries,
+            lastSavedAt: qwCacheLastSavedAt || null,
+            dirty: qwCacheDirty,
           },
           qwCachePolicy: {
             obs: { gridDeg: 0.01, ttlMin: QW_OBS_TTL_MS / 60000 },
@@ -1784,11 +1970,17 @@ export function createServer() {
               gridDeg: 0.01,
               activeTtlMin: QW_MIN_ACTIVE_TTL_MS / 60000,
               ecoTtlMin: QW_MIN_ECO_TTL_MS / 60000,
+              ecoSkipEnabled: true,
             },
             hourly: { gridDeg: 0.03, ttlMin: QW_HOURLY_TTL_MS / 60000 },
-            daily: { gridDeg: 0.05, ttlMin: QW_DAILY_TTL_MS / 60000 },
-            alert: { gridDeg: 0.1, ttlMin: QW_ALERT_TTL_MS / 60000 },
-            aqi: { gridDeg: 0.1, ttlMin: QW_AQI_TTL_MS / 60000 },
+            daily: { gridDeg: 0.15, ttlMin: QW_DAILY_TTL_MS / 60000 },
+            alert: {
+              gridDeg: 0.15,
+              activeTtlMin: QW_ALERT_ACTIVE_TTL_MS / 60000,
+              wetTtlMin: QW_ALERT_WET_TTL_MS / 60000,
+              ecoTtlMin: QW_ALERT_ECO_TTL_MS / 60000,
+            },
+            aqi: { gridDeg: 0.2, ttlMin: QW_AQI_TTL_MS / 60000 },
           },
         });
       }
@@ -1907,10 +2099,32 @@ export function createServer() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
+  const restored = loadQwCacheSnapshotSync();
   const srv = createServer();
+  const flushTimer = setInterval(() => {
+    if (qwCacheDirty) {
+      saveQwCacheSnapshotSync();
+    }
+  }, QW_CACHE_FLUSH_INTERVAL_MS);
+  flushTimer.unref();
+
+  let shuttingDown = false;
+  const gracefulExit = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    clearInterval(flushTimer);
+    const saved = saveQwCacheSnapshotSync();
+    persistQwQuotaStateSync();
+    console.log(`[heguang-regeo] received ${signal}, persisted ${saved} cache entries, exiting...`);
+    srv.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+  process.on('SIGTERM', () => gracefulExit('SIGTERM'));
+  process.on('SIGINT', () => gracefulExit('SIGINT'));
+
   srv.listen(PORT, HOST, () => {
     console.log(
-      `[heguang-regeo] listening on http://${HOST}:${PORT} | providers=${getProviderOrder().join(',') || 'NONE'}`
+      `[heguang-regeo] listening on http://${HOST}:${PORT} | providers=${getProviderOrder().join(',') || 'NONE'} | restoredCache=${restored}`
     );
   });
 }
