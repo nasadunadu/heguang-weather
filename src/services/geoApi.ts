@@ -471,6 +471,107 @@ export async function searchCities(query: string): Promise<RankedCityResult[]> {
   return localHits;
 }
 
+const AUTO_GEO_PROMPTED_KEY = 'hgtc_geo_auto_prompted_v1';
+const LAST_GPS_SYNC_AT_KEY = 'hgtc_last_gps_sync_at_v1';
+
+// iOS 桌面 Web App（Standalone WebClip）每次冷启动/刷新都会重置定位弹窗状态；
+// 用内存级会话标志记录「本次冷启会话中是否已获授权」，防止未点 🎯 时重复弹窗。
+let iosStandaloneSessionGranted = false;
+
+export function isIosStandalonePwa(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isIos =
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1);
+  if (!isIos) return false;
+  const navStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const mqStandalone =
+    typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches;
+  return navStandalone || mqStandalone;
+}
+
+export function markIosStandaloneGeoSessionGranted(): void {
+  iosStandaloneSessionGranted = true;
+  try {
+    localStorage.setItem(AUTO_GEO_PROMPTED_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
+
+export function readLastGpsSyncAt(): number {
+  try {
+    const raw = localStorage.getItem(LAST_GPS_SYNC_AT_KEY);
+    const n = raw ? Number(raw) : 0;
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function writeLastGpsSyncAt(ts: number): void {
+  try {
+    localStorage.setItem(LAST_GPS_SYNC_AT_KEY, String(ts));
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * 判断静默自动定位是否安全（不会在每次打开/刷新时反复弹出系统定位授权框）：
+ * - Android 原生 App：原生权限永久记住，始终放行；
+ * - iOS 桌面 Web App（Standalone）：Apple WebKit 冷启/刷新易重复弹窗，若本地已有保存城市或曾弹窗过，
+ *   除非本次运行会话已手动授权，否则绝不自动调起 geolocation（用户点右上角 🎯 仍随时可定位）；
+ * - 普通浏览器：通过 Permissions API 预检，仅在 `granted` 或首次访问尚无城市时自动定位。
+ */
+export async function canAutoLocateSilently(hasSavedLocation: boolean): Promise<boolean> {
+  if (isNativeAndroid()) return true;
+  if (typeof window === 'undefined' || !('geolocation' in navigator)) return false;
+
+  let alreadyPrompted = false;
+  try {
+    alreadyPrompted = localStorage.getItem(AUTO_GEO_PROMPTED_KEY) === '1';
+  } catch {
+    alreadyPrompted = false;
+  }
+
+  const markPrompted = () => {
+    try {
+      localStorage.setItem(AUTO_GEO_PROMPTED_KEY, '1');
+    } catch {
+      // ignore
+    }
+  };
+
+  // iOS 桌面 Web App 专项防重复弹窗（WebKit Standalone 即使 permissions 返回 granted 也可能冷启复弹）
+  if (isIosStandalonePwa()) {
+    if (iosStandaloneSessionGranted) return true;
+    if (hasSavedLocation || alreadyPrompted) return false;
+    markPrompted();
+    return true;
+  }
+
+  // 普通浏览器（含 iOS Safari 浏览器页签 / Chrome / 桌面浏览器）：预检 Permissions API
+  try {
+    if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+      const status = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+      if (status.state === 'granted') return true;
+      if (status.state === 'denied') return false;
+      // status.state === 'prompt'
+      if (hasSavedLocation || alreadyPrompted) return false;
+      markPrompted();
+      return true;
+    }
+  } catch {
+    // 部分旧版 WebKit 不支持 permissions.query('geolocation')，走下方保守策略
+  }
+
+  if (hasSavedLocation || alreadyPrompted) return false;
+  markPrompted();
+  return true;
+}
+
 /**
  * 智能收敛高精度 GPS 定位：
  * - 使用 watchPosition + maximumAge: 0 + pos.timestamp 新鲜度硬校验，

@@ -2,6 +2,13 @@
 
 所有 Web PWA、iOS Standalone 与 Android 客户端发布均以此文件与 `package.json` 版本号作为唯一真相源。
 
+## [1.4.7]
+
+### Fixed & Improved
+- **彻底解决 iOS 桌面 Web App（Standalone PWA）每次打开/刷新反复弹出定位授权框的问题**：
+  - 新增 `isIosStandalonePwa()` 与 `canAutoLocateSilently()` 静默定位守卫：iOS 桌面 Web App 在本地已有保存城市或已首访询问后，冷启动、后台重开与版本自动刷新不再主动调起 `geolocation`（实现日常打开 **0 弹窗**，直接按上次保存位置秒刷实时天气），仅在手动点右上角 🎯 定位按钮时触发授权更新。
+  - 普通浏览器同步接入 `Permissions API` 预检，仅在 `granted` 或首次访问尚无城市时自动定位，并将上次定位时间持久化到 `localStorage`（冷启 5 分钟 / 切回前台 90 秒节流）；Android 原生 App 仍保持全自动静默定位。
+
 ## [1.4.6]
 
 ### Fixed & Improved

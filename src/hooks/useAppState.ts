@@ -8,7 +8,14 @@ import {
   type CitySnapshot,
 } from '../services/cityStorage';
 import { buildFallbackBundle } from '../services/fallbackSnapshot';
-import { requestBrowserPosition, reverseGeocode } from '../services/geoApi';
+import {
+  canAutoLocateSilently,
+  markIosStandaloneGeoSessionGranted,
+  readLastGpsSyncAt,
+  requestBrowserPosition,
+  reverseGeocode,
+  writeLastGpsSyncAt,
+} from '../services/geoApi';
 import { getCachedWeatherBundle, loadExtended40Days, loadWeatherBundle } from '../services/weatherApi';
 import type { CityLocation, UserSettings, WeatherBundle } from '../types/weather';
 
@@ -192,7 +199,7 @@ export function useAppState() {
   const autoSyncedOnce = useRef(false);
   const lastWeatherSyncAtRef = useRef<number>(0);
   const lastWeatherSyncStartAtRef = useRef<number>(0);
-  const lastGpsSyncAtRef = useRef<number>(0);
+  const lastGpsSyncAtRef = useRef<number>(readLastGpsSyncAt());
   const bundlesRef = useRef<Record<string, WeatherBundle>>(bundlesById);
   bundlesRef.current = bundlesById;
   const reqSeqByIdRef = useRef<Record<string, number>>({});
@@ -484,12 +491,20 @@ export function useAppState() {
       options: { switchToGps?: boolean; forceRefreshAfter?: boolean } = {}
     ) => {
       const { switchToGps = true, forceRefreshAfter = true } = options;
+      if (silent) {
+        const hasSavedLocation = cities.some((c) => c.isCurrentGps || c.id !== DEFAULT_SEED_ID);
+        const allowSilent = await canAutoLocateSilently(hasSavedLocation);
+        if (!allowSilent) return;
+      }
       setLocating(true);
       if (!silent) setGeoNotice(null);
       try {
         const pos = await requestBrowserPosition();
         const place = await reverseGeocode(pos.lat, pos.lon, settings.amapKey, pos.accuracy);
-        lastGpsSyncAtRef.current = Date.now();
+        const syncedAt = Date.now();
+        lastGpsSyncAtRef.current = syncedAt;
+        writeLastGpsSyncAt(syncedAt);
+        markIosStandaloneGeoSessionGranted();
         const gpsCity: CityLocation = {
           id: 'gps-current',
           name: place.name,
@@ -558,14 +573,19 @@ export function useAppState() {
     [activeCityId, cities, fetchCityBundle, settings.amapKey]
   );
 
-  // 打开页面即同步当前地理位置 + 刷新最新天气（静默不弹窗；若来自他人分享链接则保留分享城市）
+  // 打开页面即刷新最新天气；静默定位受权限与持久化冷却守卫保护，避免 iOS Web App 每次打开反复弹窗
   useEffect(() => {
     if (autoSyncedOnce.current) return;
     autoSyncedOnce.current = true;
     const hasSharedUrl = Boolean(parseSharedCitiesFromUrl());
     void fetchCityBundle(activeCity, true, true);
     if (!hasSharedUrl) {
-      void locateCurrentPosition(true, { switchToGps: true, forceRefreshAfter: true });
+      const hasSavedLocation = cities.some((c) => c.isCurrentGps || c.id !== DEFAULT_SEED_ID);
+      const lastGps = Math.max(lastGpsSyncAtRef.current, readLastGpsSyncAt());
+      const coldGpsCooldownMs = 5 * 60 * 1000;
+      if (!hasSavedLocation || Date.now() - lastGps >= coldGpsCooldownMs) {
+        void locateCurrentPosition(true, { switchToGps: true, forceRefreshAfter: true });
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -577,7 +597,7 @@ export function useAppState() {
     [activeCity, fetchCityBundle]
   );
 
-  // 前台恢复自动同步最新天气与所在地理位置（iPhone 桌面 PWA / 浏览器切回前台即刷新，45 秒节流防抖）
+  // 前台恢复自动同步最新天气；静默定位叠加持久化节流与防重复弹窗守卫
   useEffect(() => {
     const syncOnResume = () => {
       if (document.visibilityState !== 'visible') return;
@@ -585,8 +605,9 @@ export function useAppState() {
       if (now - lastWeatherSyncAtRef.current >= 45 * 1000) {
         void fetchCityBundle(activeCity, true, true);
       }
+      const lastGps = Math.max(lastGpsSyncAtRef.current, readLastGpsSyncAt());
       const shouldRelocate =
-        now - lastGpsSyncAtRef.current >= 90 * 1000 &&
+        now - lastGps >= 90 * 1000 &&
         (activeCity.isCurrentGps || cities.some((c) => c.isCurrentGps));
       if (shouldRelocate) {
         void locateCurrentPosition(true, {

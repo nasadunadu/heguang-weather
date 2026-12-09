@@ -1,7 +1,7 @@
 import { isNativeAndroid, isNativeApp } from '../services/nativeBridge';
 
-export const APP_VERSION = '1.4.6';
-export const SW_SHELL_CACHE = 'hgtc-shell-v54';
+export const APP_VERSION = '1.4.7';
+export const SW_SHELL_CACHE = 'hgtc-shell-v55';
 export const APP_BUILD_ID =
   typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : `${APP_VERSION}-${SW_SHELL_CACHE}-dev`;
 

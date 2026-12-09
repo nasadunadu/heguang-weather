@@ -84,6 +84,10 @@ const FEISHU_ALERT_FILE = (
 ).trim();
 const ENV_FEISHU_WEBHOOK_URL = (process.env.FEISHU_WEBHOOK_URL || '').trim();
 const ENV_FEISHU_WEBHOOK_SECRET = (process.env.FEISHU_WEBHOOK_SECRET || '').trim();
+const ENV_FEISHU_APP_ID = (process.env.FEISHU_APP_ID || '').trim();
+const ENV_FEISHU_APP_SECRET = (process.env.FEISHU_APP_SECRET || '').trim();
+const ENV_FEISHU_RECEIVE_ID = (process.env.FEISHU_RECEIVE_ID || '').trim();
+const ENV_FEISHU_RECEIVE_ID_TYPE = (process.env.FEISHU_RECEIVE_ID_TYPE || 'open_id').trim();
 const STATS_MAX_FILE_BYTES = 50 * 1024 * 1024;
 const TELEMETRY_EVENTS = new Set([
   'dl_view',
@@ -231,20 +235,35 @@ function persistQwQuotaState() {
 function loadFeishuConfig() {
   let webhookUrl = ENV_FEISHU_WEBHOOK_URL;
   let secret = ENV_FEISHU_WEBHOOK_SECRET;
-  if (!webhookUrl && FEISHU_ALERT_FILE) {
+  let appId = ENV_FEISHU_APP_ID;
+  let appSecret = ENV_FEISHU_APP_SECRET;
+  let receiveId = ENV_FEISHU_RECEIVE_ID;
+  let receiveIdType = ENV_FEISHU_RECEIVE_ID_TYPE || 'open_id';
+
+  if (FEISHU_ALERT_FILE) {
     try {
       const raw = fsSync.readFileSync(FEISHU_ALERT_FILE, 'utf8');
       const parsed = JSON.parse(raw);
-      if (typeof parsed?.webhookUrl === 'string') webhookUrl = parsed.webhookUrl.trim();
-      if (typeof parsed?.secret === 'string') secret = parsed.secret.trim();
+      if (!appId && typeof parsed?.appId === 'string') appId = parsed.appId.trim();
+      if (!appSecret && typeof parsed?.appSecret === 'string') appSecret = parsed.appSecret.trim();
+      if (!receiveId && typeof parsed?.receiveId === 'string') receiveId = parsed.receiveId.trim();
+      if (typeof parsed?.receiveIdType === 'string' && parsed.receiveIdType.trim()) {
+        receiveIdType = parsed.receiveIdType.trim();
+      }
+      if (!webhookUrl && typeof parsed?.webhookUrl === 'string') webhookUrl = parsed.webhookUrl.trim();
+      if (!secret && typeof parsed?.secret === 'string') secret = parsed.secret.trim();
     } catch {
       // not configured yet
     }
   }
-  if (!/^https:\/\/open\.(feishu\.cn|larksuite\.com)\/open-apis\/bot\/v2\/hook\/[A-Za-z0-9_-]+$/.test(webhookUrl)) {
-    return null;
+
+  if (appId && appSecret && receiveId && /^(open_id|chat_id|user_id|union_id)$/.test(receiveIdType)) {
+    return { mode: 'app', appId, appSecret, receiveId, receiveIdType };
   }
-  return { webhookUrl, secret };
+  if (/^https:\/\/open\.(feishu\.cn|larksuite\.com)\/open-apis\/bot\/v2\/hook\/[A-Za-z0-9_-]+$/.test(webhookUrl)) {
+    return { mode: 'webhook', webhookUrl, secret };
+  }
+  return null;
 }
 
 async function sendFeishuAlert(title, lines) {
@@ -252,17 +271,50 @@ async function sendFeishuAlert(title, lines) {
   if (!cfg) return { ok: false, reason: 'feishu_not_configured' };
 
   const text = [title, ...lines].join('\n');
-  const body = { msg_type: 'text', content: { text } };
-  if (cfg.secret) {
-    const ts = String(Math.floor(Date.now() / 1000));
-    body.timestamp = ts;
-    body.sign = crypto
-      .createHmac('sha256', `${ts}\n${cfg.secret}`)
-      .update('')
-      .digest('base64');
-  }
 
   try {
+    if (cfg.mode === 'app') {
+      const tokenRes = await fetch('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify({ app_id: cfg.appId, app_secret: cfg.appSecret }),
+        signal: AbortSignal.timeout(5000),
+      });
+      const tokenJson = await tokenRes.json().catch(() => ({}));
+      const tenantToken = typeof tokenJson?.tenant_access_token === 'string' ? tokenJson.tenant_access_token : '';
+      if (!tokenRes.ok || !tenantToken) {
+        return { ok: false, stage: 'token', status: tokenRes.status, code: tokenJson?.code ?? null };
+      }
+      const msgRes = await fetch(
+        `https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=${encodeURIComponent(cfg.receiveIdType)}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            Authorization: `Bearer ${tenantToken}`,
+          },
+          body: JSON.stringify({
+            receive_id: cfg.receiveId,
+            msg_type: 'text',
+            content: JSON.stringify({ text }),
+          }),
+          signal: AbortSignal.timeout(5000),
+        }
+      );
+      const msgJson = await msgRes.json().catch(() => ({}));
+      const ok = msgRes.ok && msgJson?.code === 0;
+      return { ok, mode: 'app', status: msgRes.status, code: msgJson?.code ?? null };
+    }
+
+    const body = { msg_type: 'text', content: { text } };
+    if (cfg.secret) {
+      const ts = String(Math.floor(Date.now() / 1000));
+      body.timestamp = ts;
+      body.sign = crypto
+        .createHmac('sha256', `${ts}\n${cfg.secret}`)
+        .update('')
+        .digest('base64');
+    }
     const res = await fetch(cfg.webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -271,7 +323,7 @@ async function sendFeishuAlert(title, lines) {
     });
     const data = await res.json().catch(() => ({}));
     const ok = res.ok && (data.code === 0 || data.StatusCode === 0);
-    return { ok, status: res.status, code: data.code ?? data.StatusCode ?? null };
+    return { ok, mode: 'webhook', status: res.status, code: data.code ?? data.StatusCode ?? null };
   } catch (err) {
     return { ok: false, reason: err instanceof Error ? err.message : 'network_error' };
   }
