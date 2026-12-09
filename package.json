@@ -48,7 +48,7 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^6.2.4",
+    "@capacitor/cli": "^9.1.0",
     "@tailwindcss/vite": "^4.1.4",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.1.2",
