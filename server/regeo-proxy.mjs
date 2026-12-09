@@ -82,6 +82,13 @@ const STATS_DIR = (process.env.STATS_DIR || path.join(path.dirname(fileURLToPath
 const FEISHU_ALERT_FILE = (
   process.env.FEISHU_ALERT_FILE || path.join(path.dirname(fileURLToPath(import.meta.url)), 'feishu-alert.json')
 ).trim();
+const CAIYUN_SECRET_FILE = (
+  process.env.CAIYUN_SECRET_FILE || path.join(path.dirname(fileURLToPath(import.meta.url)), 'caiyun-secret.json')
+).trim();
+const ENV_CAIYUN_APP_KEY = (process.env.CAIYUN_APP_KEY || '').trim();
+const ENV_CAIYUN_APP_SECRET = (process.env.CAIYUN_APP_SECRET || '').trim();
+const CAIYUN_BUNDLE_TTL_MS = 10 * 60 * 1000;      // 彩云 1km 接力整合缓存：10 分钟（手动刷新 2 分钟软冷）
+const QW_UPSTREAM_LIMIT_COOLDOWN_MS = 5 * 60 * 1000; // 和风上游报 402/429 时短暂切彩云接力 5 分钟后自动探测恢复
 const ENV_FEISHU_WEBHOOK_URL = (process.env.FEISHU_WEBHOOK_URL || '').trim();
 const ENV_FEISHU_WEBHOOK_SECRET = (process.env.FEISHU_WEBHOOK_SECRET || '').trim();
 const ENV_FEISHU_APP_ID = (process.env.FEISHU_APP_ID || '').trim();
@@ -176,13 +183,17 @@ const qwDailyCache = new Map();     // 0.05° (~5.5km) 15天日预报
 const qwAlertCache = new Map();     // 0.10° (~11km) 区县级官方预警
 const qwAqiCache = new Map();       // 0.10° (~11km) 区县级国控 AQI
 const qwInflight = new Map();
+const caiyunBundleCache = new Map(); // 0.01° (~1.1km) 彩云 1km 接力缓存（独立存储，不污染和风 15 天日预报缓存）
+const caiyunInflight = new Map();
 const rateMap = new Map();
 
-// 按北京时间自然日统计穿透到和风的上游请求量（仅有人访问且未命中缓存时计数，并跨重启持久化）
+// 按北京时间自然日统计穿透到和风与彩云接力的上游请求量（仅有人访问且未命中缓存时计数，并跨重启持久化）
 let qwQuotaDay = '';
 let qwDailyCalls = 0;
+let caiyunDailyCalls = 0;
 let qwAlertsSent = { throttle: false, hard: false, upstreamLimit: false };
 let qwQuotaLoaded = false;
+let lastQwUpstreamLimitAt = 0;
 
 function getBjDayKey() {
   return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
@@ -202,6 +213,9 @@ function ensureQwQuotaDay() {
       if (saved && saved.day === today) {
         qwQuotaDay = today;
         qwDailyCalls = Number.isFinite(Number(saved.calls)) ? Math.max(0, Math.floor(Number(saved.calls))) : 0;
+        caiyunDailyCalls = Number.isFinite(Number(saved.caiyunCalls))
+          ? Math.max(0, Math.floor(Number(saved.caiyunCalls)))
+          : 0;
         qwAlertsSent = {
           throttle: Boolean(saved.alerts?.throttle),
           hard: Boolean(saved.alerts?.hard),
@@ -215,6 +229,7 @@ function ensureQwQuotaDay() {
   if (qwQuotaDay !== today) {
     qwQuotaDay = today;
     qwDailyCalls = 0;
+    caiyunDailyCalls = 0;
     qwAlertsSent = { throttle: false, hard: false, upstreamLimit: false };
   }
   return today;
@@ -224,12 +239,44 @@ function persistQwQuotaState() {
   const payload = JSON.stringify({
     day: qwQuotaDay,
     calls: qwDailyCalls,
+    caiyunCalls: caiyunDailyCalls,
     alerts: qwAlertsSent,
   });
   void fs
     .mkdir(STATS_DIR, { recursive: true })
     .then(() => fs.writeFile(getQwQuotaFilePath(), payload, 'utf8'))
     .catch(() => {});
+}
+
+function recordCaiyunRelayCall() {
+  ensureQwQuotaDay();
+  caiyunDailyCalls += 1;
+  persistQwQuotaState();
+}
+
+function loadCaiyunConfig() {
+  let appKey = ENV_CAIYUN_APP_KEY;
+  let appSecret = ENV_CAIYUN_APP_SECRET;
+  let authMode = 'v3_signature';
+
+  if (CAIYUN_SECRET_FILE) {
+    try {
+      const raw = fsSync.readFileSync(CAIYUN_SECRET_FILE, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (!appKey && typeof parsed?.appKey === 'string') appKey = parsed.appKey.trim();
+      if (!appSecret && typeof parsed?.appSecret === 'string') appSecret = parsed.appSecret.trim();
+      if (typeof parsed?.authMode === 'string' && parsed.authMode.trim()) {
+        authMode = parsed.authMode.trim();
+      }
+    } catch {
+      // not configured yet
+    }
+  }
+
+  if (appKey && appSecret) {
+    return { appKey, appSecret, authMode };
+  }
+  return null;
 }
 
 function loadFeishuConfig() {
@@ -345,20 +392,26 @@ function maybeNotifyQwQuota(triggerKind, extra = '') {
     if (qwAlertsSent.hard) return;
     qwAlertsSent.hard = true;
     persistQwQuotaState();
+    const hasCaiyun = Boolean(loadCaiyunConfig());
     void sendFeishuAlert('【和光天气 · 和风配额顶格告警】已达每日硬上限', [
       `当前调用：${qwDailyCalls} / ${QW_DAILY_HARD_LIMIT}（100% 顶格）`,
       `缓存网格：实况 ${qwObsCache.size} · 逐时 ${qwHourlyCache.size} · 15天 ${qwDailyCache.size}`,
-      '系统动作：已自动切入保护模式（优先命中已有网格缓存，新点位由前端 Open-Meteo 兜底）。',
-      '待决策：请决定是否付费扩容和风配额，或调整缓存策略 / 更换数据源。',
+      hasCaiyun
+        ? '系统动作：已自动切入彩云 1km 引擎无缝接力（优先命中已有和风缓存，新点位由彩云 1km 实况/24h/预警/AQI 承接）。'
+        : '系统动作：已自动切入保护模式（优先命中已有网格缓存，新点位由前端 Open-Meteo 兜底）。',
+      '待决策：请决定是否扩容和风配额，或继续由彩云无缝接力。',
     ]);
   } else if (triggerKind === 'upstreamLimit') {
     if (qwAlertsSent.upstreamLimit) return;
     qwAlertsSent.upstreamLimit = true;
     persistQwQuotaState();
+    const hasCaiyun = Boolean(loadCaiyunConfig());
     void sendFeishuAlert('【和光天气 · 和风上游限流告警】平台返回配额/欠费错误', [
       `上游响应：HTTP ${extra || '402/429'}`,
       `本地计数：${qwDailyCalls} / ${QW_DAILY_HARD_LIMIT}`,
-      '待决策：和风平台侧可能已触达额度上限或账单限制，请检查控制台决定是否扩容或切源。',
+      hasCaiyun
+        ? '系统动作：已自动切入彩云 1km 引擎无缝接力，保障用户无感访问。'
+        : '待决策：和风平台侧可能已触达额度上限或账单限制，请检查控制台决定是否扩容或切源。',
     ]);
   }
 }
@@ -690,6 +743,7 @@ async function fetchQWeatherJson(path) {
   });
   if (!res.ok) {
     if (res.status === 402 || res.status === 429) {
+      lastQwUpstreamLimitAt = Date.now();
       maybeNotifyQwQuota('upstreamLimit', String(res.status));
     }
     return null;
@@ -867,8 +921,336 @@ function shouldUseActiveRadar(obs, hourly24, prevMinutely) {
   return false;
 }
 
+// ==================== 彩云天气 v2.6 (HMAC-SHA256) 自动无缝接力 ====================
+const CAIYUN_SKYCON_MAP = {
+  CLEAR_DAY: { wmo: 0, text: '晴' },
+  CLEAR_NIGHT: { wmo: 0, text: '晴' },
+  PARTLY_CLOUDY_DAY: { wmo: 2, text: '多云' },
+  PARTLY_CLOUDY_NIGHT: { wmo: 2, text: '多云' },
+  CLOUDY: { wmo: 3, text: '阴' },
+  LIGHT_HAZE: { wmo: 45, text: '轻度雾霾' },
+  MODERATE_HAZE: { wmo: 45, text: '中度雾霾' },
+  HEAVY_HAZE: { wmo: 45, text: '重度雾霾' },
+  FOG: { wmo: 45, text: '雾' },
+  DUST: { wmo: 45, text: '浮尘' },
+  SAND: { wmo: 45, text: '沙尘' },
+  LIGHT_RAIN: { wmo: 61, text: '小雨' },
+  MODERATE_RAIN: { wmo: 63, text: '中雨' },
+  HEAVY_RAIN: { wmo: 65, text: '大雨' },
+  STORM_RAIN: { wmo: 65, text: '暴雨' },
+  LIGHT_SNOW: { wmo: 71, text: '小雪' },
+  MODERATE_SNOW: { wmo: 73, text: '中雪' },
+  HEAVY_SNOW: { wmo: 75, text: '大雪' },
+  STORM_SNOW: { wmo: 75, text: '暴雪' },
+  WIND: { wmo: 2, text: '大风' },
+};
+
+export function caiyunSkyconToWmo(skycon) {
+  return CAIYUN_SKYCON_MAP[String(skycon || '').toUpperCase()] || { wmo: 2, text: '多云' };
+}
+
+function decodeCaiyunAlertLevel(codeRaw) {
+  const code = String(codeRaw || '').trim();
+  const tail = code.slice(-2);
+  if (tail === '01') return 'blue';
+  if (tail === '02') return 'yellow';
+  if (tail === '03') return 'orange';
+  if (tail === '04') return 'red';
+  return '';
+}
+
+export function parseCaiyunWeather(json) {
+  const result = json?.result;
+  if (!result || json?.status !== 'ok') return null;
+
+  // 1. 1km 实况 (realtime)
+  let obs = null;
+  const rt = result.realtime;
+  if (rt && rt.status === 'ok' && Number.isFinite(Number(rt.temperature))) {
+    const temp = +Number(rt.temperature).toFixed(1);
+    const apparentRaw = Number(rt.apparent_temperature);
+    const apparent = Number.isFinite(apparentRaw) ? +apparentRaw.toFixed(1) : temp;
+    const windSpeedRaw = Number(rt.wind?.speed);
+    const windDirRaw = Number(rt.wind?.direction);
+    const pressureRaw = Number(rt.pressure);
+    const pressure = Number.isFinite(pressureRaw)
+      ? +(pressureRaw > 2000 ? pressureRaw / 100 : pressureRaw).toFixed(1)
+      : null;
+    const localPrecip = rt.precipitation?.local;
+    const intensityRaw = localPrecip?.status === 'ok' ? Number(localPrecip.intensity) : 0;
+    const precip = Number.isFinite(intensityRaw) ? +Math.max(0, intensityRaw).toFixed(2) : 0;
+    const sky = caiyunSkyconToWmo(rt.skycon);
+    const obsTime =
+      typeof json.server_time === 'number' && Number.isFinite(json.server_time)
+        ? new Date(json.server_time * 1000).toISOString()
+        : new Date().toISOString();
+    obs = {
+      temp,
+      apparent,
+      humidity: toPercent(rt.humidity),
+      windSpeed: Number.isFinite(windSpeedRaw) ? +Math.max(0, windSpeedRaw).toFixed(1) : null,
+      windGust: null,
+      windDir: Number.isFinite(windDirRaw) ? Math.round(windDirRaw) : null,
+      pressure,
+      cloud: toPercent(rt.cloudrate),
+      precip,
+      wmoCode: sky.wmo,
+      text: sky.text,
+      obsTime,
+      resolutionKm: 1,
+    };
+  }
+
+  // 2. 24h 逐时 (hourly)
+  const hourly24 = [];
+  const hObj = result.hourly;
+  if (hObj && hObj.status === 'ok' && Array.isArray(hObj.temperature)) {
+    const temps = hObj.temperature;
+    const skycons = Array.isArray(hObj.skycon) ? hObj.skycon : [];
+    const precips = Array.isArray(hObj.precipitation) ? hObj.precipitation : [];
+    const hums = Array.isArray(hObj.humidity) ? hObj.humidity : [];
+    const winds = Array.isArray(hObj.wind) ? hObj.wind : [];
+    const count = Math.min(24, temps.length);
+    for (let i = 0; i < count; i++) {
+      const tItem = temps[i];
+      const tempVal = Number(tItem?.value);
+      if (!Number.isFinite(tempVal) || typeof tItem?.datetime !== 'string') continue;
+      const pItem = precips[i];
+      const hItem = hums[i];
+      const wItem = winds[i];
+      const sItem = skycons[i];
+      const sky = caiyunSkyconToWmo(sItem?.value);
+      const precipRaw = Number(pItem?.value);
+      const probRaw = Number(pItem?.probability);
+      const windSpeedRaw = Number(wItem?.speed);
+      const windDirRaw = Number(wItem?.direction);
+      hourly24.push({
+        time: tItem.datetime.slice(0, 16),
+        temp: +tempVal.toFixed(1),
+        humidity: toPercent(hItem?.value),
+        wind: Number.isFinite(windSpeedRaw) ? +Math.max(0, windSpeedRaw).toFixed(1) : null,
+        windDir: Number.isFinite(windDirRaw) ? Math.round(windDirRaw) : null,
+        precip: Number.isFinite(precipRaw) ? +Math.max(0, precipRaw).toFixed(2) : 0,
+        prob: Number.isFinite(probRaw) ? Math.round(Math.max(0, Math.min(100, probRaw))) : 0,
+        wmoCode: sky.wmo,
+        text: sky.text,
+      });
+    }
+  }
+
+  // 3. 日预报 (daily，当前档返回 3 天，由前端/和风缓存平滑补齐 4–15 天)
+  const daily15 = [];
+  const dObj = result.daily;
+  if (dObj && dObj.status === 'ok' && Array.isArray(dObj.temperature)) {
+    const dTemps = dObj.temperature;
+    const dDaySky = Array.isArray(dObj.skycon_08h_20h) ? dObj.skycon_08h_20h : [];
+    const dNightSky = Array.isArray(dObj.skycon_20h_32h) ? dObj.skycon_20h_32h : [];
+    const dAllSky = Array.isArray(dObj.skycon) ? dObj.skycon : [];
+    const dPrecips = Array.isArray(dObj.precipitation) ? dObj.precipitation : [];
+    const dWinds = Array.isArray(dObj.wind) ? dObj.wind : [];
+    const dHums = Array.isArray(dObj.humidity) ? dObj.humidity : [];
+    const dAstros = Array.isArray(dObj.astro) ? dObj.astro : [];
+    const dUvs = Array.isArray(dObj.life_index?.ultraviolet) ? dObj.life_index.ultraviolet : [];
+    for (let i = 0; i < dTemps.length; i++) {
+      const dt = dTemps[i];
+      const date = typeof dt?.date === 'string' ? dt.date.slice(0, 10) : '';
+      const tmax = Number(dt?.max);
+      const tmin = Number(dt?.min);
+      if (!date || !Number.isFinite(tmax) || !Number.isFinite(tmin)) continue;
+      const daySky = caiyunSkyconToWmo(dDaySky[i]?.value || dAllSky[i]?.value);
+      const nightSky = caiyunSkyconToWmo(dNightSky[i]?.value || dAllSky[i]?.value || dDaySky[i]?.value);
+      const avgRate = Number(dPrecips[i]?.avg);
+      const precip = Number.isFinite(avgRate) ? +Math.max(0, avgRate * 24).toFixed(1) : 0;
+      const probRaw = Number(dPrecips[i]?.probability);
+      const isRainCode = (daySky.wmo >= 51 && daySky.wmo <= 67) || (daySky.wmo >= 80 && daySky.wmo <= 99);
+      const prob = Number.isFinite(probRaw)
+        ? Math.round(Math.max(0, Math.min(100, probRaw)))
+        : precip >= 10
+          ? 85
+          : precip >= 3
+            ? 72
+            : precip >= 0.5
+              ? 58
+              : isRainCode
+                ? 45
+                : 12;
+      const windSpeedRaw = Number(dWinds[i]?.max?.speed);
+      const windDirRaw = Number(dWinds[i]?.max?.direction);
+      const uvRaw = Number(dUvs[i]?.index);
+      const hum = toPercent(dHums[i]?.avg);
+      const sunrise = typeof dAstros[i]?.sunrise?.time === 'string' ? dAstros[i].sunrise.time.slice(0, 5) : '06:30';
+      const sunset = typeof dAstros[i]?.sunset?.time === 'string' ? dAstros[i].sunset.time.slice(0, 5) : '18:00';
+      daily15.push({
+        date,
+        tmax: +tmax.toFixed(1),
+        tmin: +tmin.toFixed(1),
+        code: daySky.wmo,
+        nightCode: nightSky.wmo,
+        precip,
+        prob,
+        windMax: Number.isFinite(windSpeedRaw) ? +Math.max(0, windSpeedRaw).toFixed(1) : 8,
+        windDir: Number.isFinite(windDirRaw) ? Math.round(windDirRaw) : 90,
+        uvMax: Number.isFinite(uvRaw) ? +Math.max(0, uvRaw).toFixed(1) : 4,
+        humidity: hum ?? 60,
+        sunrise: sunrise.length === 5 ? sunrise : '06:30',
+        sunset: sunset.length === 5 ? sunset : '18:00',
+      });
+    }
+  }
+
+  // 4. 官方预警 (alert.content)
+  const alerts = [];
+  if (Array.isArray(result.alert?.content)) {
+    for (const a of result.alert.content.slice(0, 3)) {
+      const title = String(a?.title || a?.source || '').trim();
+      const text = String(a?.description || '').trim();
+      if (!title) continue;
+      const pubTs = Number(a?.pubtimestamp);
+      alerts.push({
+        id: String(a?.alertId || Math.random()),
+        title,
+        level: decodeCaiyunAlertLevel(a?.code),
+        typeName: String(a?.source || '').trim(),
+        text,
+        pubTime: Number.isFinite(pubTs) && pubTs > 0 ? new Date(pubTs * 1000).toISOString() : '',
+      });
+    }
+  }
+
+  // 5. 国控 AQI (realtime.air_quality)
+  let aqi = null;
+  const aq = rt?.air_quality;
+  if (aq && Number.isFinite(Number(aq.aqi?.chn))) {
+    const numOrNull = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+    aqi = {
+      cnAqi: Math.round(Number(aq.aqi.chn)),
+      category: String(aq.description?.chn || ''),
+      pm25: numOrNull(aq.pm25),
+      pm10: numOrNull(aq.pm10),
+      ozone: numOrNull(aq.o3),
+      no2: numOrNull(aq.no2),
+      source: 'caiyun',
+    };
+  }
+
+  if (!obs && hourly24.length === 0) return null;
+  return { obs, hourly24, daily15, alerts, aqi };
+}
+
+async function fetchCaiyunWeather(lat, lon) {
+  const cfg = loadCaiyunConfig();
+  if (!cfg) return null;
+  const gcj = wgs84ToGcj02(lat, lon);
+  const lonStr = gcj.lon.toFixed(2);
+  const latStr = gcj.lat.toFixed(2);
+  const apiPath = `/v2.6/${cfg.appKey}/${lonStr},${latStr}/weather`;
+  const qs = 'alert=true&dailysteps=7&hourlysteps=24';
+  const nonce = crypto.randomBytes(12).toString('hex');
+  const ts = String(Math.floor(Date.now() / 1000));
+  const msg = `GET:${apiPath}:${qs}:${cfg.appKey}:${nonce}:${ts}`;
+  // URL-safe Base64（保留 '=' 填充，与彩云 v3 HMAC-SHA256 验签规范一致）
+  const sig = crypto
+    .createHmac('sha256', cfg.appSecret)
+    .update(msg)
+    .digest('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+
+  recordCaiyunRelayCall();
+  try {
+    const res = await fetch(`https://api.caiyunapp.com${apiPath}?${qs}`, {
+      headers: {
+        'x-cy-app-key': cfg.appKey,
+        'x-cy-nonce': nonce,
+        'x-cy-timestamp': ts,
+        'x-cy-signature': sig,
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return parseCaiyunWeather(json);
+  } catch {
+    return null;
+  }
+}
+
+async function queryCaiyunRelay(lat1, lon1, key1km, allowSoftFresh, fallbackParts = {}) {
+  const cfg = loadCaiyunConfig();
+  if (!cfg) return null;
+
+  const ttl = allowSoftFresh ? QW_MANUAL_FRESH_FLOOR_MS : CAIYUN_BUNDLE_TTL_MS;
+  const cachedCy = cacheGet(caiyunBundleCache, key1km, ttl);
+  if (cachedCy) {
+    const daily15 =
+      Array.isArray(fallbackParts.cachedDaily) && fallbackParts.cachedDaily.length >= 7
+        ? fallbackParts.cachedDaily
+        : cachedCy.daily15;
+    return {
+      available: true,
+      obs: cachedCy.obs,
+      minutely: null,
+      alerts: cachedCy.alerts,
+      hourly24: cachedCy.hourly24,
+      daily15,
+      aqi: cachedCy.aqi ?? fallbackParts.cachedAqi ?? null,
+      gridMeta: {
+        provider: 'caiyun',
+        resolutionKm: 1,
+        gridLat: lat1,
+        gridLon: lon1,
+        radarMode: 'eco',
+        quotaMode: fallbackParts.quotaMode || 'relay',
+      },
+      cached: true,
+    };
+  }
+
+  if (caiyunInflight.has(key1km)) {
+    return caiyunInflight.get(key1km);
+  }
+
+  const relayTask = (async () => {
+    const parsed = await fetchCaiyunWeather(lat1, lon1);
+    if (!parsed) return null;
+    cacheSet(caiyunBundleCache, key1km, parsed);
+    const daily15 =
+      Array.isArray(fallbackParts.cachedDaily) && fallbackParts.cachedDaily.length >= 7
+        ? fallbackParts.cachedDaily
+        : parsed.daily15;
+    return {
+      available: true,
+      obs: parsed.obs,
+      minutely: null,
+      alerts: parsed.alerts,
+      hourly24: parsed.hourly24,
+      daily15,
+      aqi: parsed.aqi ?? fallbackParts.cachedAqi ?? null,
+      gridMeta: {
+        provider: 'caiyun',
+        resolutionKm: 1,
+        gridLat: lat1,
+        gridLon: lon1,
+        radarMode: 'eco',
+        quotaMode: fallbackParts.quotaMode || 'relay',
+      },
+      cached: false,
+    };
+  })().finally(() => {
+    caiyunInflight.delete(key1km);
+  });
+
+  caiyunInflight.set(key1km, relayTask);
+  return relayTask;
+}
+
 async function queryQWeatherBundle(lat, lon, fresh = false) {
-  if (!QWEATHER_KEY || !QWEATHER_HOST || outOfChina(lat, lon)) {
+  if (outOfChina(lat, lon)) {
+    return { available: false };
+  }
+  const hasQWeather = Boolean(QWEATHER_KEY && QWEATHER_HOST);
+  const hasCaiyun = Boolean(loadCaiyunConfig());
+  if (!hasQWeather && !hasCaiyun) {
     return { available: false };
   }
 
@@ -922,6 +1304,7 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
       daily15: cachedDaily,
       aqi: cachedAqi,
       gridMeta: {
+        provider: 'qweather',
         resolutionKm: cachedObs.resolutionKm ?? 1,
         gridLat: lat1,
         gridLon: lon1,
@@ -932,28 +1315,59 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
     };
   }
 
-  // 若触发硬熔断，不发起任何新上游请求，仅返回已缓存数据（或优雅降级）
-  if (quota.mode === 'guarded') {
-    if (cachedObs || (cachedHourly && cachedHourly.length > 0)) {
+  // 若和风触发硬熔断、上游 402/429 冷却中或未配置和风：优先命中已有和风实况缓存，未命中则无缝切彩云 1km 接力
+  const qwInUpstreamCooldown = Date.now() - lastQwUpstreamLimitAt < QW_UPSTREAM_LIMIT_COOLDOWN_MS;
+  if (!hasQWeather || quota.mode === 'guarded' || qwInUpstreamCooldown) {
+    if (cachedObs) {
       return {
         available: true,
-        obs: cachedObs ?? null,
+        obs: cachedObs,
         minutely: cachedMinutely ? { ...cachedMinutely, gridKm: 1, radarMode: 'eco' } : null,
         alerts: cachedAlerts ?? [],
         hourly24: cachedHourly ?? [],
         daily15: cachedDaily ?? [],
         aqi: cachedAqi ?? null,
         gridMeta: {
-          resolutionKm: cachedObs?.resolutionKm ?? 1,
+          provider: 'qweather',
+          resolutionKm: cachedObs.resolutionKm ?? 1,
           gridLat: lat1,
           gridLon: lon1,
           radarMode: 'eco',
-          quotaMode: 'guarded',
+          quotaMode: quota.mode,
         },
         cached: true,
       };
     }
-    return { available: false, quotaGuarded: true };
+    if (hasCaiyun) {
+      const relayed = await queryCaiyunRelay(lat1, lon1, key1km, allowSoftFresh, {
+        cachedDaily,
+        cachedAlerts,
+        cachedAqi,
+        quotaMode: quota.mode === 'guarded' ? 'guarded' : 'relay',
+      });
+      if (relayed) return relayed;
+    }
+    if (cachedHourly && cachedHourly.length > 0) {
+      return {
+        available: true,
+        obs: null,
+        minutely: cachedMinutely ? { ...cachedMinutely, gridKm: 1, radarMode: 'eco' } : null,
+        alerts: cachedAlerts ?? [],
+        hourly24: cachedHourly,
+        daily15: cachedDaily ?? [],
+        aqi: cachedAqi ?? null,
+        gridMeta: {
+          provider: 'qweather',
+          resolutionKm: 1,
+          gridLat: lat1,
+          gridLon: lon1,
+          radarMode: 'eco',
+          quotaMode: quota.mode,
+        },
+        cached: true,
+      };
+    }
+    return { available: false, quotaGuarded: quota.mode === 'guarded' };
   }
 
   if (qwInflight.has(key1km)) {
@@ -1120,6 +1534,15 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
 
     await Promise.all(reqs);
     if (!obs && !(hourly24 && hourly24.length > 0)) {
+      if (hasCaiyun) {
+        const relayed = await queryCaiyunRelay(lat1, lon1, key1km, allowSoftFresh, {
+          cachedDaily: daily15 ?? cachedDaily,
+          cachedAlerts: alerts ?? cachedAlerts,
+          cachedAqi: aqi ?? cachedAqi,
+          quotaMode: 'relay',
+        });
+        if (relayed) return relayed;
+      }
       return { available: false };
     }
 
@@ -1134,6 +1557,7 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
       daily15: daily15 ?? [],
       aqi: aqi ?? null,
       gridMeta: {
+        provider: 'qweather',
         resolutionKm: obs?.resolutionKm ?? 1,
         gridLat: lat1,
         gridLon: lon1,
@@ -1330,11 +1754,14 @@ export function createServer() {
           providers,
           qweather: Boolean(QWEATHER_KEY && QWEATHER_HOST),
           qweatherResolutionKm: 1,
+          caiyunConfigured: Boolean(loadCaiyunConfig()),
+          caiyunRelayCalls: caiyunDailyCalls,
           feishuAlertConfigured: Boolean(loadFeishuConfig()),
           ...(testAlertResult ? { testAlertResult } : {}),
           qwQuota: {
             day: quota.day,
             calls: quota.calls,
+            caiyunRelayCalls: caiyunDailyCalls,
             mode: quota.mode,
             throttleLimit: QW_DAILY_THROTTLE_LIMIT,
             hardLimit: QW_DAILY_HARD_LIMIT,
@@ -1349,6 +1776,7 @@ export function createServer() {
             daily5km: qwDailyCache.size,
             alert10km: qwAlertCache.size,
             aqi10km: qwAqiCache.size,
+            caiyun1km: caiyunBundleCache.size,
           },
           qwCachePolicy: {
             obs: { gridDeg: 0.01, ttlMin: QW_OBS_TTL_MS / 60000 },
