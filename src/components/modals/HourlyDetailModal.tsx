@@ -1,6 +1,7 @@
 import { CloudRain, Wind } from 'lucide-react';
 import { useState } from 'react';
 import { getWmoInfo } from '../../constants/weather';
+import { isHourlyRainPoint } from '../../services/weatherEvents';
 import type { WeatherBundle } from '../../types/weather';
 import { windDirToZh, windSpeedToLevel } from '../../utils/format';
 import { ModalSheet } from '../common/ModalSheet';
@@ -88,13 +89,7 @@ export function HourlyDetailModal({ open, bundle, onClose }: HourlyDetailModalPr
         <div className="paper-card divide-y divide-[var(--border-hairline)] overflow-hidden rounded-2xl">
           {rows.map((h, i) => {
             const wmo = getWmoInfo(h.code);
-            const isRain =
-              wmo.kind === 'drizzle' ||
-              wmo.kind === 'rain' ||
-              wmo.kind === 'heavy-rain' ||
-              wmo.kind === 'thunder' ||
-              h.precip >= 0.25 ||
-              h.prob >= 45;
+            const isRain = isHourlyRainPoint(h);
 
             return (
               <div key={h.time} className="flex items-center gap-3 px-4 py-3 text-[14px]">

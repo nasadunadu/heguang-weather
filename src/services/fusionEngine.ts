@@ -294,8 +294,14 @@ export function fuseDailyForecasts(
 
 /**
  * 可选和风实况站点锚定（0–6 小时指数平滑向实况靠拢）
+ * @param startHourOffset 首条小时距当前时刻的偏移（0 表示「现在」，1 表示下一整点）
  */
-export function applyObsAnchoring(hourly48: HourlyPoint[], currentTemp: number, obsTemp: number | null): {
+export function applyObsAnchoring(
+  hourly48: HourlyPoint[],
+  currentTemp: number,
+  obsTemp: number | null,
+  startHourOffset = 0
+): {
   currentTemp: number;
   hourly48: HourlyPoint[];
   anchored: boolean;
@@ -305,7 +311,8 @@ export function applyObsAnchoring(hourly48: HourlyPoint[], currentTemp: number, 
   }
   const delta = clamp(obsTemp - currentTemp, -4.5, 4.5);
   const adjustedHourly = hourly48.map((h, i) => {
-    const w = i < 8 ? Math.exp(-i / 2.2) : 0;
+    const hourDist = i + startHourOffset;
+    const w = hourDist < 8 ? Math.exp(-hourDist / 2.2) : 0;
     const shift = delta * w;
     return {
       ...h,
@@ -513,18 +520,22 @@ export function fuseHourlyForecasts(
     };
   });
 
-  // Stage C: 地面实况站 0–6h 指数平滑锚定（「现在」点严格对齐中国气象局实测值）
+  // Stage C: 地面实况站 0–6h 指数平滑锚定
+  // 当 fused[0] 本身是「现在」时，严格对齐实测值；当 fused 均为未来整点（由调用方独立前置「现在」）时，仅做 +1h..+6h 温度平滑锚定
   if (obsTemp !== null && Number.isFinite(obsTemp) && fused.length > 0) {
-    const anchored = applyObsAnchoring(fused, fused[0].temp, obsTemp);
+    const hasNowSlot = fused[0].hourLabel === '现在';
+    const anchored = applyObsAnchoring(fused, fused[0].temp, obsTemp, hasNowSlot ? 0 : 1);
     fused = anchored.hourly48;
-    fused[0] = {
-      ...fused[0],
-      temp: +obsTemp.toFixed(1),
-      code: obsCode ?? fused[0].code,
-      humidity: obsHumidity ?? fused[0].humidity,
-      wind: obsWind ?? fused[0].wind,
-      windDir: obsWindDir ?? fused[0].windDir,
-    };
+    if (hasNowSlot) {
+      fused[0] = {
+        ...fused[0],
+        temp: +obsTemp.toFixed(1),
+        code: obsCode ?? fused[0].code,
+        humidity: obsHumidity ?? fused[0].humidity,
+        wind: obsWind ?? fused[0].wind,
+        windDir: obsWindDir ?? fused[0].windDir,
+      };
+    }
   }
 
   return {
@@ -534,7 +545,7 @@ export function fuseHourlyForecasts(
   };
 }
 
-function isRainWmoCode(code: number): boolean {
+export function isRainWmoCode(code: number): boolean {
   return (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;
 }
 
@@ -543,39 +554,110 @@ function isHourlyRainLike(h: HourlyPoint): boolean {
 }
 
 /**
- * Stage 2D: 逐小时（1km + 5模型）与 15 天逐日预报物理一致性对齐
- * 彻底消除「24小时逐时全干无雨，但15天卡片却显示明天小雨」或反之的矛盾：
- * - 当某日已有 >= 16 小时逐时覆盖（如明天全天 24h）时，以高精度融合逐时为准双向校验：
- *   1) 日预报报雨但逐时无一小时达标：若逐时存在真实弱降水 (>=0.35mm 或最大概率 >=42%)，提亮最湿小时为小雨；
- *      若逐时几乎全干 (<0.35mm 且最大概率 <42%)，将日预报下调为阴/多云，不再误报小雨。
- *   2) 逐时已有明确有效降雨 (>=0.4mm 或概率 >=55%) 但日预报仍报晴/多云，则同步升级日预报图标与雨量。
- */
-/**
  * 单向权威同步环（短临雷达/实况 → 24 小时逐时）：
- * 当 1km 2h 雷达命中高置信连续雨带或地面实况已落雨时，自动将对应小时（0..2）同步升级为降雨态，
- * 随后由 reconcileDailyWithHourly 自动向上同步 15 天「今天」为下雨，彻底消灭顶部、24h、15天三处打架。
+ * - 严格保护 idx === 0（「现在」必须 100% 镜像上方主实况 `current`，绝不反向把非雨的「现在」篡改小雨）；
+ * - 若当下已经落雨（isSurfaceRainingNow 且 next[0] 为雨态），同步充实「现在」的雨量与概率；
+ * - 若当下未落雨但未来 1–2h 有高置信连续雨带靠近，精准按时刻映射回写到未来整点（至少 idx >= 1）。
  */
 export function reconcileMinutelyToHourly(
   hourly48: HourlyPoint[],
   minutelyRain: MinutelyRainData | null,
   currentPrecip = 0,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  currentHumidity = 75
 ): HourlyPoint[] {
   if (!hourly48.length || (!minutelyRain && currentPrecip < 0.1)) return hourly48;
-  const band = evaluateMinutelyRainBand(minutelyRain, currentPrecip, nowMs);
-  if (!band.isHighConfidenceBand || band.hourImpacts.size === 0) return hourly48;
+  const band = evaluateMinutelyRainBand(minutelyRain, currentPrecip, nowMs, currentHumidity);
+  if (!band.isHighConfidenceBand) return hourly48;
 
   const next = hourly48.map((h) => ({ ...h }));
-  band.hourImpacts.forEach(({ sumMm, max5m }, hOffset) => {
-    if (hOffset < 0 || hOffset >= next.length) return;
+  const nowIsRainSlot = isRainWmoCode(next[0].code);
+  const nowHourKey = next[0].time.slice(0, 13);
+
+  const futureIdxByHour = new Map<string, number>();
+  for (let i = 1; i < next.length; i++) {
+    const hk = next[i].time.slice(0, 13);
+    if (!futureIdxByHour.has(hk)) futureIdxByHour.set(hk, i);
+  }
+
+  const slotImpacts = new Map<number, { sumMm: number; max5m: number }>();
+  const addImpact = (targetIdx: number, sumMm: number, max5m: number) => {
+    if (targetIdx < 0 || targetIdx >= next.length) return;
+    if (targetIdx === 0 && !(band.isSurfaceRainingNow && nowIsRainSlot)) return;
+    const cur = slotImpacts.get(targetIdx) ?? { sumMm: 0, max5m: 0 };
+    cur.sumMm += sumMm;
+    if (max5m > cur.max5m) cur.max5m = max5m;
+    slotImpacts.set(targetIdx, cur);
+  };
+
+  if (band.activePts.length > 0) {
+    const ECHO_FLOOR = 0.08;
+    band.activePts.forEach((item, idx) => {
+      const v = Math.max(0, item.p.precip);
+      if (v < ECHO_FLOOR) return;
+      const ptHourKey = item.p.fxTime?.slice(0, 13) || '';
+      const matchedFuture = ptHourKey ? futureIdxByHour.get(ptHourKey) : undefined;
+      if (matchedFuture !== undefined) {
+        addImpact(matchedFuture, v, v);
+        return;
+      }
+      if (ptHourKey && ptHourKey === nowHourKey) {
+        if (band.isSurfaceRainingNow && nowIsRainSlot) {
+          addImpact(0, v, v);
+        } else if (next.length > 1) {
+          addImpact(1, v, v);
+        }
+        return;
+      }
+      const offsetMin = !Number.isNaN(item.fxMs) ? Math.max(0, (item.fxMs - nowMs) / 60000) : idx * 5;
+      const rawOffset = Math.min(2, Math.floor(offsetMin / 60));
+      const fallbackIdx =
+        rawOffset === 0
+          ? band.isSurfaceRainingNow && nowIsRainSlot
+            ? 0
+            : next.length > 1
+              ? 1
+              : -1
+          : Math.min(next.length - 1, rawOffset);
+      addImpact(fallbackIdx, v, v);
+    });
+  } else {
+    band.hourImpacts.forEach(({ sumMm, max5m }, hOffset) => {
+      const targetIdx =
+        hOffset === 0
+          ? band.isSurfaceRainingNow && nowIsRainSlot
+            ? 0
+            : next.length > 1
+              ? 1
+              : -1
+          : Math.min(next.length - 1, hOffset);
+      addImpact(targetIdx, sumMm, max5m);
+    });
+  }
+
+  if (band.isSurfaceRainingNow && nowIsRainSlot && !slotImpacts.has(0)) {
+    slotImpacts.set(0, {
+      sumMm: Math.max(0.2, currentPrecip),
+      max5m: Math.max(0.12, currentPrecip / 12),
+    });
+  }
+
+  if (slotImpacts.size === 0) return hourly48;
+
+  slotImpacts.forEach(({ sumMm, max5m }, targetIdx) => {
     if (sumMm < 0.15 && max5m < 0.12) return;
-    const h = next[hOffset];
+    const h = next[targetIdx];
     const radarCode = max5m >= 0.7 || sumMm >= 6 ? 65 : max5m >= 0.25 || sumMm >= 2.0 ? 63 : 61;
-    next[hOffset] = {
+    next[targetIdx] = {
       ...h,
-      code: isRainWmoCode(h.code) ? Math.max(h.code, radarCode) : radarCode,
+      code:
+        targetIdx === 0
+          ? Math.max(h.code, radarCode)
+          : isRainWmoCode(h.code)
+            ? Math.max(h.code, radarCode)
+            : radarCode,
       precip: Math.max(h.precip, +sumMm.toFixed(1)),
-      prob: Math.max(h.prob, band.isSurfaceRainingNow && hOffset === 0 ? 95 : 85),
+      prob: Math.max(h.prob, band.isSurfaceRainingNow && targetIdx === 0 ? 95 : 85),
     };
   });
   return next;
@@ -618,23 +700,26 @@ export function reconcileDailyWithHourly(
 
     if (hasFullCoverage && dailyIsRain && rainCount === 0) {
       if (hSum >= 0.35 || hMaxProb >= 42) {
-        // 逐时确实存在弱降水信号（如午后 0.2~0.4mm），提亮最显著降水时段以便 24h 明确标出降雨时间
-        const wetCandidates = indices
-          .filter((hi) => nextHourly[hi].precip >= 0.1 || nextHourly[hi].prob >= 35)
-          .sort(
-            (a, b) =>
-              nextHourly[b].precip * 100 +
-              nextHourly[b].prob -
-              (nextHourly[a].precip * 100 + nextHourly[a].prob)
-          );
-        const toPromote = wetCandidates.length ? wetCandidates.slice(0, 3) : [indices[0]];
-        for (const hi of toPromote) {
-          const h = nextHourly[hi];
-          nextHourly[hi] = {
-            ...h,
-            code: h.precip >= 1.5 ? 61 : 51,
-            prob: Math.max(h.prob, Math.min(68, Math.round(day.prob * 0.85))),
-          };
+        // 逐时确实存在弱降水信号（如午后 0.2~0.4mm），仅提亮未来整点（严禁篡改 idx=0「现在」）
+        const futureIndices = indices.filter((hi) => hi > 0);
+        if (futureIndices.length > 0) {
+          const wetCandidates = futureIndices
+            .filter((hi) => nextHourly[hi].precip >= 0.1 || nextHourly[hi].prob >= 35)
+            .sort(
+              (a, b) =>
+                nextHourly[b].precip * 100 +
+                nextHourly[b].prob -
+                (nextHourly[a].precip * 100 + nextHourly[a].prob)
+            );
+          const toPromote = wetCandidates.length ? wetCandidates.slice(0, 3) : [futureIndices[0]];
+          for (const hi of toPromote) {
+            const h = nextHourly[hi];
+            nextHourly[hi] = {
+              ...h,
+              code: h.precip >= 1.5 ? 61 : 51,
+              prob: Math.max(h.prob, Math.min(68, Math.round(day.prob * 0.85))),
+            };
+          }
         }
       } else {
         // 1km + 5模型逐时全天共识极微/无雨：收敛日预报为阴/多云，消除日/时矛盾

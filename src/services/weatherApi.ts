@@ -2,6 +2,7 @@ import { MODEL_LIST } from '../constants/weather';
 import type {
   AirQuality,
   CityLocation,
+  CurrentWeather,
   DailyForecast,
   HourlyPoint,
   ModelDailySeries,
@@ -17,10 +18,12 @@ import {
   analyzeDaily40,
   buildDaily40WithAnchoring,
   fuseHourlyForecasts,
+  isRainWmoCode,
   reconcileDailyWithHourly,
   reconcileMinutelyToHourly,
 } from './fusionEngine';
 import { fetchQWeatherOverlay, type QWeatherOverlay } from './qweatherApi';
+import { evaluateMinutelyRainBand } from './weatherEvents';
 
 const TTL_MAIN = 10 * 60 * 1000;      // 10 分钟：实况/雷达/24h/15天
 const TTL_LONG = 3 * 60 * 60 * 1000;  // 3 小时：16–40 天延展趋势（后置静默拉取）
@@ -126,30 +129,84 @@ function buildDefaultCalibration() {
 }
 
 /**
- * 物理地面实况 A/B 分档纠偏：
- * 1km 格点覆盖 100 万㎡，局地阵雨边界锐利（周边 400m 在下、本楼下可能滴雨未落）。
- * 仅在「A 档确证稳态降雨」（实测 precip >= 0.4mm 且 湿度 >= 75% 或雷达当前连续强回波，或 precip >= 1.2mm）时，
- * 才允许首屏播放满屏雨丝动画与雨景画境；
- * 其余「B 档周边 1km 局地阵雨」降级为真实云量（阴/多云）沉静画境，由顶部横幅精准交代周边 1km 降雨。
+ * 计算某个 YYYY-MM-DD 的严格前一天日期，用于校验昨日缓存是否过期
  */
-function sanitizeSurfaceRainCode(
+export function getPreviousDateStr(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return '';
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - 1));
+  const y = dt.getUTCFullYear();
+  const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${mo}-${d}`;
+}
+
+/**
+ * 上方当下实况天气码裁决（对齐墨迹 / 彩云主预报原则）：
+ * 1. 尊重上游主实况：只要上游报雨（含 0.1~0.35mm 毛毛雨或高湿细雨），默认直接显示降雨；
+ *    仅在「极端干空气高空悬雨」（实测 0mm 且湿度 < 65% 且雷达首两格均 < 0.05mm）时降级为云量。
+ * 2. 雷达实测补位：若上游实况尚停留在阴/雾/多云，但 1km 实测/雷达已确证当下正在落雨，
+ *    同步升级为对应雨强（小雨/中雨/大雨），保证上方主实况、雷达卡与 24h「现在」三处同源一致。
+ */
+export function resolveSurfaceWeatherCode(
   code: number,
   precip: number,
   humidity: number,
   cloud: number,
-  minutely: WeatherBundle['minutelyRain']
+  minutely: WeatherBundle['minutelyRain'],
+  nowMs: number = Date.now()
 ): number {
-  const isRainCode = (code >= 51 && code <= 67) || (code >= 80 && code <= 82);
-  if (!isRainCode) return code;
-  const nowMm = minutely?.points?.[0]?.precip ?? 0;
-  const nextMm = minutely?.points?.[1]?.precip ?? 0;
-  const isSteadyLocalRain =
-    precip >= 1.2 ||
-    (precip >= 0.4 && (humidity >= 75 || (nowMm >= 0.2 && nextMm >= 0.2)));
-  if (!isSteadyLocalRain) {
-    return cloud >= 75 ? 3 : cloud >= 40 ? 2 : 1;
+  const band = evaluateMinutelyRainBand(minutely, precip, nowMs, humidity);
+  const p0 = band.activePts[0]?.p.precip ?? 0;
+  const p1 = band.activePts[1]?.p.precip ?? 0;
+  const isRainCode = isRainWmoCode(code);
+
+  if (isRainCode) {
+    const isDryAirVirga = precip <= 0 && humidity < 65 && p0 < 0.05 && p1 < 0.05;
+    if (isDryAirVirga) {
+      return cloud >= 75 ? 3 : cloud >= 40 ? 2 : 1;
+    }
+    return code;
   }
+
+  if (band.isSurfaceRainingNow) {
+    if (precip >= 8 || p0 >= 0.7) return 65;
+    if (precip >= 2.5 || p0 >= 0.25) return 63;
+    return 61;
+  }
+
   return code;
+}
+
+/**
+ * 构造 24h 预报独立首点「现在」：100% 镜像上方主实况 `current`，
+ * 不再借壳吞掉下一个整点，也不残留下一小时的 precip/prob 导致「无雨图标却亮有雨」。
+ */
+export function buildNowHourlyPoint(
+  current: Pick<
+    CurrentWeather,
+    'temp' | 'apparent' | 'humidity' | 'windSpeed' | 'windDir' | 'precip' | 'code' | 'isDay'
+  >,
+  aqiValue: number,
+  currentHourIso: string
+): HourlyPoint {
+  const rainNow = isRainWmoCode(current.code);
+  const safeHourIso = currentHourIso.length >= 13 ? currentHourIso.slice(0, 13) : getChinaNowParts().hourIso;
+  return {
+    time: `${safeHourIso}:00`,
+    hourLabel: '现在',
+    dateLabel: safeHourIso.slice(5, 10),
+    temp: current.temp,
+    apparent: current.apparent,
+    humidity: current.humidity,
+    wind: current.windSpeed,
+    windDir: current.windDir,
+    prob: rainNow ? (current.precip >= 0.1 ? 85 : 65) : 0,
+    precip: rainNow ? Math.max(0, current.precip) : 0,
+    code: current.code,
+    isDay: current.isDay,
+    aqi: aqiValue,
+  };
 }
 
 export function getCachedWeatherBundle(
@@ -174,7 +231,7 @@ function buildChinaDirectBundle(
   baseSkeleton: WeatherBundle | null,
   bucket: string
 ): WeatherBundle | null {
-  const { date: todayDate, hhmm: nowHhmm } = getChinaNowParts();
+  const { date: todayDate, hhmm: nowHhmm, hourIso: nowHourIso } = getChinaNowParts();
 
   // 1. 准备 AQI（优先和风国控站，次选旧骨架，末选温和参考值）
   const aqi: AirQuality =
@@ -241,7 +298,6 @@ function buildChinaDirectBundle(
   let currentCloud = baseSkeleton?.current.cloudCover ?? (rawDaily15[0].code <= 1 ? 15 : rawDaily15[0].code === 2 ? 50 : 85);
   let currentPrecip = firstH?.precip ?? 0;
   let currentCode = firstH?.wmoCode ?? rawDaily15[0].code;
-  let effectiveObsCode: number | null = null;
 
   if (qw.obs) {
     currentTemp = +qw.obs.temp.toFixed(1);
@@ -253,32 +309,64 @@ function buildChinaDirectBundle(
     if (qw.obs.pressure != null) currentPressure = +qw.obs.pressure.toFixed(1);
     if (qw.obs.cloud != null) currentCloud = Math.round(qw.obs.cloud);
     currentPrecip = +qw.obs.precip.toFixed(1);
-    effectiveObsCode = sanitizeSurfaceRainCode(
+    currentCode = resolveSurfaceWeatherCode(
       qw.obs.wmoCode,
       currentPrecip,
       currentHumidity,
       currentCloud,
       qw.minutely
     );
-    currentCode = effectiveObsCode;
   } else if (qw.obsTemp != null) {
     currentTemp = +qw.obsTemp.toFixed(1);
+    currentCode = resolveSurfaceWeatherCode(
+      currentCode,
+      currentPrecip,
+      currentHumidity,
+      currentCloud,
+      qw.minutely
+    );
+  } else {
+    currentCode = resolveSurfaceWeatherCode(
+      currentCode,
+      currentPrecip,
+      currentHumidity,
+      currentCloud,
+      qw.minutely
+    );
   }
 
-  // 4. 准备 24 小时逐时（优先国内 1km 24h，并做 1km 雷达 → 24h → 15天今天单向一致性对齐）
-  let baseHourly: HourlyPoint[] = [];
+  const currentObj: CurrentWeather = {
+    temp: currentTemp,
+    apparent: currentApparent,
+    humidity: currentHumidity,
+    windSpeed: currentWindSpeed,
+    windGust: currentWindGust,
+    windDir: currentWindDir,
+    pressure: currentPressure,
+    cloudCover: currentCloud,
+    precip: currentPrecip,
+    code: currentCode,
+    isDay: isDayNow,
+    obsAnchored: true,
+    resolutionKm,
+  };
+
+  // 4. 准备 24 小时逐时：严格保留所有未来整点，并在 idx=0 独立前置 100% 镜像上方实况的「现在」点
+  let futureHourly: HourlyPoint[] = [];
   if (qw.hourly24.length > 0) {
-    baseHourly = qw.hourly24.map((h, idx) => {
+    const strictFuture = qw.hourly24.filter((h) => h.time.slice(0, 13) > nowHourIso);
+    const sourceHours = strictFuture.length > 0 ? strictFuture : qw.hourly24.slice(1);
+    futureHourly = sourceHours.map((h) => {
       const hhmm = h.time.slice(11, 16);
       const dayMatch = rawDaily15.find((d) => d.date === h.time.slice(0, 10)) || rawDaily15[0];
       const rise = dayMatch?.sunrise || todaySunrise;
       const set = dayMatch?.sunset || todaySunset;
       return {
         time: h.time,
-        hourLabel: idx === 0 ? '现在' : hhmm,
+        hourLabel: hhmm,
         dateLabel: h.time.slice(5, 10),
         temp: h.temp,
-        apparent: idx === 0 ? currentApparent : h.temp,
+        apparent: h.temp,
         humidity: h.humidity ?? currentHumidity,
         wind: h.wind ?? currentWindSpeed,
         windDir: h.windDir ?? currentWindDir,
@@ -290,28 +378,44 @@ function buildChinaDirectBundle(
       };
     });
   } else if (baseSkeleton?.hourly48?.length) {
-    baseHourly = baseSkeleton.hourly48;
+    futureHourly = baseSkeleton.hourly48.filter(
+      (h) => h.hourLabel !== '现在' && h.time.slice(0, 13) > nowHourIso
+    );
   }
 
-  const fusedH = fuseHourlyForecasts(
-    baseHourly,
+  const fusedFuture = fuseHourlyForecasts(
+    futureHourly,
     null,
     [],
     qw.hourly24,
     qw.obsTemp,
-    effectiveObsCode,
+    null,
     qw.obs?.humidity ?? null,
     qw.obs?.windSpeed ?? null,
     qw.obs?.windDir ?? null,
     resolutionKm
   );
-  const hourlyWithRadar = reconcileMinutelyToHourly(fusedH.hourly48, qw.minutely, currentPrecip);
+  const nowPoint = buildNowHourlyPoint(currentObj, aqi.cnAqi, nowHourIso);
+  const hourlyWithNow = [nowPoint, ...fusedFuture.hourly48];
+  const hourlyWithRadar = reconcileMinutelyToHourly(
+    hourlyWithNow,
+    qw.minutely,
+    currentPrecip,
+    Date.now(),
+    currentHumidity
+  );
   const synced = reconcileDailyWithHourly(rawDaily15, hourlyWithRadar);
   const daily16 = synced.daily16;
   if (daily16[0]) {
     if (currentTemp > daily16[0].tmax) daily16[0].tmax = currentTemp;
     if (currentTemp < daily16[0].tmin) daily16[0].tmin = currentTemp;
   }
+
+  const expectedYesterday = getPreviousDateStr(daily16[0]?.date || todayDate);
+  const validYesterday =
+    baseSkeleton?.yesterday && baseSkeleton.yesterday.date === expectedYesterday
+      ? baseSkeleton.yesterday
+      : null;
 
   // 5. 16–40 天：命中 3 小时本地缓存直接拼入（0ms），否则先平滑占位，绝不在首屏阶段发海外请求！
   const cachedEc46 = getCache<{ daily?: Record<string, unknown> }>(`om_ec46_${bucket}`);
@@ -357,24 +461,10 @@ function buildChinaDirectBundle(
     updatedAt: Date.now(),
     isLive: true,
     fromCache: false,
-    current: {
-      temp: currentTemp,
-      apparent: currentApparent,
-      humidity: currentHumidity,
-      windSpeed: currentWindSpeed,
-      windGust: currentWindGust,
-      windDir: currentWindDir,
-      pressure: currentPressure,
-      cloudCover: currentCloud,
-      precip: currentPrecip,
-      code: currentCode,
-      isDay: isDayNow,
-      obsAnchored: true,
-      resolutionKm,
-    },
+    current: currentObj,
     aqi,
     hourly48: synced.hourly48,
-    yesterday: baseSkeleton?.yesterday ?? null,
+    yesterday: validYesterday,
     daily16,
     daily40,
     stats40,
@@ -506,18 +596,19 @@ export async function loadWeatherBundle(
   const yesterday = allDaily.length > 16 ? allDaily[0] : null;
   let daily16 = allDaily.length > 16 ? allDaily.slice(1, 17) : allDaily.slice(0, 16);
 
-  const nowIso = String(fj.current?.time || '').slice(0, 13);
+  const nowIso = String(fj.current?.time || '').slice(0, 13) || getChinaNowParts().hourIso;
   const hTimes: string[] = fj.hourly?.time || [];
-  let startIdx = hTimes.findIndex((t) => t.slice(0, 13) >= nowIso);
+  let startIdx = hTimes.findIndex((t) => t.slice(0, 13) > nowIso);
+  if (startIdx < 0) startIdx = hTimes.findIndex((t) => t.slice(0, 13) >= nowIso);
   if (startIdx < 0) startIdx = 0;
 
-  let hourly48: HourlyPoint[] = [];
-  for (let i = startIdx; i < Math.min(startIdx + 48, hTimes.length); i++) {
+  let futureHourly: HourlyPoint[] = [];
+  for (let i = startIdx; i < Math.min(startIdx + 47, hTimes.length); i++) {
     const tStr = hTimes[i];
     const visRaw = fj.hourly.visibility?.[i];
-    hourly48.push({
+    futureHourly.push({
       time: tStr,
-      hourLabel: i === startIdx ? '现在' : tStr.slice(11, 16),
+      hourLabel: tStr.slice(11, 16),
       dateLabel: tStr.slice(5, 10),
       temp: +(fj.hourly.temperature_2m?.[i] ?? 0).toFixed(1),
       apparent: +(fj.hourly.apparent_temperature?.[i] ?? fj.hourly.temperature_2m?.[i] ?? 0).toFixed(1),
@@ -549,7 +640,6 @@ export async function loadWeatherBundle(
   let currentCode = fj.current?.weather_code ?? 0;
   let obsAnchored = false;
   let resolutionKm: number | undefined;
-  let effectiveObsCode: number | null = null;
 
   if (qw?.obs) {
     resolutionKm = qw.resolutionKm ?? qw.obs.resolutionKm ?? 1;
@@ -562,35 +652,72 @@ export async function loadWeatherBundle(
     if (qw.obs.pressure != null) currentPressure = +qw.obs.pressure.toFixed(1);
     if (qw.obs.cloud != null) currentCloud = Math.round(qw.obs.cloud);
     currentPrecip = +qw.obs.precip.toFixed(1);
-    effectiveObsCode = sanitizeSurfaceRainCode(
+    currentCode = resolveSurfaceWeatherCode(
       qw.obs.wmoCode,
       currentPrecip,
       currentHumidity,
       currentCloud,
       qw.minutely
     );
-    currentCode = effectiveObsCode;
     obsAnchored = true;
+  } else {
+    currentCode = resolveSurfaceWeatherCode(
+      currentCode,
+      currentPrecip,
+      currentHumidity,
+      currentCloud,
+      qw?.minutely ?? null
+    );
   }
+
+  const fallbackCurrent: CurrentWeather = {
+    temp: currentTemp,
+    apparent: currentApparent,
+    humidity: currentHumidity,
+    windSpeed: currentWindSpeed,
+    windGust: currentWindGust,
+    windDir: currentWindDir,
+    pressure: currentPressure,
+    cloudCover: currentCloud,
+    precip: currentPrecip,
+    code: currentCode,
+    isDay: (fj.current?.is_day ?? 1) === 1,
+    obsAnchored,
+    resolutionKm,
+  };
 
   if (qw) {
     const fusedH = fuseHourlyForecasts(
-      hourly48,
+      futureHourly,
       null,
       [],
       qw.hourly24,
       qw.obsTemp,
-      effectiveObsCode,
+      null,
       qw.obs?.humidity ?? null,
       qw.obs?.windSpeed ?? null,
       qw.obs?.windDir ?? null,
       resolutionKm ?? 1
     );
-    hourly48 = reconcileMinutelyToHourly(fusedH.hourly48, qw.minutely, currentPrecip);
-    const synced = reconcileDailyWithHourly(daily16, hourly48);
-    daily16 = synced.daily16;
-    hourly48 = synced.hourly48;
+    futureHourly = fusedH.hourly48;
   }
+
+  const nowPoint = buildNowHourlyPoint(fallbackCurrent, aqi.cnAqi, nowIso);
+  let hourly48: HourlyPoint[] = [nowPoint, ...futureHourly];
+  hourly48 = reconcileMinutelyToHourly(
+    hourly48,
+    qw?.minutely ?? null,
+    currentPrecip,
+    Date.now(),
+    currentHumidity
+  );
+  const syncedFallback = reconcileDailyWithHourly(daily16, hourly48);
+  daily16 = syncedFallback.daily16;
+  hourly48 = syncedFallback.hourly48;
+
+  const expectedYesterdayFb = getPreviousDateStr(daily16[0]?.date || '');
+  const validYesterdayFb =
+    yesterday && yesterday.date === expectedYesterdayFb ? yesterday : null;
 
   const cachedEc46 = getCache<{ daily?: Record<string, unknown> }>(`om_ec46_${bucket}`);
   const daily40 = buildDaily40WithAnchoring(cachedEc46, daily16);
@@ -603,24 +730,10 @@ export async function loadWeatherBundle(
     updatedAt: Date.now(),
     isLive: true,
     fromCache: false,
-    current: {
-      temp: currentTemp,
-      apparent: currentApparent,
-      humidity: currentHumidity,
-      windSpeed: currentWindSpeed,
-      windGust: currentWindGust,
-      windDir: currentWindDir,
-      pressure: currentPressure,
-      cloudCover: currentCloud,
-      precip: currentPrecip,
-      code: currentCode,
-      isDay: (fj.current?.is_day ?? 1) === 1,
-      obsAnchored,
-      resolutionKm,
-    },
+    current: fallbackCurrent,
     aqi,
     hourly48,
-    yesterday,
+    yesterday: validYesterdayFb,
     daily16,
     daily40,
     stats40,

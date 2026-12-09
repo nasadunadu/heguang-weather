@@ -210,15 +210,16 @@ export function WeatherAtmosphereCanvas({
     // 4. 天象主粒子
     const particles: Particle[] = [];
     if (isRain) {
-      const rainCount = kind === 'heavy-rain' || precip >= 8 ? 96 : kind === 'drizzle' ? 46 : 72;
+      const isGentleDrizzle = kind === 'drizzle' || (kind === 'rain' && precip < 0.4);
+      const rainCount = kind === 'heavy-rain' || precip >= 8 ? 96 : isGentleDrizzle ? 36 : 72;
       for (let i = 0; i < rainCount; i++) {
         particles.push({
           x: Math.random() * ((width || 410) + 90),
           y: Math.random() * (height || 520),
-          vx: -1.6 * windFactor,
-          vy: 7.0 + Math.random() * 4.8,
-          size: 14 + Math.random() * 14,
-          alpha: 0.42 + Math.random() * 0.4,
+          vx: (isGentleDrizzle ? -1.0 : -1.6) * windFactor,
+          vy: isGentleDrizzle ? 5.2 + Math.random() * 3.0 : 7.0 + Math.random() * 4.8,
+          size: isGentleDrizzle ? 9 + Math.random() * 8 : 14 + Math.random() * 14,
+          alpha: isGentleDrizzle ? 0.26 + Math.random() * 0.26 : 0.42 + Math.random() * 0.4,
           phase: Math.random() * Math.PI * 2,
           kind: 'rain',
         });

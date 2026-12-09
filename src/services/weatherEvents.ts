@@ -486,7 +486,8 @@ export function evaluateMinutelyRainBand(
   nowMs: number = Date.now(),
   currentHumidity = 75
 ): MinutelyRainBandEval {
-  const steadyFallback = currentPrecip >= 1.2 || (currentPrecip >= 0.4 && currentHumidity >= 75);
+  const steadyFallback =
+    currentPrecip >= 0.4 || (currentPrecip >= 0.1 && currentHumidity >= 72);
   const empty: MinutelyRainBandEval = {
     isSteadyLocalRain: steadyFallback,
     isNearby1kmRaining: !steadyFallback && currentPrecip >= 0.1,
@@ -526,10 +527,13 @@ export function evaluateMinutelyRainBand(
 
   const p0 = activePts[0]?.p.precip ?? 0;
   const p1 = activePts[1]?.p.precip ?? 0;
-  const isSurfaceRainingNow = currentPrecip >= 0.1 || (p0 >= 0.12 && p1 >= 0.1);
+  // 与墨迹/彩云对齐：实测 >= 0.1mm 或 1km 雷达首两格持续回波（高湿 >=68% 且 >=0.08mm/5分，或强回波 >=0.2mm）即确认当下已落雨
+  const radarNowActive = p0 >= 0.08 && p1 >= 0.08 && (currentHumidity >= 68 || p0 >= 0.2);
+  const isSurfaceRainingNow = currentPrecip >= 0.1 || radarNowActive;
   const isSteadyLocalRain =
-    currentPrecip >= 1.2 ||
-    (currentPrecip >= 0.4 && (currentHumidity >= 75 || (p0 >= 0.2 && p1 >= 0.2)));
+    currentPrecip >= 0.4 ||
+    (currentPrecip >= 0.1 && (currentHumidity >= 72 || p0 >= 0.08)) ||
+    (p0 >= 0.12 && p1 >= 0.1 && currentHumidity >= 72);
   const isNearby1kmRaining = !isSteadyLocalRain && isSurfaceRainingNow;
 
   // 扫描首个连续 >=3 格 (>=0.08mm/5min) 的稳定雨带，或连续 >=2 格 (>=0.20mm/5min) 强回波雨带
@@ -669,7 +673,9 @@ export function detectImpendingRain(
 
   // L1 (A 档稳态实雨 / B 档周边 1km 局地有雨) & L2 (C 档雷达雨带移入)
   if (band.isHighConfidenceBand && band.onsetIdx >= 0) {
-    const mappedHourIdx = Math.min(list24.length - 1, Math.floor(band.remainMin / 60));
+    const mappedHourIdx = band.isSurfaceRainingNow
+      ? 0
+      : Math.min(list24.length - 1, Math.max(1, Math.ceil(Math.max(1, band.remainMin) / 60)));
 
     if (band.isSteadyLocalRain) {
       return {

@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp, Radar, Umbrella } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { getWmoInfo } from '../../constants/weather';
 import { evaluateMinutelyRainBand } from '../../services/weatherEvents';
 import type { CurrentWeather, HourlyPoint, MinutelyRainData } from '../../types/weather';
 import { windSpeedToLevel } from '../../utils/format';
@@ -70,6 +71,18 @@ export function MinutelyRadarCard({
     }
 
     if (!hasRain || band.onsetIdx < 0) {
+      const curKind = getWmoInfo(current.code).kind;
+      const curIsRain =
+        curKind === 'drizzle' || curKind === 'rain' || curKind === 'heavy-rain' || curKind === 'thunder';
+      if (curIsRain) {
+        return {
+          maxMm,
+          headline: '当前有零星细雨 · 雷达回波较弱',
+          advice: laterRainHour
+            ? `细雨低于雷达阈值 · 约 ${laterRainHour} 小时后降雨增强`
+            : '细雨低于雷达回波阈值，体感可能飘毛毛雨',
+        };
+      }
       return {
         maxMm,
         headline: hasWeakEcho ? '暂未降雨 · 周边零星云团' : '2小时内无降雨',
@@ -115,7 +128,7 @@ export function MinutelyRadarCard({
       headline: `约 ${liveStartMin} 分钟后有${onsetLabel}`,
       advice: '1km 雷达追踪，云团随时有变',
     };
-  }, [band, hasRain, hasWeakEcho, hourly48]);
+  }, [band, current.code, hasRain, hasWeakEcho, hourly48]);
 
   const activePoint = selectedIdx !== null ? points[selectedIdx] : null;
   const scaleMax = Math.max(0.45, analysis.maxMm * 1.15);

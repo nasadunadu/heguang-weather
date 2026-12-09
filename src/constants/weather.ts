@@ -113,7 +113,7 @@ export const WMO_CODES: Record<number, WmoInfo> = {
   1: { text: '大部晴朗', shortText: '晴', kind: 'sun', scene: 'sunny' },
   2: { text: '多云', shortText: '多云', kind: 'partly', scene: 'sunny' },
   3: { text: '阴', shortText: '阴', kind: 'cloud', scene: 'rainy' },
-  45: { text: '雾', shortText: '有雾', kind: 'fog', scene: 'rainy' },
+  45: { text: '雾', shortText: '雾', kind: 'fog', scene: 'rainy' },
   48: { text: '冻雾', shortText: '冻雾', kind: 'fog', scene: 'rainy' },
   51: { text: '小毛毛雨', shortText: '小雨', kind: 'drizzle', scene: 'rainy' },
   53: { text: '毛毛雨', shortText: '小雨', kind: 'drizzle', scene: 'rainy' },

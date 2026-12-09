@@ -556,7 +556,7 @@ export const HomeView = memo(function HomeView({
               <h2 className="shrink-0 text-[17.5px] font-semibold text-[var(--ink-primary)]">24小时预报</h2>
               {selectedHour && (
                 <span className="truncate rounded-full bg-[var(--bg-card-soft)] px-2.5 py-0.5 text-[13px] font-medium text-[var(--ink-secondary)]">
-                  {selectedHour.hourLabel} · {selectedHour.temp}° · {getWmoInfo(selectedHour.code).shortText}
+                  {selectedHour.hourLabel} · {Math.round(selectedHour.temp)}° · {getWmoInfo(selectedHour.code).shortText}
                 </span>
               )}
             </div>
