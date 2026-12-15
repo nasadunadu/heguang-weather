@@ -38,6 +38,10 @@ const getBucket = (day) => {
       dauDesktop: new Set(),
       openSessions: 0,
       pwaInstalls: new Set(),
+      apiIps: new Set(),
+      apiDevs: new Set(),
+      apiAndApp: new Set(),
+      apiByPlat: new Map(),
       channels: new Map(),
       versions: new Map(),
     });
@@ -77,6 +81,14 @@ for (const f of files) {
       if (rec.e === 'app_open') b.openSessions += 1;
     } else if (rec.e === 'pwa_install') {
       b.pwaInstalls.add(id);
+    } else if (rec.e === 'api_uv') {
+      if (rec.ip) b.apiIps.add(rec.ip);
+      const devId = rec.d || rec.ip || 'x';
+      b.apiDevs.add(devId);
+      if (rec.p === 'android_app') b.apiAndApp.add(devId);
+      const plat = rec.p || 'other';
+      if (!b.apiByPlat.has(plat)) b.apiByPlat.set(plat, new Set());
+      b.apiByPlat.get(plat).add(devId);
     }
     if (rec.ch) {
       if (!b.channels.has(rec.ch)) b.channels.set(rec.ch, new Set());
@@ -95,12 +107,20 @@ if (!sortedDays.length) {
   process.exit(0);
 }
 
-console.log('Day        | DL浏览(PV/UV) | APK点(次/人) | 点网页 | 总DAU | iOS桌面 | iOS网页 | 安卓App | 安卓网页 | 桌面 | 会话 | PWA新增');
-console.log('-'.repeat(118));
+console.log(
+  'Day        | DL浏览(PV/UV) | APK点(次/人) | 点网页 | 总DAU | iOS桌面 | iOS网页 | 安卓App | 安卓网页 | 桌面 | 会话 | PWA新增 | 底层IP | 底层设备 | 底层安卓App'
+);
+console.log('-'.repeat(148));
 const wauAll = new Set();
+const wauApiIps = new Set();
+const wauApiDevs = new Set();
+const wauApiAndApp = new Set();
 for (const day of sortedDays) {
   const b = byDay.get(day);
   for (const id of b.dauAll) wauAll.add(id);
+  for (const ip of b.apiIps) wauApiIps.add(ip);
+  for (const d of b.apiDevs) wauApiDevs.add(d);
+  for (const d of b.apiAndApp) wauApiAndApp.add(d);
   console.log(
     [
       day.padEnd(10),
@@ -115,11 +135,17 @@ for (const day of sortedDays) {
       String(b.dauDesktop.size).padStart(4),
       String(b.openSessions).padStart(4),
       String(b.pwaInstalls.size).padStart(7),
+      String(b.apiIps.size).padStart(6),
+      String(b.apiDevs.size).padStart(8),
+      String(b.apiAndApp.size).padStart(11),
     ].join(' | ')
   );
 }
-console.log('-'.repeat(118));
-console.log(`区间去重总活跃设备(${sortedDays.length}天): ${wauAll.size}`);
+console.log('-'.repeat(148));
+console.log(`区间去重总活跃设备(${sortedDays.length}天 · 前端埋点): ${wauAll.size}`);
+console.log(
+  `区间底层全量去重(${sortedDays.length}天 · API层含老版本): 独立IP ${wauApiIps.size} / 设备指纹 ${wauApiDevs.size} (底层安卓App: ${wauApiAndApp.size})`
+);
 
 // 次日留存（最近两个有数据的相邻日）
 if (sortedDays.length >= 2) {
@@ -143,5 +169,10 @@ const verSummary = Array.from(latest.versions.entries())
   .map(([k, s]) => `v${k}:${s.size}`)
   .sort()
   .join(', ');
+const apiPlatSummary = Array.from(latest.apiByPlat.entries())
+  .map(([k, s]) => `${k}:${s.size}`)
+  .sort()
+  .join(', ');
 console.log(`最新一日渠道(UV): ${chSummary || '-'}`);
 console.log(`最新一日版本(DAU): ${verSummary || '-'}`);
+console.log(`最新一日底层API端型(去重设备): ${apiPlatSummary || '-'}`);

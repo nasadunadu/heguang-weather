@@ -225,6 +225,205 @@ function getQwCacheFilePath() {
   return path.join(STATS_DIR, 'qw-cache.json');
 }
 
+function getApiUvStateFilePath() {
+  return path.join(STATS_DIR, 'api-uv-state.json');
+}
+
+const API_PLAT_KEYS = ['android_app', 'ios_pwa', 'ios_web', 'android_web', 'desktop', 'other'];
+const API_UV_MAX_SET_SIZE = 50000;
+let apiUvDay = '';
+let apiUvLoaded = false;
+let apiUvDirty = false;
+let apiDailyReqs = 0;
+let apiUniqueIps = new Set();
+let apiUniqueDevs = new Set();
+let apiPlatDevs = Object.fromEntries(API_PLAT_KEYS.map((k) => [k, new Set()]));
+
+function resetApiUvMemory(day) {
+  apiUvDay = day;
+  apiDailyReqs = 0;
+  apiUniqueIps = new Set();
+  apiUniqueDevs = new Set();
+  apiPlatDevs = Object.fromEntries(API_PLAT_KEYS.map((k) => [k, new Set()]));
+}
+
+export function loadApiUvStateSync(filePath = getApiUvStateFilePath()) {
+  const today = getBjDayKey();
+  apiUvLoaded = true;
+  resetApiUvMemory(today);
+  try {
+    if (!fsSync.existsSync(filePath)) return 0;
+    const raw = fsSync.readFileSync(filePath, 'utf8');
+    const saved = JSON.parse(raw);
+    if (!saved || saved.day !== today) return 0;
+    apiDailyReqs = Number.isFinite(Number(saved.reqs)) ? Math.max(0, Math.floor(Number(saved.reqs))) : 0;
+    if (Array.isArray(saved.ipHashes)) {
+      for (const h of saved.ipHashes) {
+        if (typeof h === 'string' && h && apiUniqueIps.size < API_UV_MAX_SET_SIZE) apiUniqueIps.add(h);
+      }
+    }
+    if (Array.isArray(saved.devHashes)) {
+      for (const h of saved.devHashes) {
+        if (typeof h === 'string' && h && apiUniqueDevs.size < API_UV_MAX_SET_SIZE) apiUniqueDevs.add(h);
+      }
+    }
+    if (saved.platDevs && typeof saved.platDevs === 'object') {
+      for (const k of API_PLAT_KEYS) {
+        const arr = saved.platDevs[k];
+        if (!Array.isArray(arr)) continue;
+        for (const h of arr) {
+          if (typeof h === 'string' && h && apiPlatDevs[k].size < API_UV_MAX_SET_SIZE) {
+            apiPlatDevs[k].add(h);
+          }
+        }
+      }
+    }
+    apiUvDirty = false;
+    return apiUniqueDevs.size;
+  } catch {
+    return 0;
+  }
+}
+
+function ensureApiUvDay() {
+  const today = getBjDayKey();
+  if (!apiUvLoaded) {
+    loadApiUvStateSync();
+    return today;
+  }
+  if (apiUvDay !== today) {
+    resetApiUvMemory(today);
+    apiUvDirty = true;
+  }
+  return today;
+}
+
+function getApiTrafficToday() {
+  const day = ensureApiUvDay();
+  const byPlat = {};
+  for (const k of API_PLAT_KEYS) {
+    byPlat[k] = apiPlatDevs[k].size;
+  }
+  return {
+    day,
+    reqs: apiDailyReqs,
+    uniqueIps: apiUniqueIps.size,
+    uniqueDevs: apiUniqueDevs.size,
+    byPlat,
+  };
+}
+
+export function saveApiUvStateSync(filePath = getApiUvStateFilePath()) {
+  try {
+    const day = ensureApiUvDay();
+    const byPlat = {};
+    const platDevs = {};
+    for (const k of API_PLAT_KEYS) {
+      byPlat[k] = apiPlatDevs[k].size;
+      platDevs[k] = Array.from(apiPlatDevs[k]);
+    }
+    const payload = JSON.stringify({
+      version: 1,
+      day,
+      savedAt: Date.now(),
+      reqs: apiDailyReqs,
+      uniqueIps: apiUniqueIps.size,
+      uniqueDevs: apiUniqueDevs.size,
+      byPlat,
+      ipHashes: Array.from(apiUniqueIps),
+      devHashes: Array.from(apiUniqueDevs),
+      platDevs,
+    });
+    fsSync.mkdirSync(path.dirname(filePath), { recursive: true });
+    const tmpPath = `${filePath}.${process.pid}.tmp`;
+    fsSync.writeFileSync(tmpPath, payload, { encoding: 'utf8', mode: 0o600 });
+    fsSync.renameSync(tmpPath, filePath);
+    try {
+      fsSync.chmodSync(filePath, 0o600);
+    } catch {
+      // ignore chmod fallback
+    }
+    apiUvDirty = false;
+    return apiUniqueDevs.size;
+  } catch {
+    return 0;
+  }
+}
+
+function detectApiClientPlatform(req) {
+  const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim().toLowerCase() : '';
+  const referer = typeof req.headers.referer === 'string' ? req.headers.referer.trim().toLowerCase() : '';
+  const xrw = typeof req.headers['x-requested-with'] === 'string' ? req.headers['x-requested-with'].trim() : '';
+
+  if (/Android/i.test(ua)) {
+    if (
+      /;\s*wv\)/i.test(ua) ||
+      /Capacitor/i.test(ua) ||
+      xrw === 'HeguangWeather' ||
+      origin === 'capacitor://localhost' ||
+      origin === 'https://localhost'
+    ) {
+      return 'android_app';
+    }
+    return 'android_web';
+  }
+  if (/iPhone|iPad|CPU OS/i.test(ua)) {
+    return referer.includes('?pwa=') || referer.includes('&pwa=') ? 'ios_pwa' : 'ios_web';
+  }
+  if (/Macintosh|Windows NT|X11;\s*Linux/i.test(ua)) {
+    return 'desktop';
+  }
+  return 'other';
+}
+
+function recordApiTraffic(req, clientIp) {
+  if (!clientIp || isLocalDirectRequest(req)) return;
+  const day = ensureApiUvDay();
+  const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
+  const ipHash = crypto.createHash('sha256').update(clientIp).digest('hex').slice(0, 12);
+  const devHash = crypto.createHash('sha256').update(`${clientIp}|${ua}`).digest('hex').slice(0, 12);
+  const plat = detectApiClientPlatform(req);
+
+  apiDailyReqs += 1;
+  if (apiUniqueIps.size < API_UV_MAX_SET_SIZE) apiUniqueIps.add(ipHash);
+  const isFirstDevToday = !apiUniqueDevs.has(devHash);
+  if (isFirstDevToday && apiUniqueDevs.size < API_UV_MAX_SET_SIZE) {
+    apiUniqueDevs.add(devHash);
+  }
+  if (apiPlatDevs[plat] && apiPlatDevs[plat].size < API_UV_MAX_SET_SIZE) {
+    apiPlatDevs[plat].add(devHash);
+  }
+  apiUvDirty = true;
+
+  if (!isFirstDevToday) return;
+
+  const bj = new Date(Date.now() + 8 * 3600 * 1000);
+  const iso = bj.toISOString();
+  const month = iso.slice(0, 7);
+  const h = Number(iso.slice(11, 13));
+  const rec = { day, h, e: 'api_uv', ip: ipHash, d: devHash, p: plat };
+
+  void (async () => {
+    try {
+      if (!statsDirReady) {
+        await fs.mkdir(STATS_DIR, { recursive: true });
+        statsDirReady = true;
+      }
+      const filePath = path.join(STATS_DIR, `${month}.jsonl`);
+      try {
+        const st = await fs.stat(filePath);
+        if (st.size >= STATS_MAX_FILE_BYTES) return;
+      } catch {
+        // file does not exist yet
+      }
+      await fs.appendFile(filePath, `${JSON.stringify(rec)}\n`, 'utf8');
+    } catch {
+      // 底层去重统计写入异常绝不影响主业务
+    }
+  })();
+}
+
 export function loadQwCacheSnapshotSync(filePath = getQwCacheFilePath()) {
   let restored = 0;
   try {
@@ -1959,6 +2158,7 @@ export function createServer() {
             caiyun1km: caiyunBundleCache.size,
           },
           qwMinutelyEcoSkips,
+          apiTrafficToday: getApiTrafficToday(),
           qwCacheSnapshot: {
             restoredEntries: qwCacheRestoredEntries,
             lastSavedAt: qwCacheLastSavedAt || null,
@@ -2015,6 +2215,7 @@ export function createServer() {
         if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
           return sendJson(req, res, 400, { error: 'invalid_coords' });
         }
+        recordApiTraffic(req, ip);
         const data = await queryQWeatherBundle(lat, lon, fresh);
         return sendJson(req, res, 200, data);
       }
@@ -2100,10 +2301,14 @@ export function createServer() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const restored = loadQwCacheSnapshotSync();
+  const restoredApiDevs = loadApiUvStateSync();
   const srv = createServer();
   const flushTimer = setInterval(() => {
     if (qwCacheDirty) {
       saveQwCacheSnapshotSync();
+    }
+    if (apiUvDirty) {
+      saveApiUvStateSync();
     }
   }, QW_CACHE_FLUSH_INTERVAL_MS);
   flushTimer.unref();
@@ -2114,8 +2319,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     shuttingDown = true;
     clearInterval(flushTimer);
     const saved = saveQwCacheSnapshotSync();
+    const savedApiDevs = saveApiUvStateSync();
     persistQwQuotaStateSync();
-    console.log(`[heguang-regeo] received ${signal}, persisted ${saved} cache entries, exiting...`);
+    console.log(
+      `[heguang-regeo] received ${signal}, persisted ${saved} cache entries & ${savedApiDevs} api_uv devs, exiting...`
+    );
     srv.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 2000).unref();
   };
@@ -2124,7 +2332,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 
   srv.listen(PORT, HOST, () => {
     console.log(
-      `[heguang-regeo] listening on http://${HOST}:${PORT} | providers=${getProviderOrder().join(',') || 'NONE'} | restoredCache=${restored}`
+      `[heguang-regeo] listening on http://${HOST}:${PORT} | providers=${getProviderOrder().join(',') || 'NONE'} | restoredCache=${restored} | restoredApiDevs=${restoredApiDevs}`
     );
   });
 }
