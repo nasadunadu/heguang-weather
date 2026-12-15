@@ -1,6 +1,7 @@
 import { Solar } from 'lunar-javascript';
 import { getCnHolidayEntry, type CnHolidayEntry } from '../data/cnHolidays';
 import { getDailyCalendarTheme, type DailyCalendarTheme } from '../data/dailyCalendarCatalog';
+import { getSolarTermSpec, type SolarTermSpec } from '../data/solarTermsCatalog';
 
 const WEEKDAY_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
 const WEEKDAY_FULL_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'] as const;
@@ -82,6 +83,8 @@ export interface AlmanacDayDetail {
   ganZhiDay: string; // 如 "癸未日"
   zodiac: string; // 生肖
   jieQi: string; // 当日节气，非节气日为空
+  jieQiTime: string; // 当日精确交节时分（如 "04:50"），非节气日为空
+  solarTerm: SolarTermSpec | null; // 当日为 24 节气正日时的专属视觉与文化配置
   currentTerm: string; // 所处当前节气（用于画历题跋）
   wuHou: string; // 七十二候物候
   zhiXing: string; // 十二建除，如 "成"
@@ -193,6 +196,10 @@ export function getAlmanacDetail(dateKey: string): AlmanacDayDetail {
   const lunarMonthText = `${lunar.getMonthInChinese()}月`;
   const lunarDayText = lunar.getDayInChinese();
   const jieQi = lunar.getJieQi() || '';
+  const currentJieQiObj = jieQi ? lunar.getCurrentJieQi() : null;
+  const exactHms = currentJieQiObj?.getSolar?.().toYmdHms?.() || '';
+  const jieQiTime = exactHms.length >= 16 ? exactHms.slice(11, 16) : '';
+  const solarTerm = jieQi ? getSolarTermSpec(jieQi) : null;
   const prevJieQi = lunar.getPrevJieQi(true)?.getName() || '';
   const currentTerm = jieQi || prevJieQi || '时和';
   const wuHou = lunar.getWuHou() || '';
@@ -249,6 +256,8 @@ export function getAlmanacDetail(dateKey: string): AlmanacDayDetail {
     ganZhiDay: `${lunar.getDayInGanZhi()}日`,
     zodiac: lunar.getYearShengXiao(),
     jieQi,
+    jieQiTime,
+    solarTerm,
     currentTerm,
     wuHou,
     zhiXing: lunar.getZhiXing() || '平',

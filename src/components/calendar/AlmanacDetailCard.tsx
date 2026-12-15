@@ -1,16 +1,15 @@
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Compass } from 'lucide-react';
+import { ChevronDown, ChevronUp, Compass } from 'lucide-react';
 import { useState } from 'react';
-import { getWmoInfo } from '../../constants/weather';
 import type { AlmanacDayDetail } from '../../services/calendarEngine';
 import type { DailyForecast } from '../../types/weather';
-import { WeatherIcon } from '../common/WeatherIcon';
+import { SolarTermHeroHeader } from './SolarTermHeroHeader';
 
 interface AlmanacDetailCardProps {
   detail: AlmanacDayDetail;
   dayWeather?: DailyForecast | null;
   cityName?: string;
   isToday?: boolean;
-  /** 单日模式顶部嵌入柔和雪景画意报头（公历大号日 + 年月周星座 + 节气 + 当日天气，零折行） */
+  /** 单日模式显示左右翻日按钮；单日与月历均呈现统一 178px 等高头部 */
   showSceneHeader?: boolean;
   onPrevDay?: () => void;
   onNextDay?: () => void;
@@ -23,6 +22,23 @@ function getCurrentShichenIdx(): number {
   return Math.floor((h + 1) / 2);
 }
 
+/**
+ * 按视觉字符宽度预算截取折叠态宜/忌条目（防止 4 字古词或超多条目撑破固定行高，同时绝不裁掉 +N项 按钮）
+ */
+function pickByCharBudget(items: string[], maxChars: number, maxCount: number): string[] {
+  const out: string[] = [];
+  let used = 0;
+  for (const item of items) {
+    const cost = item.length + (out.length > 0 ? 1 : 0);
+    if (out.length > 0 && (out.length >= maxCount || used + cost > maxChars)) {
+      break;
+    }
+    out.push(item);
+    used += cost;
+  }
+  return out;
+}
+
 export function AlmanacDetailCard({
   detail,
   dayWeather,
@@ -33,185 +49,39 @@ export function AlmanacDetailCard({
   defaultExpandShichen = false,
 }: AlmanacDetailCardProps) {
   const [showMore, setShowMore] = useState(defaultExpandShichen);
-  const termLabel = detail.jieQi || detail.currentTerm;
-  const dayPadded = String(detail.day).padStart(2, '0');
+  const solarTerm = detail.solarTerm;
   const isHuangDao = detail.tianShenType === '黄道';
   const nowShichenIdx = isToday ? getCurrentShichenIdx() : -1;
-  const weatherShort = dayWeather ? getWmoInfo(dayWeather.code).shortText : '';
-  const YI_COLLAPSED_LIMIT = 12;
-  const JI_COLLAPSED_LIMIT = 10;
-  const visibleYi = showMore ? detail.yi : detail.yi.slice(0, YI_COLLAPSED_LIMIT);
+
+  // 折叠态严格按字符预算控制行数：宜 <= 2 行（固定 h-[44px]）、忌 <= 1 行（固定 h-[24px]）
+  // 展开态解锁完整展示全部宜忌
+  const visibleYi = showMore ? detail.yi : pickByCharBudget(detail.yi, 20, 8);
   const hiddenYiCount = Math.max(0, detail.yi.length - visibleYi.length);
-  const visibleJi = showMore ? detail.ji : detail.ji.slice(0, JI_COLLAPSED_LIMIT);
+  const visibleJi = showMore ? detail.ji : pickByCharBudget(detail.ji, 9, 4);
   const hiddenJiCount = Math.max(0, detail.ji.length - visibleJi.length);
 
   return (
-    <section className="overflow-hidden rounded-[20px] border border-[#e6e0d4] bg-white shadow-[0_6px_20px_-12px_rgba(28,46,58,0.11)]">
-      {showSceneHeader ? (
-        /* ==================== 单日主视图 · 舒展大气公历雪景报头 ==================== */
-        <div
-          className="relative overflow-hidden border-b border-[#efe9dd] px-3.5 py-3"
-          style={{ background: detail.theme.artFallbackGrad }}
-        >
-          <img
-            src={detail.theme.artSrc}
-            alt={detail.theme.artTitle}
-            loading="eager"
-            decoding="async"
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-85"
-          />
-          {/* 左侧温润宣纸雾面稳稳托字，右侧留透节气画意 */}
-          <div
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background:
-                'linear-gradient(90deg, rgba(255,253,248,0.96) 0%, rgba(255,253,248,0.92) 56%, rgba(255,253,248,0.42) 84%, rgba(255,253,248,0.22) 100%)',
-            }}
-          />
+    <section
+      data-almanac-card="true"
+      className="overflow-hidden rounded-[20px] border border-[#e6e0d4] bg-white shadow-[0_6px_20px_-12px_rgba(28,46,58,0.11)]"
+    >
+      {/* 1. 统一 178px 恒定等高头部（节气正日华彩宋画海报 ↔ 普通日素雅宣纸，0px 跳动） */}
+      <SolarTermHeroHeader
+        detail={detail}
+        solarTerm={solarTerm}
+        dayWeather={dayWeather}
+        isToday={isToday}
+        onPrevDay={showSceneHeader ? onPrevDay : undefined}
+        onNextDay={showSceneHeader ? onNextDay : undefined}
+      />
 
-          <div className="relative z-10 flex items-center justify-between gap-2">
-            {/* 左区：48px 大号公历日期 + 年月星期/周次星座（严格不折行） */}
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span
-                className={`font-serif-editorial shrink-0 text-[48px] leading-[0.88] font-bold tracking-tight tabular-nums ${
-                  isToday ? 'text-[#c24230]' : 'text-[#1c2e3a]'
-                }`}
-              >
-                {dayPadded}
-              </span>
-
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 whitespace-nowrap">
-                  <span className="text-[16px] leading-none font-bold text-[#1c2e3a] tabular-nums">
-                    {detail.month}月 · {detail.weekdayFull}
-                  </span>
-                  {isToday && (
-                    <span className="shrink-0 rounded-full bg-[#c24230] px-1.5 py-[2px] text-[10px] leading-none font-bold text-white">
-                      今
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1.5 flex items-center gap-1 whitespace-nowrap text-[12px] leading-none font-medium text-[#5c6e7a] tabular-nums">
-                  <span>{detail.year}年</span>
-                  <span className="opacity-40">·</span>
-                  <span>第{detail.weekOfYear}周</span>
-                  {detail.xingZuo && (
-                    <>
-                      <span className="opacity-40">·</span>
-                      <span>{detail.xingZuo}</span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* 右区：上排「节气印签 + 左右翻日」，下排「当日天气」 */}
-            <div className="flex shrink-0 flex-col items-end gap-1.5">
-              <div className="flex items-center gap-1">
-                <span
-                  style={{ textShadow: '0 0 8px rgba(255,255,255,0.92)' }}
-                  className="font-serif-editorial rounded-md border border-[#e3dac9]/90 bg-white/80 px-2 py-0.5 text-[13px] leading-tight font-bold tracking-[0.12em] text-[#1c2e3a] backdrop-blur-xs"
-                >
-                  {termLabel}
-                </span>
-                {onPrevDay && onNextDay && (
-                  <div className="inline-flex items-center rounded-full border border-[#e3dac9]/90 bg-white/85 p-0.5 shadow-2xs backdrop-blur-xs">
-                    <button
-                      type="button"
-                      onClick={onPrevDay}
-                      aria-label="前一天"
-                      className="flex h-6 w-6 items-center justify-center rounded-full text-[#485a66] transition active:scale-90 active:bg-[#f2ede3]"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="h-3 w-[1px] bg-[#e6dfd2]" aria-hidden="true" />
-                    <button
-                      type="button"
-                      onClick={onNextDay}
-                      aria-label="后一天"
-                      className="flex h-6 w-6 items-center justify-center rounded-full text-[#485a66] transition active:scale-90 active:bg-[#f2ede3]"
-                    >
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {dayWeather && (
-                <div className="inline-flex items-center gap-1 rounded-full bg-white/88 px-2 py-0.5 text-[11.5px] font-semibold text-[#23576a] shadow-2xs ring-1 ring-[#e6dfd2]/80 backdrop-blur-xs">
-                  <WeatherIcon code={dayWeather.code} className="h-3.5 w-3.5 shrink-0" />
-                  <span>{weatherShort}</span>
-                  <span className="tabular-nums">
-                    {Math.round(dayWeather.tmin)}°~{Math.round(dayWeather.tmax)}°
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : (
-        /* ==================== 月历下方视图 · 左对齐公历天气栏（右侧留白避开悬浮纳福气泡） ==================== */
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-[#f0ebe1] bg-[#fcfaf5] py-2 pr-28 pl-3.5">
-          <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <span className="text-[14px] font-bold text-[#1c2e3a] tabular-nums">
-              {detail.month}月{detail.day}日 {detail.weekdayFull}
-            </span>
-            {isToday && (
-              <span className="rounded-full bg-[#c24230] px-1.5 py-[1px] text-[10px] font-bold text-white">
-                今
-              </span>
-            )}
-            <span className="rounded-md bg-[#f0ebe0] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#5a6b77]">
-              {termLabel}
-            </span>
-          </div>
-          {dayWeather && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11.5px] font-semibold text-[#23576a] ring-1 ring-[#ece6da]">
-              <WeatherIcon code={dayWeather.code} className="h-3 w-3 shrink-0" />
-              <span>{weatherShort}</span>
-              <span className="tabular-nums">
-                {Math.round(dayWeather.tmin)}°~{Math.round(dayWeather.tmax)}°
-              </span>
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* ==================== 经典万年历黄历主体（舒展易读，为主视觉核心） ==================== */}
-      <div className="px-3.5 pt-3 pb-2.5">
-        {/* 1. 农历大字 + 节日标 + 干支三柱 */}
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-          <div className="flex items-center gap-1.5">
-            <span className="font-serif-editorial text-[22px] leading-none font-bold text-[#1c2e3a]">
-              农历{detail.lunarFullText}
-            </span>
-            {detail.jieQi && (
-              <span className="rounded-full bg-[#c24230] px-2 py-0.5 text-[10.5px] leading-none font-semibold text-white">
-                {detail.jieQi}
-              </span>
-            )}
-            {!detail.jieQi && detail.holiday && (
-              <span className="rounded-full bg-[#faebe7] px-2 py-0.5 text-[10.5px] leading-none font-semibold text-[#c24230]">
-                {detail.holiday.name}
-              </span>
-            )}
-            {!detail.jieQi && !detail.holiday && detail.festivals[0] && (
-              <span className="rounded-full bg-[#e6f0f3] px-2 py-0.5 text-[10.5px] leading-none font-semibold text-[#2a6478]">
-                {detail.festivals[0]}
-              </span>
-            )}
-          </div>
-
-          <span className="text-[12.5px] font-medium text-[#667680]">
-            {detail.ganZhiYear}({detail.zodiac}) · {detail.ganZhiMonth} · {detail.ganZhiDay}
-          </span>
-        </div>
-
-        {/* 2. 黄道/黑道值神 · 冲煞 · 七十二候物候 */}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+      {/* 经典万年历黄历主体（折叠态全部模块严格锁高，365 天任意切换整卡 0px 上下跳动） */}
+      <div className="px-3.5 pt-2.5 pb-2.5">
+        {/* 2. 黄道/黑道值神 · 冲煞 · 节气雅称/七十二候物候（严格单行 h-[24px] 锁高） */}
+        <div className="mt-0.5 flex h-[24px] items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11.5px]">
           {detail.tianShen && (
             <span
-              className={`inline-flex items-center rounded-md px-2 py-0.5 font-semibold ${
+              className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 font-semibold ${
                 isHuangDao
                   ? 'bg-[#e6f3ee] text-[#1f6b50]'
                   : 'bg-[#f2efe8] text-[#6d6a62]'
@@ -222,32 +92,56 @@ export function AlmanacDetailCard({
             </span>
           )}
           {detail.chongSha && (
-            <span className="rounded-md bg-[#faf6ee] px-2 py-0.5 font-medium text-[#7b6240]">
+            <span className="shrink-0 rounded-md bg-[#faf6ee] px-2 py-0.5 font-medium text-[#7b6240]">
               {detail.chongSha}
             </span>
           )}
-          {detail.wuHou && (
-            <span className="rounded-md bg-[#f5f3ed] px-2 py-0.5 text-[#667580]">
-              {detail.wuHou}
+          {solarTerm ? (
+            <span
+              className="shrink-0 rounded-md border px-2 py-0.5 font-semibold"
+              style={{
+                backgroundColor: '#faf6ed',
+                borderColor: solarTerm.goldBorderColor,
+                color: solarTerm.accentColor,
+              }}
+            >
+              {solarTerm.alias}
+            </span>
+          ) : (
+            detail.wuHou && (
+              <span className="truncate rounded-md bg-[#f5f3ed] px-2 py-0.5 text-[#667580]">
+                {detail.wuHou}
+              </span>
+            )
+          )}
+          {solarTerm && detail.holiday && (
+            <span className="shrink-0 rounded-md bg-[#faebe7] px-2 py-0.5 font-semibold text-[#c24230]">
+              {detail.holiday.name}
             </span>
           )}
         </div>
 
-        {/* 3. 宜 / 忌（舒展 13.5px，默认展示核心 12 项，点 +N项 或展开看全量） */}
+        {/* 3. 宜 / 忌（折叠态严格锁死 宜=44px(2行) + 忌=24px(1行)，零塌陷零撑高；展开后显示全量） */}
         <div className="mt-2.5 divide-y divide-[#f0ebe1] rounded-xl border border-[#efe9dc] bg-[#fcfaf5] px-3 py-1.5">
-          <div className="flex items-start gap-2 py-1">
-            <span className="mt-[2px] inline-flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full bg-[#1f6e53] text-[11px] font-bold text-white">
+          <div
+            className={`flex gap-2 py-1 ${
+              showMore ? 'items-start' : 'h-[48px] items-center overflow-hidden'
+            }`}
+          >
+            <span className="inline-flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full bg-[#1f6e53] text-[11px] font-bold text-white">
               宜
             </span>
-            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[13.5px] leading-[1.55] font-medium text-[#1c2e3a]">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-[1.45] font-medium text-[#1c2e3a]">
               {visibleYi.map((item) => (
-                <span key={item}>{item}</span>
+                <span key={item} className="whitespace-nowrap">
+                  {item}
+                </span>
               ))}
               {hiddenYiCount > 0 && (
                 <button
                   type="button"
                   onClick={() => setShowMore(true)}
-                  className="rounded-full bg-[#e6f2ed] px-2 py-[1px] text-[11px] font-semibold text-[#1f6e53]"
+                  className="shrink-0 rounded-full bg-[#e6f2ed] px-2 py-[1px] text-[11px] font-semibold text-[#1f6e53]"
                 >
                   +{hiddenYiCount}项
                 </button>
@@ -255,19 +149,29 @@ export function AlmanacDetailCard({
             </div>
           </div>
 
-          <div className="flex items-start gap-2 py-1">
-            <span className="mt-[2px] inline-flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full bg-[#b83a2c] text-[11px] font-bold text-white">
+          <div
+            className={`flex gap-2 py-1 ${
+              showMore ? 'items-start' : 'h-[28px] items-center overflow-hidden'
+            }`}
+          >
+            <span className="inline-flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full bg-[#b83a2c] text-[11px] font-bold text-white">
               忌
             </span>
-            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[13.5px] leading-[1.55] text-[#5c6d78]">
+            <div
+              className={`flex min-w-0 flex-1 items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-[1.45] text-[#5c6d78] ${
+                showMore ? 'flex-wrap' : 'flex-nowrap overflow-hidden whitespace-nowrap'
+              }`}
+            >
               {visibleJi.map((item) => (
-                <span key={item}>{item}</span>
+                <span key={item} className="shrink-0 whitespace-nowrap">
+                  {item}
+                </span>
               ))}
               {hiddenJiCount > 0 && (
                 <button
                   type="button"
                   onClick={() => setShowMore(true)}
-                  className="rounded-full bg-[#f5e9e7] px-2 py-[1px] text-[11px] font-semibold text-[#b83a2c]"
+                  className="shrink-0 rounded-full bg-[#f5e9e7] px-2 py-[1px] text-[11px] font-semibold text-[#b83a2c]"
                 >
                   +{hiddenJiCount}项
                 </button>
@@ -276,39 +180,43 @@ export function AlmanacDetailCard({
           </div>
         </div>
 
-        {/* 4. 四列对称吉神方位栏（宽舒清晰） */}
-        <div className="mt-2.5 grid grid-cols-4 divide-x divide-[#ebe5d9] rounded-xl bg-[#f8f5ed] py-2 text-center">
+        {/* 4. 四列对称吉神方位栏（严格锁高 h-[54px]） */}
+        <div className="mt-2.5 grid h-[54px] grid-cols-4 items-center divide-x divide-[#ebe5d9] rounded-xl bg-[#f8f5ed] text-center">
           <div className="px-1">
             <div className="text-[11px] leading-tight text-[#788690]">建除</div>
-            <div className="mt-0.5 text-[14px] font-bold text-[#1c2e3a]">{detail.zhiXing}日</div>
+            <div className="mt-0.5 text-[14px] leading-tight font-bold text-[#1c2e3a]">
+              {detail.zhiXing}日
+            </div>
           </div>
           <div className="px-1">
             <div className="text-[11px] leading-tight text-[#788690]">财神</div>
-            <div className="mt-0.5 inline-flex items-center justify-center gap-0.5 text-[14px] font-bold text-[#b87f24]">
+            <div className="mt-0.5 inline-flex items-center justify-center gap-0.5 text-[14px] leading-tight font-bold text-[#b87f24]">
               <Compass className="h-3 w-3 shrink-0" aria-hidden="true" />
               <span>{detail.caiShen}</span>
             </div>
           </div>
           <div className="px-1">
             <div className="text-[11px] leading-tight text-[#788690]">喜神</div>
-            <div className="mt-0.5 text-[14px] font-bold text-[#2a6478]">{detail.xiShen}</div>
+            <div className="mt-0.5 text-[14px] leading-tight font-bold text-[#2a6478]">
+              {detail.xiShen}
+            </div>
           </div>
           <div className="px-1">
             <div className="text-[11px] leading-tight text-[#788690]">福神</div>
-            <div className="mt-0.5 text-[14px] font-bold text-[#2a6478]">{detail.fuShen}</div>
+            <div className="mt-0.5 text-[14px] leading-tight font-bold text-[#2a6478]">
+              {detail.fuShen}
+            </div>
           </div>
         </div>
 
-        {/* 5. 可展开：全部宜忌 + 十二时辰吉凶 + 胎神占方 + 二十八星宿 + 彭祖百忌（左对齐留出右下角纳福气泡位） */}
+        {/* 5. 可展开：全部宜忌 + 十二时辰吉凶 + 胎神占方 + 二十八星宿 + 彭祖百忌（折叠态严格单行 h-[28px] 锁高） */}
         <div className="mt-2 border-t border-[#efeae0] pt-1.5">
           <button
             type="button"
             onClick={() => setShowMore((v) => !v)}
-            className={`flex w-full items-center gap-2 py-0.5 text-[12px] font-medium text-[#50626e] active:opacity-70 ${
-              showSceneHeader ? 'justify-start pr-28' : 'justify-between'
-            }`}
+            className="flex h-[28px] w-full items-center justify-between gap-2 whitespace-nowrap text-[12px] font-medium text-[#50626e] active:opacity-70"
           >
-            <span className="text-left leading-snug">十二时辰吉凶 · 胎神 · 彭祖百忌</span>
+            <span className="truncate text-left leading-none">十二时辰吉凶 · 胎神 · 彭祖百忌</span>
             <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#eef5f7] px-2 py-0.5 text-[11px] font-semibold text-[#2a6478]">
               <span>{showMore ? '收起' : '展开'}</span>
               {showMore ? (

@@ -2,14 +2,14 @@
 
 > **治理决议**：全项目收敛至**唯一主线程（`0e040f07`）**统一负责 Web PWA、iOS Standalone 与 Android Capacitor 三端同源研发、验收与发布；历史分散线程全部作废归档，后续如需拆分并行一律由主线程指派独立 worktree 并负责回收。
 
-## 一、当前三端统一基线（`v1.4.7` 全量对齐）
+## 一、当前三端统一基线（`v1.4.8` 全量对齐）
 
 | 分发端 | 当前版本 | 线上地址 / 标识 |
 | :--- | :--- | :--- |
-| **Web / iOS PWA** | **`v1.4.7`** | `https://weather.mykkai.com/`（`hgtc-shell-v55`） |
-| **Android 原生 APK & OTA** | **`v1.4.7`** (`versionCode 22`) | `https://k.mykkai.com/heguang/` & `version.json` |
-| **ECS 后端代理** | `v1.4.7` 后端：和风 1km + 彩云接力 + `/api/t` 埋点 + 飞书配额告警 | `/srv/weather-regeo/regeo-proxy.mjs`（详见 [运维手册](docs/OPS_ANALYTICS_AND_QUOTA.md)） |
-| **GitHub 源码与 Release** | **`v1.4.7`** | `https://github.com/nasadunadu/heguang-weather` |
+| **Web / iOS PWA** | **`v1.4.8`** | `https://weather.mykkai.com/`（`hgtc-shell-v56`） |
+| **Android 原生 APK & OTA** | **`v1.4.8`** (`versionCode 23`) | `https://k.mykkai.com/heguang/` & `version.json` |
+| **ECS 后端代理** | `v1.4.8` 后端：和风 1km + 彩云接力 + 晴干省流 + 缓存快照 + 底层 API 全量去重统计 | `/srv/weather-regeo/regeo-proxy.mjs`（详见 [运维手册](docs/OPS_ANALYTICS_AND_QUOTA.md)） |
+| **GitHub 源码与 Release** | **`v1.4.8`** | `https://github.com/nasadunadu/heguang-weather` |
 
 ## 二、已收敛并作废的历史线程清单
 

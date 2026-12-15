@@ -103,6 +103,19 @@
   font-family: var(--font-serif);
 }
 
+/* 24节气海报级行楷书法子集字体（SIL OFL 1.1 Ma Shan Zheng，仅含节气名与时令印章 37 字，约 25KB） */
+@font-face {
+  font-family: "HeguangTermCalligraphy";
+  src: url("../assets/fonts/heguang-term-calligraphy.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+.font-term-calligraphy {
+  font-family: "HeguangTermCalligraphy", "Kaiti SC", "STKaiti", "KaiTi", var(--font-serif);
+}
+
 /* 首屏水墨画境上的文字可读性保障：背景图明暗不均（屋顶/水面/天空），单靠字色无法保证对比，
  * 用多层贴字柔光把文字周围局部提亮（深色字）或压暗（浅色字），不加任何整块渐变遮罩 */
 .hero-ink {

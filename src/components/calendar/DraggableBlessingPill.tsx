@@ -230,12 +230,27 @@ export function DraggableBlessingPill({
         : null;
     ro?.observe(portalHost);
 
+    const anchorEl = anchorRef?.current;
+    let lastAnchorH = anchorEl ? Math.round(anchorEl.getBoundingClientRect().height) : 0;
+    const anchorRo =
+      anchorEl && typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            if (ratioRef.current !== null) return;
+            const nextH = Math.round(anchorEl.getBoundingClientRect().height);
+            if (nextH === lastAnchorH) return;
+            lastAnchorH = nextH;
+            syncPositionToBounds(true);
+          })
+        : null;
+    if (anchorEl) anchorRo?.observe(anchorEl);
+
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
       ro?.disconnect();
+      anchorRo?.disconnect();
     };
-  }, [portalHost, syncPositionToBounds]);
+  }, [anchorRef, portalHost, syncPositionToBounds]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;

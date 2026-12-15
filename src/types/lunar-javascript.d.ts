@@ -1,6 +1,7 @@
 declare module 'lunar-javascript' {
   export interface JieQi {
     getName(): string;
+    getSolar(): Solar;
   }
 
   export interface LunarTime {
@@ -18,6 +19,7 @@ declare module 'lunar-javascript' {
     getDayInGanZhi(): string;
     getYearShengXiao(): string;
     getJieQi(): string;
+    getCurrentJieQi(): JieQi | null;
     getPrevJieQi(wholeDay?: boolean): JieQi | null;
     getWuHou(): string;
     getZhiXing(): string;
@@ -48,5 +50,6 @@ declare module 'lunar-javascript' {
     getXingZuo(): string;
     getLunar(): Lunar;
     getFestivals(): string[];
+    toYmdHms(): string;
   }
 }
