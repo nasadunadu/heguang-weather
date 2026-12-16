@@ -30,7 +30,8 @@
     "server": "node server/regeo-proxy.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "check:version": "node scripts/check-version-sync.mjs",
-    "verify:release": "npm run check:version && npm run typecheck && npm run build && node --check server/regeo-proxy.mjs && npm run check:secrets",
+    "test": "node tests/run-tests.mjs",
+    "verify:release": "npm run check:version && npm run typecheck && npm run build && npm test && node --check server/regeo-proxy.mjs && npm run check:secrets",
     "cap:sync": "npm run build && npx cap sync android",
     "android:debug": "npm run cap:sync && cd android && ./gradlew assembleDebug",
     "android:release": "npm run cap:sync && cd android && ./gradlew assembleRelease"

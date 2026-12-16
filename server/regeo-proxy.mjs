@@ -725,15 +725,24 @@ function maybeNotifyQwQuota(triggerKind, extra = '') {
   }
 }
 
-function getQwQuotaState() {
-  const today = ensureQwQuotaDay();
+export function resolveQwQuotaMode(
+  calls,
+  throttleLimit = QW_DAILY_THROTTLE_LIMIT,
+  hardLimit = QW_DAILY_HARD_LIMIT
+) {
   const mode =
-    qwDailyCalls >= QW_DAILY_HARD_LIMIT
+    calls >= hardLimit
       ? 'guarded'
-      : qwDailyCalls >= QW_DAILY_THROTTLE_LIMIT
+      : calls >= throttleLimit
         ? 'throttle'
         : 'normal';
-  return { day: today, calls: qwDailyCalls, mode, ttlMult: mode === 'throttle' ? 2 : 1 };
+  return { mode, ttlMult: mode === 'throttle' ? 2 : 1 };
+}
+
+function getQwQuotaState() {
+  const today = ensureQwQuotaDay();
+  const { mode, ttlMult } = resolveQwQuotaMode(qwDailyCalls);
+  return { day: today, calls: qwDailyCalls, mode, ttlMult };
 }
 
 function recordQwUpstreamCall() {
@@ -1595,25 +1604,14 @@ async function queryCaiyunRelay(lat1, lon1, key1km, allowSoftFresh, fallbackPart
   return relayTask;
 }
 
-async function queryQWeatherBundle(lat, lon, fresh = false) {
-  if (outOfChina(lat, lon)) {
-    return { available: false };
-  }
-  const hasQWeather = Boolean(QWEATHER_KEY && QWEATHER_HOST);
-  const hasCaiyun = Boolean(loadCaiyunConfig());
-  if (!hasQWeather && !hasCaiyun) {
-    return { available: false };
-  }
-
-  const quota = getQwQuotaState();
-  const mult = quota.ttlMult;
-  const allowSoftFresh = Boolean(fresh && quota.mode === 'normal');
-
-  // 四层空间网格解耦（严守 1km 核心实况/雷达精度，外围扩大至市辖区级共享省额）：
-  // - 1.1km 网格 (0.01° ≈ 1.1km): 1km 实况 + 1km 2h 雷达分钟降水（晴天保守按需跳过首拉）
-  // - 3.3km 网格 (0.03° ≈ 3.3km): 1km 模型 24h 逐小时（45 分钟缓存，保满 24 格准点对齐）
-  // - 16km 网格 (0.15° ≈ 16km): 市辖区级 15 天日预报（12 小时）+ 官方预警（动态 30/40/90 分钟）
-  // - 22km 网格 (0.20° ≈ 22km): 市辖区级国控 AQI（90 分钟）
+/**
+ * 四层空间网格解耦（严守 1km 核心实况/雷达精度，外围扩大至市辖区级共享省额）：
+ * - 1.1km 网格 (0.01° ≈ 1.1km): 1km 实况 + 1km 2h 雷达分钟降水（晴天保守按需跳过首拉）
+ * - 3.3km 网格 (0.03° ≈ 3.3km): 1km 模型 24h 逐小时（45 分钟缓存，保满 24 格准点对齐）
+ * - 16km 网格 (0.15° ≈ 16km): 市辖区级 15 天日预报（12 小时）+ 官方预警（动态 30/40/90 分钟）
+ * - 22km 网格 (0.20° ≈ 22km): 市辖区级国控 AQI（90 分钟）
+ */
+export function getQWeatherGridKeys(lat, lon) {
   const lat1 = Math.round(lat * 100) / 100;
   const lon1 = Math.round(lon * 100) / 100;
   const key1km = `${lat1.toFixed(2)},${lon1.toFixed(2)}`;
@@ -1629,6 +1627,26 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
   const lat20 = Math.round(lat * 5) / 5;
   const lon20 = Math.round(lon * 5) / 5;
   const key22km = `${lat20.toFixed(2)},${lon20.toFixed(2)}`;
+
+  return { lat1, lon1, key1km, lat3, lon3, key3km, lat15, lon15, key16km, lat20, lon20, key22km };
+}
+
+async function queryQWeatherBundle(lat, lon, fresh = false) {
+  if (outOfChina(lat, lon)) {
+    return { available: false };
+  }
+  const hasQWeather = Boolean(QWEATHER_KEY && QWEATHER_HOST);
+  const hasCaiyun = Boolean(loadCaiyunConfig());
+  if (!hasQWeather && !hasCaiyun) {
+    return { available: false };
+  }
+
+  const quota = getQwQuotaState();
+  const mult = quota.ttlMult;
+  const allowSoftFresh = Boolean(fresh && quota.mode === 'normal');
+
+  const { lat1, lon1, key1km, lat3, lon3, key3km, lat15, lon15, key16km, lat20, lon20, key22km } =
+    getQWeatherGridKeys(lat, lon);
 
   const obsTtl = allowSoftFresh ? QW_MANUAL_FRESH_FLOOR_MS : QW_OBS_TTL_MS * mult;
   const cachedObs = cacheGet(qwObsCache, key1km, obsTtl);
