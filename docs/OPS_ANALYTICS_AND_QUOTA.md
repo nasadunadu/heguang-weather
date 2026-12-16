@@ -1,31 +1,35 @@
 # 和光天气 · 运维统计、配额告警与双源接力手册
 
-本文档汇总和光天气生产环境的**极简三端统计、飞书配额预警、和风/彩云双 1km 引擎无缝接力与数据源选型结论**，供日常查数、故障排查与后续扩容决策直接查阅。
+本文档汇总和光天气生产环境的**双口径极简统计（前端埋点 + 底层 API 全量去重）、飞书配额预警、和风/彩云双 1km 引擎无缝接力、缓存策略与跨重启快照持久化**，以及数据源选型结论，供日常查数、故障排查与后续扩容决策直接查阅。
 
 ---
 
 ## 一、线上架构与 ECS 关键文件清单
 
 - **Web / iOS PWA**：https://weather.mykkai.com/（ECS 静态目录 `/srv/weather-site/`）
-- **Android 下载页与 OTA**：https://k.mykkai.com/heguang/（ECS 静态目录 `/srv/k-pages/heguang/`）
+- **Android 下载页与 OTA**：https://k.mykkai.com/heguang/（ECS 静态目录 `/srv/k-pages/heguang/`）；仓库受 Git 追踪的源文件为 `deploy/download-page/index.html` 与 `deploy/download-page/version.json`（原未追踪的 `work/download-page/` 已迁出入库，并由 `npm run check:version` 强校验版本号、`versionCode` 与 `apkUrl`）
 - **后端代理服务**：`heguang-regeo.service`（监听 `127.0.0.1:3891`，源码 [regeo-proxy.mjs](../server/regeo-proxy.mjs)）
 
 | ECS 文件 / 目录路径 | 权限 | 用途说明（部署升级时严禁覆盖或删除） |
 | :--- | :---: | :--- |
 | `/srv/weather-regeo/regeo-proxy.mjs` | `755` | 生产运行中的后端代理主程序 |
-| `/srv/weather-regeo/query-stats.mjs` | `755` | 极简统计一键汇总查询脚本（源码 [query-stats.mjs](../scripts/query-stats.mjs)） |
+| `/srv/weather-regeo/query-stats.mjs` | `755` | 双口径统计一键汇总查询脚本（源码 [query-stats.mjs](../scripts/query-stats.mjs)） |
 | `/srv/weather-regeo/feishu-alert.json` | `600` | 飞书企业自建应用机器人私有配置（复用 KONG 主通知通道，直发私信） |
 | `/srv/weather-regeo/caiyun-secret.json` | `600` | 彩云天气 v2.6/v3 HMAC 签名凭证（`appKey` + `appSecret`，热读） |
-| `/srv/weather-regeo/stats/` | `755` | 按月埋点 `YYYY-MM.jsonl` 与跨重启持久化配额 `qw-quota.json` |
+| `/srv/weather-regeo/stats/` | `755` | 按月埋点 `YYYY-MM.jsonl`（前端事件 + 底层 `api_uv`）、跨重启配额 `qw-quota.json`，以及运行期持久化快照 `qw-cache.json`（`600`）与 `api-uv-state.json`（`600`） |
 | `/etc/heguang-regeo.env` | `600` | 高德与和风天气环境变量（仅 root 可读） |
+
+> `STATS_DIR` 可覆盖统计与持久化目录，默认取 `regeo-proxy.mjs` 同级 `stats/` 目录（生产即 `/srv/weather-regeo/stats/`）。
 
 ---
 
-## 二、极简三端统计与一键查数
+## 二、双口径极简统计与一键查数
 
-### 1. 采集链路
+统计体系由两条互不混淆的口径组成：**前端 `/api/t` 埋点口径**用于观察已接入新版本客户端的 DAU、渠道、版本与下载转化；**底层 `/api/qweather` API 去重口径**覆盖全部访问真实天气接口的设备（包括尚未升级、没有 `/api/t` 埋点的老版本安卓存量用户），用于校验真实大盘与漏统计。
+
+### 1. 前端埋点口径（`/api/t`）
 - **接口**：`GET https://weather.mykkai.com/api/t`（返回 `204 No Content`，零 Nginx 配置改动，按月追加 JSONL，单月上限 50MB，只存匿名随机设备 ID 与单向短哈希 IP）。
-- **前端埋点**：[analytics.ts](../src/services/analytics.ts)（挂载于 [main.tsx](../src/main.tsx)）+ 下载页 `work/download-page/index.html` 内联脚本。
+- **前端埋点**：[analytics.ts](../src/services/analytics.ts)（挂载于 [main.tsx](../src/main.tsx)）+ 下载页 `deploy/download-page/index.html`（原 `work/download-page/index.html` 已迁出入库）内联脚本。
 
 | 事件名 | 触发场景 | 用途 |
 | :--- | :--- | :--- |
@@ -34,13 +38,51 @@
 | `app_open` | 每次打开会话（30 分钟节流） | 衡量用户每日打开频次 |
 | `pwa_install` | 首次以桌面 standalone / `?pwa=` 打开或 `appinstalled` | 统计 iOS / Android 新增桌面安装 |
 
-### 2. 常用运维查数命令
+### 2. 底层 API 全量去重口径（`/api/qweather`）
+
+由 [regeo-proxy.mjs](../server/regeo-proxy.mjs) 的 `recordApiTraffic()` 在每次合法的 `/api/qweather` 请求上实时记录（本机直连健康检查等本地请求不计入）：
+
+- **独立 IP**：对客户端真实 IP 取 `sha256(ip)` 前 12 位短哈希，仅保存哈希，不落明文 IP。
+- **设备指纹**：对 `sha256("${ip}|${user-agent}")` 取前 12 位短哈希，同一出口 IP 下可区分不同浏览器/App 终端（不落明文 UA）。
+- **底层端型分类**（6 类独立集合）：`android_app`（Android WebView `; wv)` / `Capacitor` / `X-Requested-With: HeguangWeather` / `capacitor://localhost` 或 `https://localhost` 来源）、`android_web`、`ios_pwa`（Referer 含 `?pwa=` 或 `&pwa=`）、`ios_web`、`desktop`、`other`。
+- **按北京时间自然日去重落盘**：每台设备指纹当日首次出现时，向当月 `YYYY-MM.jsonl` 追加一条记录：`{"day","h","e":"api_uv","ip":"<IP短哈希>","d":"<设备指纹>","p":"<端型>"}`。老版本安卓 App 没有 `/api/t` 埋点，但只要调用天气接口就会进入底层口径。
+- **跨重启状态持久化**：当日 IP/设备/分端型去重集合（每个集合上限 `50000` 条哈希）在变脏后每 60 秒原子落盘到 `stats/api-uv-state.json`（`600` 权限），进程优雅退出（`SIGTERM` / `SIGINT`）时同步保存，启动时自动恢复，避免重启丢失当日 UV。
+- **健康接口字段**：`/api/health` 详版（仅本机直连或携带 `X-Health-Token` 可读）返回 `apiTrafficToday: { day, reqs, uniqueIps, uniqueDevs, byPlat }`，分别表示当日北京日、总请求数、独立 IP 数、设备指纹数与 6 端型去重设备数。
+
+### 3. `query-stats.mjs` 输出字段说明
+
+脚本用法：`node /srv/weather-regeo/query-stats.mjs [天数，默认 7] [stats目录，默认同级 stats/]`。
+
+日表列（从左到右）：
+
+| 输出列 | 口径 | 含义 |
+| :--- | :--- | :--- |
+| `Day` | 北京时间自然日 | 统计日期 |
+| `DL浏览(PV/UV)` | 前端埋点 | 下载页浏览次数 / 去重设备数 |
+| `APK点(次/人)` | 前端埋点 | APK 按钮点击次数 / 去重设备数 |
+| `点网页` / `PWA新增` | 前端埋点 | 点击网页版去重设备 / 新增桌面安装设备 |
+| `总DAU` / `iOS桌面` / `iOS网页` / `安卓App` / `安卓网页` / `桌面` | 前端埋点 | 按 `app_dau` / `app_open` 统计的去重活跃设备及端型拆分 |
+| `会话` | 前端埋点 | `app_open` 会话次数（30 分钟节流） |
+| `底层IP` | 底层 API 去重 | 命中 `/api/qweather` 的独立 IP 哈希数 |
+| `底层设备` | 底层 API 去重 | 命中 `/api/qweather` 的设备指纹数（`d` 字段去重） |
+| `底层安卓App` | 底层 API 去重 | 端型 `p=android_app` 的去重设备指纹数（含无 `/api/t` 的老版本安卓） |
+
+区间汇总与最新一日附加输出：
+- `区间去重总活跃设备(N天 · 前端埋点): X`：前端埋点口径区间去重活跃设备。
+- `区间底层全量去重(N天 · API层含老版本): 独立IP X / 设备指纹 Y (底层安卓App: Z)`：底层 API 口径区间去重全量。
+- `相邻日留存(前一日 -> 最新日): 留存数/前一日设备数 (百分比)`：前端埋点口径次日留存。
+- `最新一日渠道(UV): ...` 与 `最新一日版本(DAU): ...`：下载页渠道与客户端版本分布。
+- `最新一日底层API端型(去重设备): android_app:..., ios_pwa:..., ...`：最新一日按底层端型拆分的去重设备数。
+
+> **对照原则**：前端埋点看“已升级用户的活跃/留存/渠道/版本”，底层 API 看“真实全部调用设备（含老版本存量安卓）”；两者差值可辅助判断老版本覆盖率与埋点漏报，但不应混用口径。
+
+### 4. 常用运维查数命令
 
 ```bash
-# 查看最近 7 天设备级汇总（浏览 / 点击 / 各端 DAU / 留存 / 渠道）
+# 查看最近 7 天双口径设备级汇总（前端埋点 + 底层 API 去重 / 留存 / 渠道 / 版本 / 端型）
 ssh -i <你的部署私钥路径> deploy@k.mykkai.com 'node /srv/weather-regeo/query-stats.mjs 7'
 
-# 查看后端实时健康度、今日和风配额、彩云接力次数与缓存命中规模
+# 查看后端实时健康度、今日和风配额、彩云接力次数、缓存快照状态、底层 API 当日去重与缓存命中规模
 ssh -i <你的部署私钥路径> deploy@k.mykkai.com 'curl -s http://127.0.0.1:3891/api/health'
 
 # 触发一次本机回环飞书告警通路验收（仅 ECS 本机 127.0.0.1 可调用）
@@ -53,17 +95,31 @@ ssh -i <你的部署私钥路径> deploy@k.mykkai.com 'curl -s "http://127.0.0.1
 
 ## 三、和风主力 + 彩云 1km 无缝接力与缓存策略
 
-### 1. 1km 核心不妥协 + 外围省额缓存参数
+### 1. 1km 核心不妥协 + 外围省额缓存参数（与 `server/regeo-proxy.mjs` 实况一致）
 
 | 数据项 | 空间网格 | 缓存时长（TTL） | 设计理由 |
 | :--- | :---: | :---: | :--- |
-| **实况 `obs`** | **`0.01°` (~1.1km)** | 10 分钟（手动刷新 2 分钟软冷） | 死守 1km 核心体感精度 |
-| **2h 分钟降雨雷达 `minutely`** | **`0.01°` (~1.1km)** | 雨态 **10 分钟** / 晴朗态 **60 分钟** | 守住雨天灵敏度，大幅削减大晴天无效查询 |
+| **实况 `obs`** | **`0.01°` (~1.1km)** | **10 分钟**（手动刷新 2 分钟软冷） | 死守 1km 核心体感精度 |
+| **2h 分钟降雨雷达 `minutely`** | **`0.01°` (~1.1km)** | 雨/潜在降雨态 **10 分钟** / 晴朗态 **60 分钟**；晴天首拉按需跳过（见下） | 守住雨天灵敏度，大幅削减大晴天无效查询 |
 | **24h 逐时 `hourly`** | `0.03°` (~3.3km) | 45 分钟 | 兼顾省额与满格 24h 准点对齐 |
-| **15 天日预报 `daily`** | `0.05°` (~5.5km) | 6 小时 | 中长期预报低频稳定 |
-| **官方预警 `alert` / 国控 `aqi`** | `0.10°` (~11km) | 40 分钟 / 60 分钟 | 对齐区县级预警与环保部国控站整点更新 |
+| **15 天日预报 `daily`** | `0.15°` (~16km，市辖区级) | 12 小时 | 中长期预报低频稳定，外围共享省额 |
+| **官方预警 `alert`** | `0.15°` (~16km) | 有预警 **30 分钟** / 无预警阴雨 **40 分钟** / 无预警晴朗 **90 分钟** | 对齐区县级预警更新，动态匹配天象风险 |
+| **国控 AQI `aqi`** | `0.20°` (~22km) | 90 分钟 | 对齐环保部国控站整点更新，外围共享省额 |
 
-### 2. 双国内 1km 引擎无缝接力规则（方案 1）
+补充规则：
+- **晴天分钟雷达省流跳过**（`ecoSkipEnabled: true`）：非手动刷新且同时满足 6 项极保守晴干条件（实况 `precip = 0`、`wmoCode` 0–2、云量 `< 45%`、湿度 `< 75%`、未来 3 小时逐时无 `precip ≥ 0.05` / `prob ≥ 10` / `wmoCode ≥ 51`、上次雷达无回波）时，跳过 `/v7/minutely/5m` 首拉，本地合成 24 格零回波对象（`ecoSkipped: true`），不计和风配额；任一条件不满足或用户手动刷新立即实拉 1km 雷达。累计跳过次数见健康接口 `qwMinutelyEcoSkips`。
+- **节流自动翻倍**：和风当日调用达节流线后进入 `throttle` 模式，上述常规 TTL 统一乘以 `ttlMult = 2`；手动刷新 `?fresh=1` 的 2 分钟软冷底线仅在 `normal` 模式生效。
+- 健康接口 `qwCachePolicy` 会实时输出上述网格与 TTL 配置，便于线上核对。
+
+### 2. 缓存快照持久化（`qwCacheSnapshot` 跨重启恢复）
+
+- **存储位置**：默认 `<regeo-proxy.mjs 所在目录>/stats/qw-cache.json`，生产即 `/srv/weather-regeo/stats/qw-cache.json`（可由 `STATS_DIR` 覆盖），文件权限 `0600`。
+- **写入方式**：缓存变脏后由定时器每 60 秒（`QW_CACHE_FLUSH_INTERVAL_MS`）触发落盘；进程收到 `SIGTERM` / `SIGINT` 优雅退出时同步落盘一次。采用临时文件 `qw-cache.json.tmp` + `rename` 原子替换，文件格式为 `{"version":1,"savedAt":<毫秒时间戳>,"caches":{...}}`。
+- **覆盖范围与上限**：`obs`（500 条）、`minutely`（500 条）、`hourly`（400 条）、`daily`（300 条）、`alert`（300 条）、`aqi`（300 条）、`caiyun`（300 条）；恢复与落盘均按各项 `maxTtlMs = 常规 TTL × 2` 过滤过期记录，并只保留最近 `maxEntries` 条。
+- **启动恢复**：服务启动、开始监听前调用 `loadQwCacheSnapshotSync()` 恢复未过期缓存；文件缺失或损坏时安全冷启，不阻塞主服务。重启后可直接命中快照，避免瞬时配额冲击和首访变慢。
+- **可观测字段**：`/api/health` 详版返回 `qwCacheSnapshot: { restoredEntries, lastSavedAt, dirty }`、`qwCacheSizes`（各缓存当前条目数）与 `qwCachePolicy`，启动日志也会打印 `restoredCache` 条目数。
+
+### 3. 双国内 1km 引擎无缝接力规则（方案 1）
 - **平时（和风未达硬上限且正常）**：100% 走和风天气（保留 2h 分钟降雨曲线 + 15 天预报），**彩云 0 消耗**。
 - **自动无缝接力触发条件**：
   1. 和风达每日硬上限 `QW_DAILY_HARD_LIMIT`（默认 `1,550` 次/日）且目标格点未命中和风缓存；
@@ -71,7 +127,7 @@ ssh -i <你的部署私钥路径> deploy@k.mykkai.com 'curl -s "http://127.0.0.1
   3. 和风实况与逐时均请求失败或超时。
 - **彩云 v2.6 接力细节**：经 `wgs84ToGcj02` 转为国内 GCJ-02 坐标，走 `v2.6` 路径 `{appKey}` + Header HMAC-SHA256 签名，单次综合请求拿回 **1km 实况 + 当下雷达雨强 + 24h 逐时 + 3 天日预报 + 预警 + 国控 AQI**（第 4~15 天自动复用已有 15 天缓存或由 Open-Meteo 补齐）；独立 `0.01°` / 10 分钟缓存 + 并发去重防限频。
 
-### 3. 飞书三档自动预警（每日各最多 1 条）
+### 4. 飞书三档自动预警（每日各最多 1 条）
 - **预警档（1,200 次，77%）**：通知已进入节流态，缓存 TTL 自动翻倍。
 - **顶格档（1,550 次，100%）**：通知和风已达日硬上限，**已自动切入彩云 1km 引擎无缝接力**，提示评估是否扩容。
 - **上游限流档（和风返回 `402 / 429`）**：实时推送告警并自动切彩云接力。
