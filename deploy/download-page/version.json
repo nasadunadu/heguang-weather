@@ -1,0 +1,11 @@
+{
+  "version": "1.4.8",
+  "versionCode": 23,
+  "apkUrl": "https://k.mykkai.com/heguang/heguang-weather-v1.4.8-android.apk",
+  "pageUrl": "https://k.mykkai.com/heguang/",
+  "sizeLabel": "12.9 MB",
+  "notes": [
+    "全新上线万年历 24 节气宋画海报头部：全部 24 节气逐一定制专属工笔意境底图、四季墨色、内置真行楷书法大字、时令朱砂竖印、四角淡金回纹与精确交节时刻/物候诗句",
+    "单日与月历双模式全卡 5 模块严格等高锁定（头部 178px / 折叠全卡 433px），节气日与普通日来回切换 0px 零跳动，悬浮「今日纳福」气泡自动贴合两卡缝隙不遮字"
+  ]
+}

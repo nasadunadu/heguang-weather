@@ -6,6 +6,8 @@
  * 2. src/services/nativeBridge.ts 默认兜底版本号 === package.json version
  * 3. CHANGELOG.md 已登记当前版本条目
  * 4. public/sw.js 存在合法 CACHE_NAME
+ * 5. src/utils/iosViewport.ts APP_VERSION / SW_SHELL_CACHE 与上述一致
+ * 6. deploy/download-page/version.json（OTA 清单）与 package.json / build.gradle 一致
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -87,12 +89,67 @@ if (fs.existsSync(iosVpPath)) {
   }
 }
 
+// 6. deploy/download-page/version.json (OTA manifest + static download page)
+const downloadPageDir = path.join(ROOT, 'deploy', 'download-page');
+const otaManifestPath = path.join(downloadPageDir, 'version.json');
+let otaVersion = '';
+let otaVersionCode = '';
+if (!fs.existsSync(otaManifestPath)) {
+  errors.push('deploy/download-page/version.json is missing');
+} else {
+  let ota = null;
+  try {
+    ota = JSON.parse(fs.readFileSync(otaManifestPath, 'utf8'));
+  } catch (e) {
+    errors.push(`deploy/download-page/version.json is not valid JSON (${e.message})`);
+  }
+  if (ota && typeof ota === 'object') {
+    otaVersion = String(ota.version ?? '').trim();
+    otaVersionCode = String(ota.versionCode ?? '').trim();
+    if (otaVersion !== version) {
+      errors.push(
+        `deploy/download-page/version.json version ("${otaVersion}") !== package.json version ("${version}")`
+      );
+    }
+    if (!androidVersionCode || otaVersionCode !== String(androidVersionCode)) {
+      errors.push(
+        `deploy/download-page/version.json versionCode ("${otaVersionCode}") !== android/app/build.gradle versionCode ("${androidVersionCode}")`
+      );
+    }
+    const apkUrl = typeof ota.apkUrl === 'string' ? ota.apkUrl : '';
+    if (!apkUrl.includes(`v${version}`)) {
+      errors.push(
+        `deploy/download-page/version.json apkUrl ("${apkUrl}") does not contain "v${version}"`
+      );
+    }
+  } else if (ota !== null) {
+    errors.push('deploy/download-page/version.json must be a JSON object');
+  }
+}
+
+const downloadPageHtmlPath = path.join(downloadPageDir, 'index.html');
+if (fs.existsSync(downloadPageHtmlPath)) {
+  const html = fs.readFileSync(downloadPageHtmlPath, 'utf8');
+  const apkRefs = [...html.matchAll(/heguang-weather-v(\d+\.\d+\.\d+)-android\.apk/g)].map((m) => m[1]);
+  for (const refVersion of apkRefs) {
+    if (refVersion !== version) {
+      errors.push(
+        `deploy/download-page/index.html static APK link version ("${refVersion}") !== package.json version ("${version}")`
+      );
+    }
+  }
+}
+
 if (errors.length > 0) {
   console.error(`[check:version] FAILED (${errors.length} issue(s)):`);
   for (const e of errors) console.error(`  - ${e}`);
   process.exit(1);
 }
 
+const otaSummary = otaVersion
+  ? `ota=v${otaVersion}(code ${otaVersionCode || 'n/a'})`
+  : 'ota=n/a';
+
 console.log(
-  `[check:version] OK — version=${version} | androidCode=${androidVersionCode || 'n/a'} | sw=${swCache}`
+  `[check:version] OK — version=${version} | androidCode=${androidVersionCode || 'n/a'} | sw=${swCache} | ${otaSummary}`
 );

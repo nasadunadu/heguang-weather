@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#F5F2EB" />
+    <meta
+      name="description"
+      content="和光天气 Android 原生版（v1.4.8 · 12.9 MB）下载：零广告、万年历24节气宋画海报头、官方气象预警全文弹窗、40天温雨一体趋势与高颜值日历卡、可拖动纳福灵符壁纸、水墨实景分享卡与日历签、Android 14+ 截屏直弹分享、原生 4×2/2×2 桌面小组件与纯国内 1km 极速实况雷达。"
+    />
+    <title>和光天气 · Android 下载</title>
+    <link rel="icon" type="image/png" href="./icon-192.png" />
+    <style>
+      :root {
+        --bg: #f5f2eb;
+        --card: #fffdf9;
+        --card-soft: #f6f2e8;
+        --line: #e5ded0;
+        --ink: #1c2e3a;
+        --ink-2: #526673;
+        --ink-3: #83939e;
+        --celadon: #2a6478;
+        --celadon-deep: #1e4d5e;
+        --celadon-soft: #e6f0f3;
+        --jade: #3a7c66;
+        --jade-soft: #e4f2ec;
+        --target-size: 24px;
+        --font-serif: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+        --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "MiSans", "Noto Sans SC", sans-serif;
+      }
+
+      @media (pointer: coarse) {
+        :root {
+          --target-size: 44px;
+        }
+      }
+
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        font-family: var(--font-sans);
+        background: #ebe6db;
+        color: var(--ink);
+        -webkit-font-smoothing: antialiased;
+        scroll-padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+      }
+
+      body {
+        margin: 0;
+        min-block-size: 100dvh;
+        background: #ebe6db;
+        color: var(--ink);
+        overflow-wrap: break-word;
+      }
+
+      img {
+        max-inline-size: 100%;
+        block-size: auto;
+        display: block;
+      }
+
+      h1, h2 {
+        margin: 0;
+        text-wrap: balance;
+      }
+
+      p, li {
+        margin: 0;
+        text-wrap: pretty;
+      }
+
+      :where(button, a.btn) {
+        min-block-size: var(--target-size);
+        min-inline-size: var(--target-size);
+      }
+
+      /* 微信内置浏览器极简引导 */
+      .wx-bar {
+        display: none;
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        max-width: 440px;
+        margin: 0 auto;
+        background: #1d495a;
+        color: #fff;
+        padding: max(0.65rem, env(safe-area-inset-top, 0px)) 0.9rem 0.65rem;
+        font-size: 0.82rem;
+        line-height: 1.45;
+      }
+      .wx-bar.show {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.6rem;
+      }
+      .wx-copy {
+        flex-shrink: 0;
+        border: 1px solid rgba(255, 255, 255, 0.42);
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        border-radius: 999px;
+        padding: 0.35rem 0.75rem;
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      /* 纯手机竖屏主画布 */
+      .shell {
+        max-width: 440px;
+        min-block-size: 100dvh;
+        margin: 0 auto;
+        background:
+          radial-gradient(360px 220px at 88% 0%, rgba(172, 214, 252, 0.34), transparent 70%),
+          var(--bg);
+        padding: max(1.25rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) max(1.75rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
+        box-shadow: 0 0 36px rgba(28, 46, 58, 0.08);
+      }
+
+      /* 头部品牌 */
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 0.85rem;
+      }
+      .app-icon {
+        width: 60px;
+        height: 60px;
+        border-radius: 16px;
+        box-shadow: 0 8px 20px -8px rgba(28, 46, 58, 0.32);
+        flex-shrink: 0;
+      }
+      .title-wrap {
+        min-inline-size: 0;
+      }
+      .title-wrap h1 {
+        font-family: var(--font-serif);
+        font-size: 1.42rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        line-height: 1.2;
+      }
+      .tagline {
+        margin-top: 0.25rem;
+        font-size: 0.83rem;
+        color: var(--ink-2);
+      }
+
+      /* 标签行 */
+      .tags {
+        margin-top: 0.9rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+      }
+      .tag {
+        padding: 0.22rem 0.6rem;
+        border-radius: 999px;
+        font-size: 0.74rem;
+        font-weight: 600;
+        background: var(--card);
+        border: 1px solid var(--line);
+        color: var(--ink-2);
+      }
+      .tag.accent {
+        background: var(--celadon-soft);
+        border-color: transparent;
+        color: var(--celadon-deep);
+      }
+
+      /* 主下载按钮 */
+      .actions {
+        margin-top: 1rem;
+        display: grid;
+        gap: 0.55rem;
+      }
+      .btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45rem;
+        width: 100%;
+        padding: 0.85rem 1rem;
+        border-radius: 15px;
+        font-size: 0.96rem;
+        font-weight: 700;
+        text-decoration: none;
+        transition: transform 140ms ease;
+      }
+      .btn:active {
+        transform: scale(0.985);
+      }
+      .btn-dl {
+        background: linear-gradient(135deg, var(--celadon), var(--celadon-deep));
+        color: #fff;
+        box-shadow: 0 10px 22px -10px rgba(30, 77, 94, 0.55);
+      }
+      .btn-web {
+        background: var(--card);
+        color: var(--celadon-deep);
+        border: 1px solid var(--line);
+        font-size: 0.86rem;
+        font-weight: 600;
+        padding: 0.68rem 1rem;
+      }
+
+      .ios-guide {
+        display: none;
+        margin-top: 0.75rem;
+        border-radius: 14px;
+        border: 1px solid #d2e4e8;
+        background: var(--celadon-soft);
+        padding: 0.72rem 0.85rem;
+        font-size: 0.82rem;
+        color: var(--celadon-deep);
+        line-height: 1.5;
+      }
+      .ios-guide.show {
+        display: block;
+      }
+
+      /* 4 条核心卖点 */
+      .points {
+        margin-top: 1.05rem;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.55rem;
+      }
+      .pt {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 0.72rem 0.78rem;
+      }
+      .pt-t {
+        font-size: 0.86rem;
+        font-weight: 700;
+        color: var(--ink);
+        line-height: 1.25;
+      }
+      .pt-s {
+        margin-top: 0.22rem;
+        font-size: 0.75rem;
+        color: var(--ink-3);
+        line-height: 1.35;
+      }
+
+      /* 真机预览图 */
+      .shot-wrap {
+        margin-top: 1.1rem;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .phone {
+        width: min(100%, 268px);
+        padding: 8px;
+        border-radius: 32px;
+        background: linear-gradient(155deg, #2b353e, #151c22);
+        box-shadow: 0 20px 44px -18px rgba(20, 40, 56, 0.34);
+      }
+      .phone-inner {
+        border-radius: 25px;
+        overflow: hidden;
+        background: #182b45;
+      }
+      .shot-cap {
+        margin-top: 0.5rem;
+        font-size: 0.74rem;
+        color: var(--ink-3);
+      }
+
+      /* 适配机型与安装极简卡片 */
+      .info-card {
+        margin-top: 1.1rem;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 0.9rem 0.95rem;
+        display: grid;
+        gap: 0.65rem;
+        font-size: 0.81rem;
+        color: var(--ink-2);
+        line-height: 1.5;
+      }
+      .info-row strong {
+        color: var(--ink);
+      }
+      .badge-ok {
+        display: inline-block;
+        padding: 0.08rem 0.45rem;
+        border-radius: 999px;
+        background: var(--jade-soft);
+        color: var(--jade);
+        font-size: 0.72rem;
+        font-weight: 700;
+        margin-right: 0.3rem;
+      }
+      .divider {
+        height: 1px;
+        background: var(--line);
+      }
+
+      .foot {
+        margin-top: 1rem;
+        text-align: center;
+        font-size: 0.74rem;
+        color: var(--ink-3);
+      }
+      .foot a {
+        color: var(--celadon);
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wxBar" class="wx-bar" role="alert">
+      <span>微信内无法直下：点右上角「···」→「在浏览器打开」</span>
+      <button id="wxCopy" type="button" class="wx-copy">复制链接</button>
+    </div>
+
+    <main class="shell">
+      <header class="header">
+        <img src="./icon-192.png" alt="和光天气图标" width="60" height="60" class="app-icon" />
+        <div class="title-wrap">
+          <h1>和光天气</h1>
+          <p class="tagline">东方轻雅 · 零广告专业气象</p>
+        </div>
+      </header>
+
+      <div class="tags">
+        <span class="tag accent">Android v1.4.8</span>
+        <span class="tag">12.9 MB</span>
+        <span class="tag">0 广告 · 0 开屏</span>
+        <span class="tag">宋韵万年历 · 灵符壁纸</span>
+      </div>
+
+      <div id="actionList" class="actions">
+        <a
+          id="btnAndroid"
+          class="btn btn-dl"
+          href="./heguang-weather-v1.4.8-android.apk"
+          download="heguang-weather-v1.4.8-android.apk"
+        >
+          立即下载 Android APK（v1.4.8 · 12.9 MB）
+        </a>
+        <a id="btnWeb" class="btn btn-web" href="https://weather.mykkai.com/" target="_blank" rel="noopener">
+          iPhone / 鸿蒙点此用网页版
+        </a>
+      </div>
+
+      <div id="iosGuide" class="ios-guide" role="note">
+        <strong>iPhone 添至主屏幕（免安装 App）：</strong>点上方打开和光天气后，轻点 Safari 底部 <strong>「共享 ↑」</strong> → 选择 <strong>「添加到主屏幕」</strong>，即可全屏秒开。
+      </div>
+
+      <section class="points" aria-label="核心卖点">
+        <div class="pt">
+          <div class="pt-t">宋韵万年历 · 灵符纳福</div>
+          <div class="pt-s">单日黄历月历同屏 · 高清灵符壁纸</div>
+        </div>
+        <div class="pt">
+          <div class="pt-t">1km 实况 + 雷达</div>
+          <div class="pt-s">2 小时降雨精准到分钟</div>
+        </div>
+        <div class="pt">
+          <div class="pt-t">水墨分享卡 · 日历签</div>
+          <div class="pt-s">截屏直弹分享 · 4×2/2×2 桌面组件</div>
+        </div>
+        <div class="pt">
+          <div class="pt-t">零 GMS 原生定位</div>
+          <div class="pt-s">120Hz 高刷 · 精准至楼宇</div>
+        </div>
+      </section>
+
+      <section class="shot-wrap" aria-label="真机界面预览">
+        <div class="phone">
+          <div class="phone-inner">
+            <picture>
+              <source srcset="./preview-s23.webp" type="image/webp" />
+              <img
+                src="./preview-s23.jpg"
+                alt="和光天气安卓真机实拍截图"
+                width="720"
+                height="1544"
+                fetchpriority="high"
+              />
+            </picture>
+          </div>
+        </div>
+        <div class="shot-cap">安卓真机实拍 · 无广告零跳动</div>
+      </section>
+
+      <section class="info-card" aria-label="机型适配与安装说明">
+        <div class="info-row">
+          <span class="badge-ok">已适配</span>
+          <strong>一加 Ace 5</strong>（ColorOS 15 挖孔/高刷重点适配）、<strong>三星 S23 Ultra</strong>（真机实测）、小米 / OPPO / vivo / 荣耀等主流安卓机（360–440dp 全面屏自适应）。
+        </div>
+        <div class="divider"></div>
+        <div class="info-row">
+          <strong>安装提示：</strong>微信内请点右上角「在浏览器打开」下载；遇系统「未备案」提示，一加/OPPO/vivo 点<strong>「仍要安装」</strong>验锁屏密码即可，小米若按钮变灰开<strong>飞行模式</strong>安装完再关。
+        </div>
+      </section>
+
+      <footer class="foot">
+        <a href="https://weather.mykkai.com/" target="_blank" rel="noopener">在线版</a>
+        ·
+        <a href="https://github.com/nasadunadu/heguang-weather" target="_blank" rel="noopener">GitHub 开源</a>
+      </footer>
+    </main>
+
+    <script>
+      (function () {
+        var ua = navigator.userAgent || '';
+        var isIos = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        var isAndroid = /Android|HarmonyOS|OpenHarmony/i.test(ua);
+        var plat = isIos ? 'ios_dl' : (isAndroid ? 'android_dl' : 'desktop_dl');
+        var ch = /MicroMessenger/i.test(ua) ? 'wechat'
+          : (/Aweme|ByteDance|Douyin/i.test(ua) ? 'douyin'
+          : (/QQ\/|MQQBrowser/i.test(ua) ? 'qq'
+          : (/Safari/i.test(ua) && !/Chrome|CriOS|Edg|UCBrowser|Quark/i.test(ua) ? 'safari' : 'browser')));
+        var did = 'anon';
+        try {
+          did = localStorage.getItem('hgtc_did_v1') || '';
+          if (!/^[a-z0-9]{8,16}$/i.test(did)) {
+            did = (Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)).slice(0, 12);
+            localStorage.setItem('hgtc_did_v1', did);
+          }
+        } catch (e) {}
+        function track(ev) {
+          var url = 'https://weather.mykkai.com/api/t?e=' + encodeURIComponent(ev)
+            + '&d=' + encodeURIComponent(did)
+            + '&p=' + encodeURIComponent(plat)
+            + '&ch=' + encodeURIComponent(ch)
+            + '&v=1.4.8';
+          try {
+            if (window.fetch) {
+              fetch(url, { method: 'GET', mode: 'no-cors', keepalive: true, cache: 'no-store' }).catch(function () {});
+              return;
+            }
+          } catch (e) {}
+          try { (new Image()).src = url; } catch (e) {}
+        }
+        track('dl_view');
+
+        var actions = document.getElementById('actionList');
+        var btnWeb = document.getElementById('btnWeb');
+        var btnAndroid = document.getElementById('btnAndroid');
+        var iosGuide = document.getElementById('iosGuide');
+        if (btnAndroid) btnAndroid.addEventListener('click', function () { track('dl_apk_click'); });
+        if (btnWeb) btnWeb.addEventListener('click', function () { track('dl_web_click'); });
+
+        if (isIos) {
+          if (actions && btnWeb && btnAndroid) {
+            btnWeb.className = 'btn btn-dl';
+            btnWeb.textContent = '立即打开和光天气 Web App（iPhone 推荐）';
+            btnAndroid.className = 'btn btn-web';
+            actions.insertBefore(btnWeb, btnAndroid);
+          }
+          if (iosGuide) iosGuide.classList.add('show');
+        }
+        if (/MicroMessenger/i.test(ua)) {
+          var bar = document.getElementById('wxBar');
+          if (bar) bar.classList.add('show');
+        }
+        var btn = document.getElementById('wxCopy');
+        if (btn) {
+          btn.addEventListener('click', function () {
+            track('dl_wx_copy');
+            var url = window.location.href;
+            var ok = function () {
+              btn.textContent = '已复制 ✓';
+              setTimeout(function () { btn.textContent = '复制链接'; }, 1600);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(url).then(ok).catch(ok);
+            } else {
+              ok();
+            }
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>
