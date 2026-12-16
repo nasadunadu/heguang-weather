@@ -14,10 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '20'
           cache: 'npm'
@@ -25,20 +25,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: TypeScript typecheck
-        run: npm run typecheck
-
-      - name: Production build
-        run: npm run build
-
-      - name: Verify proxy syntax
-        run: node --check server/regeo-proxy.mjs
-
-      - name: Verify cross-platform version sync
-        run: npm run check:version
-
-      - name: Secret & sensitive string scan
-        run: npm run check:secrets
+      - name: Verify release gate
+        run: npm run verify:release
 
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
