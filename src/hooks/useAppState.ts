@@ -331,6 +331,7 @@ export function useAppState() {
                   tomCode: d1?.code ?? data.current.code,
                   tomTmax: Math.round(d1?.tmax ?? data.current.temp),
                   tomTmin: Math.round(d1?.tmin ?? data.current.temp),
+                  updatedAt: data.updatedAt || Date.now(),
                 },
               }));
               return data;
@@ -458,6 +459,7 @@ export function useAppState() {
             tomCode: d1?.code ?? data.current.code,
             tomTmax: Math.round(d1?.tmax ?? data.current.temp),
             tomTmin: Math.round(d1?.tmin ?? data.current.temp),
+            updatedAt: data.updatedAt || Date.now(),
           },
         }));
       };

@@ -12,9 +12,9 @@
 | **1km 雷达短临** `qwMinutelyCache` | 内存 `Map` + `qw-cache.json` v2；`key1km`（`0.01°` ≈ 1.1km） | 阴雨/高云 `QW_MIN_ACTIVE_TTL_MS` **5min**，晴朗 `QW_MIN_ECO_TTL_MS` **12min**（节流态 `×2`）；软冷 **30s** | 常态直接作废 `ecoSkipped` 合成项；快照保鲜 `24min`、上限 **500** 条 |
 | **1km 24h 逐时** `qwHourlyCache` | 内存 `Map` + `qw-cache.json` v2；`key1km`（`0.01°` ≈ 1.1km） | 常态 `QW_HOURLY_TTL_MS` **15min**（节流态 `×2`）；`fresh=1` 软冷 `QW_HOURLY_MANUAL_FRESH_FLOOR_MS` **2min** | 快照 v2 强锁 `gridDeg=0.01`（丢弃旧 v1 `0.03°`）；保鲜 `30min`、上限 **500** 条 |
 | **15d 日预报** `qwDailyCache` | 内存 `Map` + `qw-cache.json` v2；`key16km`（`0.15°` ≈ 16km） | 常态 `QW_DAILY_TTL_MS` **3h**（节流态 `×2`）；`fresh=1` 软冷 `QW_DAILY_MANUAL_FRESH_FLOOR_MS` **5min** | **跨北京时间自然日分界硬失效**（`getFreshDailyCacheEntry`）；上游未翻日时 `QW_DAILY_ROLLOVER_RETRY_MS` **5min** 退避并剥离昨日；上限 **300** 条 |
-| **官方突发预警** `qwAlertCache` | 内存 `Map` + `qw-cache.json` v2；`key5km`（`0.05°` ≈ 5.5km） | 有预警 `QW_ALERT_ACTIVE_TTL_MS` **5min** / 阴雨 `QW_ALERT_WET_TTL_MS` **8min** / 晴朗 `QW_ALERT_ECO_TTL_MS` **10min**（节流态 `×2`）；软冷 **2min** | 读写均经 `filterActiveAlerts` 剔除过期项；快照拒收旧 `0.15°`，保鲜 `20min`、上限 **400** 条 |
+| **官方突发预警** `qwAlertCache` | 内存 `Map` + `qw-cache.json` v2；`key5km`（`0.05°` ≈ 5.5km） | 有预警 `QW_ALERT_ACTIVE_TTL_MS` **5min** / 阴雨 `QW_ALERT_WET_TTL_MS` **8min** / 晴朗 `QW_ALERT_ECO_TTL_MS` **10min**（节流态 `×2`）；软冷 **2min**；仅 `parseQwAlertResponse` 校验成功的上游响应（含无活跃预警空结果）落缓存，请求抛错/非成功状态严禁写入 `[]` 负缓存（有未超 `20min` 硬过期旧有效预警则优先回退且不覆写，否则降级返 `[]` 且下次立即可重试） | 读写均经 `filterActiveAlerts` 剔除过期项；快照拒收旧 `0.15°`，硬过期与保鲜 `QW_ALERT_HARD_TTL_MS` `20min`、上限 **400** 条 |
 | **国控 AQI** `qwAqiCache` | 内存 `Map` + `qw-cache.json` v2；`key22km`（`0.20°` ≈ 22km） | 常态 `QW_AQI_TTL_MS` **45min**（节流态 `×2`）；`fresh=1` 软冷 `QW_AQI_MANUAL_FRESH_FLOOR_MS` **5min** | 按龄淘汰；快照保鲜 `90min`、上限 **300** 条 |
-| **彩云 1km 接力** `caiyunBundleCache` | 内存 `Map` + `qw-cache.json` v2；`key1km`（`0.01°` ≈ 1.1km，回源转 GCJ-02） | 常态 `CAIYUN_BUNDLE_TTL_MS` **10min**；`allowSoftFresh` 为真时软冷 **30s** | **跨北京时间自然日分界硬失效**（`getBjDayKey` + `sanitizeDailyForDay`）；保鲜 `20min`、上限 **300** 条 |
+| **彩云 1km 接力** `caiyunBundleCache` | 内存 `Map` + `qw-cache.json` v2；`key1km`（`0.01°` ≈ 1.1km，回源转 GCJ-02） | 常态 `CAIYUN_BUNDLE_TTL_MS` **10min**；`normal` 与已配彩云的 `guarded` 接力态下 `fresh=1` 触发 **30s**（`QW_MANUAL_FRESH_FLOOR_MS`）软冷穿透防连刷，`throttle` 态保持关闭 | **跨北京时间自然日分界硬失效**（`getBjDayKey` + `sanitizeDailyForDay`）；保鲜 `20min`、上限 **300** 条 |
 | **楼宇逆地理** `regeoCache` | 纯内存 `Map`（不落盘）；`${tier}:${qLat.toFixed(4)},${qLon.toFixed(4)}`（≈55m × `b/s/d` 精度三档） | `CACHE_TTL_MS` **24h**；无 `fresh` 穿透 | 单 `Map` 硬顶 `MAX_CACHE_ENTRIES = 10000`（FIFO 驱逐最老键） |
 | **地标 POI 搜索** `searchCache` | 纯内存 `Map`（不落盘）；`q.toLowerCase()`（`2~40` 字符） | `SEARCH_CACHE_TTL_MS` **6h**；无 `fresh` 穿透 | 单 `Map` 硬顶 `MAX_CACHE_ENTRIES = 10000` |
 | **日配额账本** `qw-quota.json` | `STATS_DIR` 落盘；每 `10` 次和风穿透、告警触发或进程退出写盘 | 内存实时累计 `qwDailyCalls` / `caiyunDailyCalls` | 跨北京时间自然日分界前 `archiveDaySummarySync` 幂等归档 `api_day_summary` 后清零 |
@@ -44,7 +44,7 @@
 | :--- | :--- | :--- | :--- |
 | **和风日配额常态** `normal` | `server/regeo-proxy.mjs` `resolveQwQuotaMode` | 当日和风穿透 `< QW_DAILY_THROTTLE_LIMIT`（**0 ~ 1399**）：`ttlMult = 1`，放行 `fresh=1` 软冷穿透，**全天候实拉 1km 真雷达** | 触达 `1400` 升级为 `throttle` |
 | **和风日配额节流锁** `throttle` | `server/regeo-proxy.mjs` `resolveQwQuotaMode`、`maybeNotifyQwQuota` | 当日穿透 **1400 ~ 1549**：全网格 TTL `×2`、关闭 `fresh=1` 软冷穿透、开启晴天雷达跳过、推飞书节流提醒（每日限 1 条） | 跨北京时间自然日分界 `ensureQwQuotaDay` 归档清零回 `normal`，或调高 `QW_DAILY_THROTTLE_LIMIT` |
-| **和风日配额硬熔断** `guarded` | `server/regeo-proxy.mjs` `fetchQWeatherJson`、`queryQWeatherBundle` | 当日穿透 `>= QW_DAILY_HARD_LIMIT`（默认 **1550**）：严禁新发起和风请求；优先命中既有 `qwObsCache`，未命中切彩云 1km 热备 / `qwHourlyCache` / 前端 Open-Meteo | 跨北京时间自然日分界自动清零回 `normal` |
+| **和风日配额硬熔断** `guarded` | `server/regeo-proxy.mjs` `fetchQWeatherJson`、`queryQWeatherBundle` | 当日穿透 `>= QW_DAILY_HARD_LIMIT`（默认 **1550**）：严禁新发起和风请求；优先命中既有 `qwObsCache`，未命中切彩云 1km 热备 / `qwHourlyCache` / 前端 Open-Meteo；已配彩云时允许 `fresh=1` 按 `30s/2min/5min` 最短冷却地板软冷穿透刷新彩云 1km 数据 | 跨北京时间自然日分界自动清零回 `normal` |
 | **和风上游 402/429 冷却锁** | `server/regeo-proxy.mjs` `lastQwUpstreamLimitAt`、`QW_UPSTREAM_LIMIT_COOLDOWN_MS` | 上游返回 HTTP `402` 或 `429`：置 **5min** 冷却锁并推飞书告警，期间新点位直接走缓存或彩云接力 | **5min** 冷却期满后下次未命中请求自动探测恢复和风主源 |
 | **彩云 v2.6 HMAC 1km 热备** | `server/regeo-proxy.mjs` `fetchCaiyunWeather`、`queryCaiyunRelay` | 未配和风、`guarded`、`5min` 上游冷却中、或和风 `obs+hourly24` 双空：经 `wgs84ToGcj02` + `v3_signature` HMAC-SHA256 拉彩云 1km，优先拼入和风 `>=7d` 日预报保 15 天长度 | 和风退出 `guarded`/冷却且实况恢复非空后自动切回和风主源 |
 | **晴天雷达省额跳过锁** `ecoSkipped` | `server/regeo-proxy.mjs` `shouldSkipSunnyMinutely`、`buildEcoSkippedMinutely`、`ecoMinutelyInvalid` | 仅 `quotaMode === 'throttle'` 且非 `fresh=1` 且 6 项晴干全满足（`precip=0`、`wmoCode∈[0..2]`、`cloud<45`、`humidity<75`、近 3h `precip<0.05 && prob<10 && wmoCode<51`、前序无回波）才合成 24 格零回波并按墙钟动态续期 | ① 配额回 `normal`（内存与快照双丢弃）；② 传 `fresh=1`；③ 新实况/逐时任一指标转阴雨（`ecoMinutelyInvalid` 拦快路径并立即补拉真雷达） |
@@ -66,7 +66,7 @@
 | **24h「现在」与严格未来整点** | `weatherApi.ts` `buildNowHourlyPoint`、`getChinaNowParts` | `hourly48[0]` 独立生成 `hourLabel: '现在'` 100% 镜像 `current`；后续槽位严格过滤 `time.slice(0,13) > nowHourIso`，严禁 `slice(1)` 把已过去整点冒充未来 | `HomeView.tsx` 每 `30s` 及前台可见时同步 `nowMs`，驱动短临起雨/渐停分钟倒计时实时递减 |
 | **宋韵万年历 / 节气 / 祈福翻日** | `calendarEngine.ts` `formatLocalDateKey`、`getAlmanacDetail`；`useBlessingCheckIn.ts`；`App.tsx` | 采用本地时区日历键（禁用 `toISOString()` 防 UTC 跨日错位）；`Solar.fromYmd` 推算农历、干支、十二时辰与 `getSolarTermSpec` 24 节气宋画历头 | `useBlessingCheckIn` 每 `30s` + `visibilitychange`/`pageshow`/`focus` 校准 `todayKey`，`App.tsx` 自动将停在昨日的日历焦点推进到今日 |
 | **坐标系基准统一互转** | `regeo-proxy.mjs` `wgs84ToGcj02`、`gcj02ToWgs84`；`src/services/geoApi.ts` | 城市存储、和风网格与 Open-Meteo 统一采用 **WGS-84**；高德、腾讯、彩云请求前转 **GCJ-02**，POI 搜索结果入库前逆转回 **WGS-84**，消除约 `500m` 跨格偏移 | 海外坐标 `outOfChina` 自动恒等透传，且 `inChinaBounds` 直接跳过国内和风代理零无效请求 |
-| **新城预解码与多城横滑保鲜** | `useAppState.ts` `addCity`、`refreshSavedCitiesIfStale`；`CityPager.tsx` | 新添城市先竞速 `1.2s` 拉国内实况并 `preloadImageUrl` `260ms` 预解码水墨背景图再切屏，杜绝假晴闪屏；`CityPager` 监听 `scrollend` + `110ms` 防抖并预解码左右邻城背景 | 首屏 `2.8s` 后静默预热左右相邻城；打开 `CityDrawer` 静默刷新前 8 座超 `5min`（`!isBundleFresh`）关注城 |
+| **新城预解码与多城横滑保鲜** | `useAppState.ts` `addCity`、`refreshSavedCitiesIfStale`；`CityPager.tsx`；`CityDrawer.tsx` + `cityDrawerTemp.ts` | 新添城市先竞速 `1.2s` 拉国内实况并 `preloadImageUrl` `260ms` 预解码水墨背景图再切屏，杜绝假晴闪屏；`CityPager` 监听 `scrollend` + `110ms` 防抖并预解码左右邻城背景；`CityDrawer` 经 `resolveCityDrawerTempDisplay` 守卫实况温度（`CITY_DRAWER_LIVE_MAX_AGE_MS` **3h** 且未跨北京时间自然日才展示实时温度，过期旧快照优雅回退今日对齐预报高低温区间或 `--°`） | 首屏 `2.8s` 后静默预热左右相邻城；打开 `CityDrawer` 静默刷新前 8 座超 `5min`（`!isBundleFresh`）关注城，返回后即时切回真实实况 |
 | **iOS PWA 隔夜唤醒与安卓壳联动** | `src/main.tsx`；`iosViewport.ts` `checkAndAutoRefreshWebApp`；`nativeBridge.ts` `checkForAppUpdate`、`syncNativeWidgetSnapshot` | Web 生产态首帧及唤醒（`15s` 节流）双路校验 `./version.json` 与 `swReg.update()`，失配自动清 `caches` 并替换重载；iOS Standalone 动态补偿 WebKit 视口截短缺口 | Android 原生端启动 `2.2s` 及唤醒超 `30min` 静默检查 `k.mykkai.com/heguang/version.json`，每次实时包刷新同步推送桌面水墨小组件 |
 
 ---
@@ -105,17 +105,14 @@
 | **Inv-3** | `regeo-proxy.mjs` `getFreshDailyCacheEntry`；`weatherApi.ts` `isBundleAlignedToToday`；`format.ts` `getRelativeDayLabel` | **北京时间自然日硬边界**：日预报缓存、彩云缓存、配额/UV 账本及前端主包跨北京时间自然日分界立判失效并剔除昨日，相对日标签一律按真实日期差计算 |
 | **Inv-4** | `fusionEngine.ts` `buildDaily40WithAnchoring`；`weatherApi.ts:487-499` | **40 天序列单调递增**：前 15/16 天恒锁定最新 `daily16`，次季节拼接与旧骨架尾巴复用必须强守 `dt > lastDetDate` 且去重，严禁过期缓存日期倒插 |
 | **Inv-5** | `regeo-proxy.mjs` `resolveQwQuotaMode`、`shouldSkipSunnyMinutely`、`queryCaiyunRelay` | **零账单双保险与无感热备**：常态（`<1400`）全天候实拉真雷达；节流态（`1400~1549`）晴干跳过遇变天/手刷立破；硬上限（`>=1550`）或 `402/429` 零穿透和风并无缝切彩云 1km |
-| **Inv-6** | `useAppState.ts` `fetchCityBundle`；`qweatherApi.ts`；`regeo-proxy.mjs` `allowSoftFresh` | **手刷全链路穿透**：手刷（`manual=true`）必须抢占同城非手动单飞、递增序号防旧包回盖、跳过前端缓存并带 `fresh=1` 触发服务端软冷底线 |
+| **Inv-6** | `useAppState.ts` `fetchCityBundle`；`qweatherApi.ts`；`regeo-proxy.mjs` `allowSoftFresh` | **手刷全链路穿透**：手刷（`manual=true`）必须抢占同城非手动单飞、递增序号防旧包回盖、跳过前端缓存并带 `fresh=1`；服务端在 `normal` 与 `guarded`（彩云接力）态按 `30s/2min/5min` 最短冷却地板触发软冷穿透，`throttle` 态维持关闭保护和风余量 |
 | **Inv-7** | `regeo-proxy.mjs` `loadQwCacheSnapshotSync`；`scripts/check-version-sync.mjs`；`public/sw.js` | **网格快照与六端版本强锁**：快照恢复必验 `gridDegs`（失配整表丢弃）；`package.json`/`sw.js`/`iosViewport.ts`/`nativeBridge.ts`/`build.gradle`/`version.json` 六端版本强一致，且 `/api/*` 与 `version.json` 禁入 SW 缓存 |
-| **Inv-8** | `regeo-proxy.mjs` `filterActiveAlerts`、`archiveDaySummarySync`；`WeatherAlertBanner.tsx` | **失效预警零残留与跨日幂等记账**：服务端出库与前端渲染双端按 `expireTime` 实时剔除已解除预警；跨自然日清零前必经 `archiveDaySummarySync` 幂等落盘 `api_day_summary` |
+| **Inv-8** | `regeo-proxy.mjs` `parseQwAlertResponse`、`filterActiveAlerts`、`archiveDaySummarySync`；`WeatherAlertBanner.tsx` | **失效预警零残留、零负缓存与跨日幂等记账**：预警失败严禁写 `[]` 负缓存，双端按 `expireTime` 实时剔除已解除预警；跨自然日清零前必经 `archiveDaySummarySync` 幂等落盘 `api_day_summary` |
 
-### 六维破坏性推演实锤未闭合暗坑（当前代码静态走查实锤，供总控按需派单收口）
+### 六维破坏性推演暂缓备查项（空哥明确暂不动，留存供后续按需排期）
 
 | 推演维度 | 实锤位置（`文件:行号`） | 触发路径与表现 |
 | :--- | :--- | :--- |
-| **上游失败负缓存** | `server/regeo-proxy.mjs:2180-2201`（联动 `1324-1335`） | `/weatheralert/v1/current` 遇 HTTP `402/429/5xx` 或同轮并发触达 `guarded` 时，`fetchQWeatherJson` 返回 `null` 不抛错，`.then` 未判空直接 `cacheSet(qwAlertCache, key5km, [])` 并落盘，在 `8~20min` TTL 内吞掉真实生效预警 |
-| **接力态手刷未穿透** | `server/regeo-proxy.mjs:1932` → `2033` → `1828`（对比 `98`） | `allowSoftFresh` 限定 `quota.mode === 'normal'`；当和风达 `1550` 进 `guarded` 切彩云 1km 接力时，`allowSoftFresh` 恒为 `false`，导致 `fresh=1` 手刷无法穿透彩云 `10min` 缓存（且 `98` 行注释写 `2min` 软冷而 `1828` 行用 `30s`） |
-| **抽屉旧实况误判当日** | `src/components/modals/CityDrawer.tsx:266-269`（联动 `weatherApi.ts:272`、`useAppState.ts:661`） | `getCachedWeatherBundle` 调 `realignBundleDatesToToday` 将多日前旧缓存首日滚至今日但保留 `isLive: true` 与旧 `current.temp`；`CityDrawer` 用 `isBundleAlignedToToday` 代替 `updatedAt` 当日校验，导致静默刷新返回前及第 9 座起未进 `slice(0, 8)` 的关注城展示数日前旧温度 |
 | **潮汐跨日与手刷滞留** | `src/services/marineApi.ts:39-43`（联动 `234`、`ScenicView.tsx:95`） | `om_marine_v1_${bucket}`（`30min` TTL）写入时固化 `dayLabel: '今天'`，读取未校验跨北京时间自然日分界，且 `ScenicView` 硬编码 `forceRefresh = false`，跨自然日后 `30min` 内或观景弹窗手刷仍将昨日潮汐表标为「今天」 |
 
 ---

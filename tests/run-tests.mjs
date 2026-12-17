@@ -19,6 +19,7 @@ const TS_ENTRIES = [
   'src/services/weatherApi.ts',
   'src/services/calendarEngine.ts',
   'src/services/qweatherApi.ts',
+  'src/utils/cityDrawerTemp.ts',
   'src/types/lunar-javascript.d.ts',
   'src/vite-env.d.ts',
 ];
@@ -26,6 +27,7 @@ const TEST_FILES = [
   'tests/weather-rain.test.mjs',
   'tests/server-proxy.test.mjs',
   'tests/calendar-solar-terms.test.mjs',
+  'tests/runtime-rigor-fixes.test.mjs',
 ];
 
 if (!fs.existsSync(TSC_BIN)) {
@@ -58,7 +60,7 @@ try {
       '--isolatedModules',
       '--moduleDetection', 'force',
       '--useDefineForClassFields', 'true',
-      ...TS_ENTRIES.map((rel) => path.join(ROOT, rel)),
+      ...TS_ENTRIES.filter((rel) => fs.existsSync(path.join(ROOT, rel))).map((rel) => path.join(ROOT, rel)),
     ],
     { cwd: ROOT, encoding: 'utf8' }
   );

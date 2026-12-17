@@ -78,6 +78,7 @@ const QW_ALERT_ACTIVE_TTL_MS = 5 * 60 * 1000;           // 官方预警（0.05°
 const QW_ALERT_WET_TTL_MS = 8 * 60 * 1000;              // 官方预警（0.05° ≈ 5.5km · 阴雨态）：8 分钟
 const QW_ALERT_ECO_TTL_MS = 10 * 60 * 1000;             // 官方预警（0.05° ≈ 5.5km · 晴朗态）：10 分钟
 const QW_ALERT_MANUAL_FRESH_FLOOR_MS = 2 * 60 * 1000;   // 手动刷新官方预警软冷底线：2 分钟
+const QW_ALERT_HARD_TTL_MS = QW_ALERT_ECO_TTL_MS * 2;   // 官方预警硬过期上限：20 分钟（与快照保鲜对齐）
 const QW_AQI_TTL_MS = 45 * 60 * 1000;                   // 国控 AQI（0.20° ≈ 22km）：45 分钟
 const QW_AQI_MANUAL_FRESH_FLOOR_MS = 5 * 60 * 1000;     // 手动刷新国控 AQI 软冷底线：5 分钟
 const QW_CACHE_FLUSH_INTERVAL_MS = 60 * 1000;  // 网格缓存快照节流落盘周期：60 秒
@@ -95,7 +96,7 @@ const CAIYUN_SECRET_FILE = (
 ).trim();
 const ENV_CAIYUN_APP_KEY = (process.env.CAIYUN_APP_KEY || '').trim();
 const ENV_CAIYUN_APP_SECRET = (process.env.CAIYUN_APP_SECRET || '').trim();
-const CAIYUN_BUNDLE_TTL_MS = 10 * 60 * 1000;      // 彩云 1km 接力整合缓存：10 分钟（手动刷新 2 分钟软冷）
+const CAIYUN_BUNDLE_TTL_MS = 10 * 60 * 1000;      // 彩云 1km 接力整合缓存：10 分钟（手动刷新 30 秒软冷地板）
 const QW_UPSTREAM_LIMIT_COOLDOWN_MS = 5 * 60 * 1000; // 和风上游报 402/429 时短暂切彩云接力 5 分钟后自动探测恢复
 const ENV_FEISHU_WEBHOOK_URL = (process.env.FEISHU_WEBHOOK_URL || '').trim();
 const ENV_FEISHU_WEBHOOK_SECRET = (process.env.FEISHU_WEBHOOK_SECRET || '').trim();
@@ -210,7 +211,7 @@ const QW_CACHE_SNAPSHOT_SPECS = [
   { name: 'minutely', gridDeg: 0.01, map: qwMinutelyCache, maxTtlMs: QW_MIN_ECO_TTL_MS * 2, maxEntries: 500 },
   { name: 'hourly', gridDeg: 0.01, map: qwHourlyCache, maxTtlMs: QW_HOURLY_TTL_MS * 2, maxEntries: 500 },
   { name: 'daily', gridDeg: 0.15, map: qwDailyCache, maxTtlMs: QW_DAILY_TTL_MS * 2, maxEntries: 300 },
-  { name: 'alert', gridDeg: 0.05, map: qwAlertCache, maxTtlMs: QW_ALERT_ECO_TTL_MS * 2, maxEntries: 400 },
+  { name: 'alert', gridDeg: 0.05, map: qwAlertCache, maxTtlMs: QW_ALERT_HARD_TTL_MS, maxEntries: 400 },
   { name: 'aqi', gridDeg: 0.2, map: qwAqiCache, maxTtlMs: QW_AQI_TTL_MS * 2, maxEntries: 300 },
   { name: 'caiyun', gridDeg: 0.01, map: caiyunBundleCache, maxTtlMs: CAIYUN_BUNDLE_TTL_MS * 2, maxEntries: 300 },
 ];
@@ -1334,7 +1335,59 @@ async function fetchQWeatherJson(path) {
     }
     return null;
   }
+  if (res.status === 204) {
+    return { code: '204', metadata: { zeroResult: true }, alerts: [] };
+  }
   return res.json();
+}
+
+/**
+ * 解析和风 /weatheralert/v1/current 响应，严格区分「上游正常成功但当前无活跃预警」与「请求失败/异常报文」：
+ * - 仅当响应为合法对象、无 error/异常状态码，且包含 alerts 数组或 zeroResult=true / code=204 时判 ok=true；
+ * - 网络报错、超时、HTTP 非 2xx（alertRes 为 null）或异常业务码一律判 ok=false，禁止将 [] 写入负缓存。
+ */
+export function parseQwAlertResponse(alertRes, nowMs = Date.now()) {
+  if (!alertRes || typeof alertRes !== 'object' || Array.isArray(alertRes)) {
+    return { ok: false, alerts: null };
+  }
+  if (alertRes.error) {
+    return { ok: false, alerts: null };
+  }
+  if (typeof alertRes.status === 'number' && alertRes.status >= 400) {
+    return { ok: false, alerts: null };
+  }
+  const rawCode = alertRes.code !== undefined && alertRes.code !== null ? String(alertRes.code) : '';
+  if (rawCode && rawCode !== '200' && rawCode !== '204') {
+    return { ok: false, alerts: null };
+  }
+  const hasAlertsArray = Array.isArray(alertRes.alerts);
+  const isZeroResult = alertRes.metadata?.zeroResult === true || rawCode === '204';
+  if (!hasAlertsArray && !isZeroResult) {
+    return { ok: false, alerts: null };
+  }
+
+  const list = [];
+  if (hasAlertsArray) {
+    for (const a of alertRes.alerts.slice(0, 5)) {
+      if (!a || typeof a !== 'object') continue;
+      const title = String(a.headline || a.eventType?.name || '气象预警').trim();
+      const text = String(a.description || a.instruction || '').trim();
+      if (!title) continue;
+      list.push({
+        id: String(a.id || Math.random()),
+        title,
+        level: String(a.color?.code || a.severity || ''),
+        typeName: String(a.eventType?.name || ''),
+        text,
+        pubTime: a.issuedTime ? toBjIsoString(a.issuedTime) : '',
+        expireTime: a.expireTime ? toBjIsoString(a.expireTime) : '',
+      });
+    }
+  }
+  return {
+    ok: true,
+    alerts: filterActiveAlerts(list, nowMs).slice(0, 3),
+  };
 }
 
 function toPercent(raw) {
@@ -1828,7 +1881,9 @@ async function queryCaiyunRelay(lat1, lon1, key1km, allowSoftFresh, fallbackPart
   const ttl = allowSoftFresh ? QW_MANUAL_FRESH_FLOOR_MS : CAIYUN_BUNDLE_TTL_MS;
   const rawCyRec = caiyunBundleCache.get(key1km);
   const cachedCy =
-    rawCyRec && getBjDayKey(rawCyRec.ts) === todayBj ? cacheGet(caiyunBundleCache, key1km, ttl) : null;
+    rawCyRec && getBjDayKey(rawCyRec.ts) === todayBj
+      ? cacheGet(caiyunBundleCache, key1km, ttl, CAIYUN_BUNDLE_TTL_MS)
+      : null;
   const safeFallbackDaily = sanitizeDailyForDay(fallbackParts.cachedDaily, todayBj);
   if (cachedCy) {
     const safeCyDaily = sanitizeDailyForDay(cachedCy.daily15, todayBj);
@@ -1929,45 +1984,66 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
 
   const quota = getQwQuotaState();
   const mult = quota.ttlMult;
-  const allowSoftFresh = Boolean(fresh && quota.mode === 'normal');
+  // normal 态与已配彩云的 guarded 接力态放行 fresh=1 软冷穿透（继续受 30s/2min/5min 最短冷却地板保护）；
+  // throttle (1400~1549) 保持省流保护不变，防止手刷加速打穿和风剩余 150 次缓冲。
+  const allowSoftFresh = Boolean(
+    fresh && (quota.mode === 'normal' || (quota.mode === 'guarded' && hasCaiyun))
+  );
 
   const { lat1, lon1, key1km, lat5, lon5, key5km, lat15, lon15, key16km, lat20, lon20, key22km } =
     getQWeatherGridKeys(lat, lon);
 
   const todayBj = getBjDayKey();
-  const obsTtl = allowSoftFresh ? QW_MANUAL_FRESH_FLOOR_MS : QW_OBS_TTL_MS * mult;
-  const hourlyTtl = allowSoftFresh ? QW_HOURLY_MANUAL_FRESH_FLOOR_MS : QW_HOURLY_TTL_MS * mult;
-  const dailyTtl = allowSoftFresh ? QW_DAILY_MANUAL_FRESH_FLOOR_MS : QW_DAILY_TTL_MS * mult;
-  const aqiTtl = allowSoftFresh ? QW_AQI_MANUAL_FRESH_FLOOR_MS : QW_AQI_TTL_MS * mult;
-  const cachedObs = cacheGet(qwObsCache, key1km, obsTtl);
-  const cachedHourly = cacheGet(qwHourlyCache, key1km, hourlyTtl);
+  const obsBaseTtl = QW_OBS_TTL_MS * mult;
+  const hourlyBaseTtl = QW_HOURLY_TTL_MS * mult;
+  const dailyBaseTtl = QW_DAILY_TTL_MS * mult;
+  const aqiBaseTtl = QW_AQI_TTL_MS * mult;
+  const obsTtl = allowSoftFresh ? QW_MANUAL_FRESH_FLOOR_MS : obsBaseTtl;
+  const hourlyTtl = allowSoftFresh ? QW_HOURLY_MANUAL_FRESH_FLOOR_MS : hourlyBaseTtl;
+  const dailyTtl = allowSoftFresh ? QW_DAILY_MANUAL_FRESH_FLOOR_MS : dailyBaseTtl;
+  const aqiTtl = allowSoftFresh ? QW_AQI_MANUAL_FRESH_FLOOR_MS : aqiBaseTtl;
+  const cachedObs = cacheGet(qwObsCache, key1km, obsTtl, obsBaseTtl);
+  const cachedHourly = cacheGet(qwHourlyCache, key1km, hourlyTtl, hourlyBaseTtl);
   const { fresh: cachedDaily, fallback: dailyFallback } = getFreshDailyCacheEntry(
     qwDailyCache,
     key16km,
     dailyTtl,
     todayBj
   );
-  const cachedAqi = cacheGet(qwAqiCache, key22km, aqiTtl);
+  const cachedAqi = cacheGet(qwAqiCache, key22km, aqiTtl, aqiBaseTtl);
+  const fallbackObs = cachedObs ?? cacheGet(qwObsCache, key1km, obsBaseTtl, obsBaseTtl);
+  const fallbackHourly = cachedHourly ?? cacheGet(qwHourlyCache, key1km, hourlyBaseTtl, hourlyBaseTtl);
+  const fallbackAqi = cachedAqi ?? cacheGet(qwAqiCache, key22km, aqiBaseTtl, aqiBaseTtl);
 
   // 先检查 1km 雷达缓存与 5.5km 动态预警缓存：按天象动态决定 TTL；手动刷新全部按软冷底线穿透
   const rawMinRec = qwMinutelyCache.get(key1km);
-  const activeHint = shouldUseActiveRadar(cachedObs, cachedHourly, rawMinRec?.val);
-  const minTtl = allowSoftFresh
-    ? QW_MANUAL_FRESH_FLOOR_MS
-    : (activeHint ? QW_MIN_ACTIVE_TTL_MS : QW_MIN_ECO_TTL_MS) * mult;
-  const rawCachedMinutely = cacheGet(qwMinutelyCache, key1km, minTtl);
+  const activeHint = shouldUseActiveRadar(cachedObs ?? fallbackObs, cachedHourly ?? fallbackHourly, rawMinRec?.val);
+  const minBaseTtl = (activeHint ? QW_MIN_ACTIVE_TTL_MS : QW_MIN_ECO_TTL_MS) * mult;
+  const minTtl = allowSoftFresh ? QW_MANUAL_FRESH_FLOOR_MS : minBaseTtl;
+  const rawCachedMinutely = cacheGet(qwMinutelyCache, key1km, minTtl, minBaseTtl);
   // 常态（normal）下关闭晴天跳过，若残留历史 ecoSkipped 合成缓存直接视为未命中，立刻并发实拉真雷达
   const cachedMinutely =
     rawCachedMinutely?.ecoSkipped && quota.mode !== 'throttle' ? null : rawCachedMinutely;
 
-  const rawAlertRec = qwAlertCache.get(key5km);
-  const activeCachedAlerts = Array.isArray(rawAlertRec?.val) ? filterActiveAlerts(rawAlertRec.val) : [];
+  const nowAlertMs = Date.now();
+  let rawAlertRec = qwAlertCache.get(key5km);
+  if (rawAlertRec && nowAlertMs - rawAlertRec.ts > QW_ALERT_HARD_TTL_MS) {
+    qwAlertCache.delete(key5km);
+    rawAlertRec = undefined;
+  }
+  const activeCachedAlerts = Array.isArray(rawAlertRec?.val)
+    ? filterActiveAlerts(rawAlertRec.val, nowAlertMs)
+    : [];
   const hadActiveAlerts = activeCachedAlerts.length > 0;
-  const alertTtl = allowSoftFresh
-    ? QW_ALERT_MANUAL_FRESH_FLOOR_MS
-    : (hadActiveAlerts ? QW_ALERT_ACTIVE_TTL_MS : activeHint ? QW_ALERT_WET_TTL_MS : QW_ALERT_ECO_TTL_MS) * mult;
-  const rawCachedAlerts = cacheGet(qwAlertCache, key5km, alertTtl);
-  const cachedAlerts = rawCachedAlerts !== null ? filterActiveAlerts(rawCachedAlerts) : null;
+  const alertBaseTtl =
+    (hadActiveAlerts ? QW_ALERT_ACTIVE_TTL_MS : activeHint ? QW_ALERT_WET_TTL_MS : QW_ALERT_ECO_TTL_MS) * mult;
+  const alertTtl = allowSoftFresh ? QW_ALERT_MANUAL_FRESH_FLOOR_MS : alertBaseTtl;
+  let cachedAlerts = null;
+  if (rawAlertRec && nowAlertMs - rawAlertRec.ts <= alertTtl) {
+    cachedAlerts = activeCachedAlerts;
+  } else if (rawAlertRec && !hadActiveAlerts && nowAlertMs - rawAlertRec.ts > alertBaseTtl) {
+    qwAlertCache.delete(key5km);
+  }
 
   // 若节流态命中晴天合成 ecoSkipped 雷达，但当前实况/逐时已不再满足 6 项晴干条件，禁止走全缓存快路径，必须穿透补拉真雷达！
   const ecoMinutelyInvalid = Boolean(
@@ -2015,9 +2091,9 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
         obs: cachedObs,
         minutely: safeMin ? { ...safeMin, gridKm: 1, radarMode: 'eco' } : null,
         alerts: cachedAlerts ?? activeCachedAlerts,
-        hourly24: cachedHourly ?? [],
+        hourly24: cachedHourly ?? fallbackHourly ?? [],
         daily15: cachedDaily ?? dailyFallback,
-        aqi: cachedAqi ?? null,
+        aqi: cachedAqi ?? fallbackAqi ?? null,
         gridMeta: {
           provider: 'qweather',
           resolutionKm: cachedObs.resolutionKm ?? 1,
@@ -2033,21 +2109,42 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
       const relayed = await queryCaiyunRelay(lat1, lon1, key1km, allowSoftFresh, {
         cachedDaily: cachedDaily ?? dailyFallback,
         cachedAlerts: cachedAlerts ?? activeCachedAlerts,
-        cachedAqi,
+        cachedAqi: cachedAqi ?? fallbackAqi,
         quotaMode: quota.mode === 'guarded' ? 'guarded' : 'relay',
       });
       if (relayed) return relayed;
     }
-    if (cachedHourly && cachedHourly.length > 0) {
+    if (fallbackObs) {
+      const safeMin = refreshMinutelyIfEcoSkipped(cachedMinutely);
+      return {
+        available: true,
+        obs: fallbackObs,
+        minutely: safeMin ? { ...safeMin, gridKm: 1, radarMode: 'eco' } : null,
+        alerts: cachedAlerts ?? activeCachedAlerts,
+        hourly24: fallbackHourly ?? [],
+        daily15: cachedDaily ?? dailyFallback,
+        aqi: fallbackAqi ?? null,
+        gridMeta: {
+          provider: 'qweather',
+          resolutionKm: fallbackObs.resolutionKm ?? 1,
+          gridLat: lat1,
+          gridLon: lon1,
+          radarMode: 'eco',
+          quotaMode: quota.mode,
+        },
+        cached: true,
+      };
+    }
+    if (fallbackHourly && fallbackHourly.length > 0) {
       const safeMin = refreshMinutelyIfEcoSkipped(cachedMinutely);
       return {
         available: true,
         obs: null,
         minutely: safeMin ? { ...safeMin, gridKm: 1, radarMode: 'eco' } : null,
         alerts: cachedAlerts ?? activeCachedAlerts,
-        hourly24: cachedHourly,
+        hourly24: fallbackHourly,
         daily15: cachedDaily ?? dailyFallback,
-        aqi: cachedAqi ?? null,
+        aqi: fallbackAqi ?? null,
         gridMeta: {
           provider: 'qweather',
           resolutionKm: 1,
@@ -2174,32 +2271,30 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
       );
     }
 
-    // 4. 5.5km 街道/区县级官方突发预警（0.05°；动态 TTL：有预警 5m / 阴雨 8m / 晴朗 10m；保留 expireTime 实时剔除已解除预警）
+    // 4. 5.5km 街道/区县级官方突发预警（0.05°；动态 TTL：有预警 5m / 阴雨 8m / 晴朗 10m；仅上游正常响应落缓存，失败回退未硬过期旧有效预警且绝不写空数组负缓存）
     if (alerts === null) {
       reqs.push(
         fetchQWeatherJson(`/weatheralert/v1/current/${lat5Str}/${lon5Str}`)
           .then((alertRes) => {
-            const list = [];
-            if (Array.isArray(alertRes?.alerts)) {
-              for (const a of alertRes.alerts.slice(0, 5)) {
-                const title = String(a.headline || a.eventType?.name || '气象预警').trim();
-                const text = String(a.description || a.instruction || '').trim();
-                if (!title) continue;
-                list.push({
-                  id: String(a.id || Math.random()),
-                  title,
-                  level: String(a.color?.code || a.severity || ''),
-                  typeName: String(a.eventType?.name || ''),
-                  text,
-                  pubTime: a.issuedTime ? toBjIsoString(a.issuedTime) : '',
-                  expireTime: a.expireTime ? toBjIsoString(a.expireTime) : '',
-                });
-              }
+            const parsedAlert = parseQwAlertResponse(alertRes);
+            if (parsedAlert.ok) {
+              alerts = parsedAlert.alerts;
+              cacheSet(qwAlertCache, key5km, alerts);
+            } else if (hadActiveAlerts) {
+              alerts = activeCachedAlerts;
+            } else {
+              qwAlertCache.delete(key5km);
+              alerts = [];
             }
-            alerts = filterActiveAlerts(list).slice(0, 3);
-            cacheSet(qwAlertCache, key5km, alerts);
           })
-          .catch(() => {})
+          .catch(() => {
+            if (hadActiveAlerts) {
+              alerts = activeCachedAlerts;
+            } else {
+              qwAlertCache.delete(key5km);
+              alerts = [];
+            }
+          })
       );
     }
 
@@ -2294,11 +2389,15 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
 }
 
 // ==================== 缓存与防刷限流 ====================
-function cacheGet(map, key, ttlMs) {
+function cacheGet(map, key, ttlMs, evictTtlMs = ttlMs) {
   const hit = map.get(key);
   if (!hit) return null;
-  if (Date.now() - hit.ts > ttlMs) {
+  const age = Date.now() - hit.ts;
+  if (age > evictTtlMs) {
     map.delete(key);
+    return null;
+  }
+  if (age > ttlMs) {
     return null;
   }
   return hit.val;

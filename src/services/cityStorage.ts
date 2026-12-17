@@ -118,6 +118,7 @@ export interface CitySnapshot {
   tomCode: number;
   tomTmax: number;
   tomTmin: number;
+  updatedAt?: number;
 }
 
 /** 单次 Open-Meteo 多坐标批量请求，瞬间拉齐全部关注城市的实时天象、温度与今明预报（支撑丝滑整屏滑切预览） */
@@ -130,6 +131,7 @@ export async function fetchCitiesSnapshots(cities: CityLocation[]): Promise<Reco
   if (!res.ok) return {};
   const raw = await res.json();
   const arr = Array.isArray(raw) ? raw : [raw];
+  const fetchedAt = Date.now();
   const map: Record<string, CitySnapshot> = {};
   cities.forEach((c, idx) => {
     const item = arr[idx];
@@ -150,6 +152,7 @@ export async function fetchCitiesSnapshots(cities: CityLocation[]): Promise<Reco
       tomCode: item.daily?.weather_code?.[1] ?? curCode,
       tomTmax: Math.round(item.daily?.temperature_2m_max?.[1] ?? curTemp),
       tomTmin: Math.round(item.daily?.temperature_2m_min?.[1] ?? curTemp),
+      updatedAt: fetchedAt,
     };
   });
   return map;

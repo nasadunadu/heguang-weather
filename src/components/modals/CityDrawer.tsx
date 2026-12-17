@@ -22,8 +22,8 @@ import {
   type CitySnapshot,
 } from '../../services/cityStorage';
 import { searchCities } from '../../services/geoApi';
-import { isBundleAlignedToToday, isBundleFresh } from '../../services/weatherApi';
 import type { CityLocation, WeatherBundle } from '../../types/weather';
+import { resolveCityDrawerTempDisplay } from '../../utils/cityDrawerTemp';
 import { WeatherIcon } from '../common/WeatherIcon';
 
 interface CityDrawerProps {
@@ -262,26 +262,10 @@ export function CityDrawer({
                   {cities.map((c, idx) => {
                     const isAct = c.id === activeCityId;
                     const cityBundle = bundlesById?.[c.id];
-                    const freshCur = isBundleFresh(cityBundle, 30 * 60 * 1000) ? cityBundle!.current : null;
-                    const sameDayCur =
-                      !freshCur && cityBundle?.isLive && isBundleAlignedToToday(cityBundle)
-                        ? cityBundle.current
-                        : null;
-                    const liveOrSnap = freshCur
-                      ? {
-                          temp: Math.round(freshCur.temp),
-                          code: freshCur.code,
-                          isDay: freshCur.isDay,
-                        }
-                      : citySnapshots?.[c.id] ??
-                        (sameDayCur
-                          ? {
-                              temp: Math.round(sameDayCur.temp),
-                              code: sameDayCur.code,
-                              isDay: sameDayCur.isDay,
-                            }
-                          : undefined);
-                    const snap = liveOrSnap;
+                    const tempView = resolveCityDrawerTempDisplay({
+                      bundle: cityBundle,
+                      snapshot: citySnapshots?.[c.id],
+                    });
 
                     return (
                       <motion.div
@@ -317,10 +301,18 @@ export function CityDrawer({
 
                           {!editMode && (
                             <div className="flex shrink-0 items-center gap-2.5">
-                              <span className="text-[17px] font-medium tabular-nums text-[var(--ink-primary)]">
-                                {snap ? `${snap.temp}°C` : '--'}
+                              <span
+                                className={`tabular-nums ${
+                                  tempView.hasLiveTemp
+                                    ? 'text-[17px] font-medium text-[var(--ink-primary)]'
+                                    : 'text-[14.5px] font-normal text-[var(--ink-muted)]'
+                                }`}
+                              >
+                                {tempView.displayText}
                               </span>
-                              {snap && <WeatherIcon code={snap.code} isNight={!snap.isDay} size={24} />}
+                              {tempView.code !== null && (
+                                <WeatherIcon code={tempView.code} isNight={!tempView.isDay} size={24} />
+                              )}
                             </div>
                           )}
                         </button>
