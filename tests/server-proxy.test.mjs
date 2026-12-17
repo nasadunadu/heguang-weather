@@ -49,7 +49,7 @@ test('wgs84ToGcj02 / gcj02ToWgs84: 国内纠偏方向、海外恒等与往返误
   assert.deepEqual(proxy.gcj02ToWgs84(51.5074, -0.1278), { lat: 51.5074, lon: -0.1278 });
 });
 
-test('getQWeatherGridKeys: obs/minutely 0.01° (~1km) 网格及外围市辖区网格量化', () => {
+test('getQWeatherGridKeys: obs/minutely/hourly 0.01° (~1km) 网格及 alert 0.05° (~5.5km) / 外围网格量化', () => {
   const a = proxy.getQWeatherGridKeys(30.2741, 120.1551);
   assert.equal(a.lat1, 30.27);
   assert.equal(a.lon1, 120.16);
@@ -62,13 +62,17 @@ test('getQWeatherGridKeys: obs/minutely 0.01° (~1km) 网格及外围市辖区�
   assert.equal(proxy.getQWeatherGridKeys(30.2749, 120.1649).key1km, a.key1km);
   assert.notEqual(proxy.getQWeatherGridKeys(30.276, 120.1551).key1km, a.key1km);
 
-  // 四层网格键均保持两位小数输出，且外围网格粒度分别为 0.03°/0.15°/0.20°
-  for (const key of [a.key1km, a.key3km, a.key16km, a.key22km]) {
+  // 四层网格键均保持两位小数输出，且粒度分别为 0.01°/0.05°/0.15°/0.20°
+  for (const key of [a.key1km, a.key5km, a.key16km, a.key22km]) {
     assert.match(key, /^\d+\.\d{2},\d+\.\d{2}$/);
   }
-  assert.equal(Number(a.lat3.toFixed(2)), 30.27);
+  assert.equal(Number(a.lat5.toFixed(2)), 30.25);
+  assert.equal(Number(a.lon5.toFixed(2)), 120.15);
+  assert.equal(a.key5km, '30.25,120.15');
+  assert.equal(Math.abs(a.lat5 * 20 - Math.round(a.lat5 * 20)) < 1e-6, true);
   assert.equal(Math.abs(a.lat15 * 100 - Math.round(a.lat15 * 100)) < 1e-6, true);
   assert.equal(Math.abs(a.lat20 * 5 - Math.round(a.lat20 * 5)) < 1e-6, true);
+  assert.ok(Math.abs(a.lat5 - 30.2741) <= 0.025 + 1e-9);
   assert.ok(Math.abs(a.lat15 - 30.2741) <= 0.075 + 1e-9);
   assert.ok(Math.abs(a.lat20 - 30.2741) <= 0.1 + 1e-9);
 });
@@ -84,7 +88,7 @@ test('resolveQwQuotaMode: 每日节流阈值与硬上限切换彩云接力状态
   assert.deepEqual(proxy.resolveQwQuotaMode(10, 3, 10), { mode: 'guarded', ttlMult: 1 });
 });
 
-test('shouldSkipSunnyMinutely: 晴天 eco-skip 六项保守门槛与手动刷新豁免', () => {
+test('shouldSkipSunnyMinutely: 常态 normal 全天候关闭跳过，仅 1400 节流态 throttle 启用六项保守门槛', () => {
   const sunnyObs = {
     temp: 20,
     apparent: 20,
@@ -106,32 +110,59 @@ test('shouldSkipSunnyMinutely: 晴天 eco-skip 六项保守门槛与手动刷新
   ];
   const zeroMinutely = { points: [{ precip: 0 }, { precip: 0 }] };
 
-  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, dryHourly, zeroMinutely), true);
-  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, dryHourly, zeroMinutely, true), false);
-  assert.equal(proxy.shouldSkipSunnyMinutely(null, dryHourly, zeroMinutely), false);
-  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, precip: 0.1 }, dryHourly, zeroMinutely), false);
-  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, wmoCode: 2 }, dryHourly, zeroMinutely), true);
-  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, wmoCode: 3 }, dryHourly, zeroMinutely), false);
-  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, wmoCode: 45 }, dryHourly, zeroMinutely), false);
-  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, cloud: 44 }, dryHourly, zeroMinutely), true);
-  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, cloud: 45 }, dryHourly, zeroMinutely), false);
-  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, humidity: 74 }, dryHourly, zeroMinutely), true);
-  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, humidity: 75 }, dryHourly, zeroMinutely), false);
-  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, [], zeroMinutely), false);
-  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, dryHourly.slice(0, 2), zeroMinutely), true);
+  // 常态（normal，默认）及熔断态（guarded）一律不跳过，确保全天候实拉 1km 真雷达
+  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, dryHourly, zeroMinutely), false);
+  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, dryHourly, zeroMinutely, false, 'normal'), false);
+  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, dryHourly, zeroMinutely, false, 'guarded'), false);
+
+  // 仅节流态（throttle）按 6 项晴干指标保守跳过，且手动刷新仍强制不跳过
+  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, dryHourly, zeroMinutely, false, 'throttle'), true);
+  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, dryHourly, zeroMinutely, true, 'throttle'), false);
+  assert.equal(proxy.shouldSkipSunnyMinutely(null, dryHourly, zeroMinutely, false, 'throttle'), false);
+  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, precip: 0.1 }, dryHourly, zeroMinutely, false, 'throttle'), false);
+  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, wmoCode: 2 }, dryHourly, zeroMinutely, false, 'throttle'), true);
+  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, wmoCode: 3 }, dryHourly, zeroMinutely, false, 'throttle'), false);
+  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, wmoCode: 45 }, dryHourly, zeroMinutely, false, 'throttle'), false);
+  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, cloud: 44 }, dryHourly, zeroMinutely, false, 'throttle'), true);
+  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, cloud: 45 }, dryHourly, zeroMinutely, false, 'throttle'), false);
+  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, humidity: 74 }, dryHourly, zeroMinutely, false, 'throttle'), true);
+  assert.equal(proxy.shouldSkipSunnyMinutely({ ...sunnyObs, humidity: 75 }, dryHourly, zeroMinutely, false, 'throttle'), false);
+  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, [], zeroMinutely, false, 'throttle'), false);
+  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, dryHourly.slice(0, 2), zeroMinutely, false, 'throttle'), true);
   assert.equal(
-    proxy.shouldSkipSunnyMinutely(sunnyObs, [dryHourly[0], dryHourly[1], { precip: 0.05, prob: 0, wmoCode: 0 }], zeroMinutely),
+    proxy.shouldSkipSunnyMinutely(
+      sunnyObs,
+      [dryHourly[0], dryHourly[1], { precip: 0.05, prob: 0, wmoCode: 0 }],
+      zeroMinutely,
+      false,
+      'throttle'
+    ),
     false
   );
   assert.equal(
-    proxy.shouldSkipSunnyMinutely(sunnyObs, [dryHourly[0], dryHourly[1], { precip: 0, prob: 10, wmoCode: 0 }], zeroMinutely),
+    proxy.shouldSkipSunnyMinutely(
+      sunnyObs,
+      [dryHourly[0], dryHourly[1], { precip: 0, prob: 10, wmoCode: 0 }],
+      zeroMinutely,
+      false,
+      'throttle'
+    ),
     false
   );
   assert.equal(
-    proxy.shouldSkipSunnyMinutely(sunnyObs, [dryHourly[0], dryHourly[1], { precip: 0, prob: 0, wmoCode: 51 }], zeroMinutely),
+    proxy.shouldSkipSunnyMinutely(
+      sunnyObs,
+      [dryHourly[0], dryHourly[1], { precip: 0, prob: 0, wmoCode: 51 }],
+      zeroMinutely,
+      false,
+      'throttle'
+    ),
     false
   );
-  assert.equal(proxy.shouldSkipSunnyMinutely(sunnyObs, dryHourly, { points: [{ precip: 0.01 }] }), false);
+  assert.equal(
+    proxy.shouldSkipSunnyMinutely(sunnyObs, dryHourly, { points: [{ precip: 0.01 }] }, false, 'throttle'),
+    false
+  );
 });
 
 test('buildEcoSkippedMinutely: 24 格 5 分钟对齐零回波雷达对象', () => {
@@ -242,6 +273,25 @@ test('底层 API UV 去重聚合: 同 IP+UA 只计 1 开发设备，按平台分
     assert.equal(traffic.byPlat.desktop, 1);
     assert.equal(traffic.byPlat.ios_pwa, 0);
     assert.equal(health.json.qwQuota.mode, 'normal');
+    assert.deepEqual(health.json.qwCachePolicy, {
+      obs: { gridDeg: 0.01, ttlMin: 3, manualFreshFloorSec: 30 },
+      minutely: {
+        gridDeg: 0.01,
+        activeTtlMin: 5,
+        ecoTtlMin: 12,
+        manualFreshFloorSec: 30,
+        ecoSkipEnabled: false,
+        ecoSkipMode: 'throttle_only',
+      },
+      hourly: { gridDeg: 0.01, ttlMin: 15, manualFreshFloorSec: 120 },
+      daily: { gridDeg: 0.15, ttlMin: 180, manualFreshFloorSec: 300 },
+      alert: { gridDeg: 0.05, activeTtlMin: 5, wetTtlMin: 8, ecoTtlMin: 10, manualFreshFloorSec: 120 },
+      aqi: { gridDeg: 0.2, ttlMin: 45, manualFreshFloorSec: 300 },
+    });
+    assert.equal(typeof health.json.qwCacheSizes.hourly1km, 'number');
+    assert.equal(typeof health.json.qwCacheSizes.alert5km, 'number');
+    assert.equal('hourly3km' in health.json.qwCacheSizes, false);
+    assert.equal('alert16km' in health.json.qwCacheSizes, false);
 
     const statePath = path.join(TMP_DIR, 'api-uv-state.json');
     assert.equal(proxy.saveApiUvStateSync(statePath), 3);
@@ -463,4 +513,60 @@ test('跨天自动记账 api_day_summary: 幂等归档前一日和风穿透与�
   assert.equal(lines[0].qwCalls, 842);
   assert.equal(lines[0].caiyunCalls, 3);
   assert.equal(lines[0].apiReqs, 296);
+});
+
+test('缓存快照 v1 -> v2 网格升级兼容: 平滑丢弃旧 3km hourly / 16km alert / 常态 ecoSkipped 雷达，保留同粒度有效缓存', () => {
+  const now = Date.now();
+  const todayBj = proxy.getBjDayKey(now);
+  const v1Path = path.join(TMP_DIR, 'qw-cache-v1-legacy.json');
+  fs.writeFileSync(
+    v1Path,
+    JSON.stringify({
+      version: 1,
+      savedAt: now,
+      caches: {
+        obs: [['30.27,120.16', { ts: now - 30 * 1000, val: { temp: 12 } }]],
+        minutely: [
+          ['30.27,120.16', { ts: now - 30 * 1000, val: { summary: '晴', ecoSkipped: true, points: [] } }],
+          ['31.23,121.47', { ts: now - 30 * 1000, val: { summary: '实测无雨', points: [] } }],
+        ],
+        // 旧 v1 的 0.03° 逐时与 0.15° 预警即使坐标字符串看似合法，也必须整表丢弃防错位
+        hourly: [['30.30,120.15', { ts: now - 30 * 1000, val: [{ temp: 12 }] }]],
+        daily: [['30.30,120.15', { ts: now - 30 * 1000, val: [{ date: todayBj, tmax: 15, tmin: 5 }] }]],
+        alert: [['30.30,120.15', { ts: now - 30 * 1000, val: [{ id: 'old-16km' }] }]],
+        aqi: [['30.20,120.20', { ts: now - 30 * 1000, val: { cnAqi: 35 } }]],
+      },
+    }),
+    'utf8'
+  );
+
+  // 仅恢复 obs(1) + 真雷达 minutely(1) + daily(1) + aqi(1) = 4 条；旧 hourly/alert 与常态 ecoSkipped 全部平滑丢弃
+  assert.equal(proxy.loadQwCacheSnapshotSync(v1Path), 4);
+
+  // v2 新快照带 gridDegs 元数据且网格对齐时，hourly(0.01°) 与 alert(0.05°) 正常恢复，错位网格 key 自动拒收
+  const v2Path = path.join(TMP_DIR, 'qw-cache-v2.json');
+  fs.writeFileSync(
+    v2Path,
+    JSON.stringify({
+      version: 2,
+      gridDegs: { obs: 0.01, minutely: 0.01, hourly: 0.01, daily: 0.15, alert: 0.05, aqi: 0.2, caiyun: 0.01 },
+      savedAt: now,
+      caches: {
+        hourly: [['30.27,120.16', { ts: now - 20 * 1000, val: [{ temp: 13 }] }]],
+        alert: [
+          ['30.25,120.15', { ts: now - 20 * 1000, val: [] }],
+          ['30.27,120.16', { ts: now - 20 * 1000, val: [] }], // 非 0.05° 整倍数，必须拒收
+        ],
+      },
+    }),
+    'utf8'
+  );
+  assert.equal(proxy.loadQwCacheSnapshotSync(v2Path), 2);
+
+  const savedOut = path.join(TMP_DIR, 'qw-cache-v2-saved.json');
+  assert.equal(proxy.saveQwCacheSnapshotSync(savedOut), 2);
+  const savedJson = JSON.parse(fs.readFileSync(savedOut, 'utf8'));
+  assert.equal(savedJson.version, 2);
+  assert.equal(savedJson.gridDegs.hourly, 0.01);
+  assert.equal(savedJson.gridDegs.alert, 0.05);
 });
