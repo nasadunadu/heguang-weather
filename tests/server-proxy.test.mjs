@@ -274,3 +274,105 @@ test('底层 API UV 去重聚合: 同 IP+UA 只计 1 开发设备，按平台分
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('15天日预报跨日缓存失效、零点上游延迟防雪崩与快照启动清旧', () => {
+  const makeDays = (startYmd, count = 15) => {
+    const [y, m, d] = startYmd.split('-').map(Number);
+    return Array.from({ length: count }, (_, i) => {
+      const dt = new Date(Date.UTC(y, m - 1, d + i));
+      const date = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+      return { date, tmax: 7, tmin: -4, code: 3, nightCode: 3, precip: 0, prob: 12 };
+    });
+  };
+
+  // 1. 复现洛阳跨日 BUG：12/16 21:16 写入的 15 天缓存，在 12/17 09:13（仅 11h57m）必须严格判失效，绝不下发 12/16
+  const dailyMap = new Map();
+  const tsDec16Night = Date.parse('2026-12-16T21:16:00+08:00');
+  const nowDec17Morning = Date.parse('2026-12-17T09:13:00+08:00');
+  dailyMap.set('34.65,112.50', { ts: tsDec16Night, val: makeDays('2026-12-16', 15) });
+
+  const staleHit = proxy.getFreshDailyCacheEntry(
+    dailyMap,
+    '34.65,112.50',
+    12 * 60 * 60 * 1000,
+    '2026-12-17',
+    nowDec17Morning
+  );
+  assert.equal(staleHit.fresh, null);
+  assert.equal(staleHit.fallback.length, 14);
+  assert.equal(staleHit.fallback[0].date, '2026-12-17');
+
+  // 2. 同日新鲜缓存：常规 6h 命中；手动刷新 30m 软冷底线超过 30m 强制回源，30m 内护额命中
+  const tsDec17Early = Date.parse('2026-12-17T08:00:00+08:00');
+  dailyMap.set('34.65,112.50', { ts: tsDec17Early, val: makeDays('2026-12-17', 15) });
+  const autoHit = proxy.getFreshDailyCacheEntry(
+    dailyMap,
+    '34.65,112.50',
+    6 * 60 * 60 * 1000,
+    '2026-12-17',
+    nowDec17Morning
+  );
+  assert.equal(autoHit.fresh?.length, 15);
+  assert.equal(autoHit.fresh?.[0].date, '2026-12-17');
+
+  const manualMiss = proxy.getFreshDailyCacheEntry(
+    dailyMap,
+    '34.65,112.50',
+    30 * 60 * 1000,
+    '2026-12-17',
+    nowDec17Morning
+  );
+  assert.equal(manualMiss.fresh, null);
+
+  const manualHit = proxy.getFreshDailyCacheEntry(
+    dailyMap,
+    '34.65,112.50',
+    30 * 60 * 1000,
+    '2026-12-17',
+    Date.parse('2026-12-17T08:15:00+08:00')
+  );
+  assert.equal(manualHit.fresh?.length, 15);
+
+  // 3. 零点上游短暂滞后：5 分钟内短退避且剔除昨日，超 5 分钟重新回源
+  const tsJustAfterMidnight = Date.parse('2026-12-17T00:00:30+08:00');
+  dailyMap.set('30.30,120.15', { ts: tsJustAfterMidnight, val: makeDays('2026-12-16', 15) });
+  const backoffHit = proxy.getFreshDailyCacheEntry(
+    dailyMap,
+    '30.30,120.15',
+    6 * 60 * 60 * 1000,
+    '2026-12-17',
+    Date.parse('2026-12-17T00:02:00+08:00')
+  );
+  assert.equal(backoffHit.fresh?.length, 14);
+  assert.equal(backoffHit.fresh?.[0].date, '2026-12-17');
+  const afterBackoff = proxy.getFreshDailyCacheEntry(
+    dailyMap,
+    '30.30,120.15',
+    6 * 60 * 60 * 1000,
+    '2026-12-17',
+    Date.parse('2026-12-17T00:06:00+08:00')
+  );
+  assert.equal(afterBackoff.fresh, null);
+
+  // 4. 快照恢复自动丢弃跨日旧 daily 条目（无论写入日过期还是首日过期），只保留今日有效条目
+  const todayBj = proxy.getBjDayKey();
+  const yesterdayMs = Date.now() - 24 * 60 * 60 * 1000;
+  const yesterdayBj = proxy.getBjDayKey(yesterdayMs);
+  const snapPath = path.join(TMP_DIR, 'qw-cache-rollover.json');
+  fs.writeFileSync(
+    snapPath,
+    JSON.stringify({
+      version: 1,
+      savedAt: Date.now(),
+      caches: {
+        daily: [
+          ['34.65,112.50', { ts: yesterdayMs, val: makeDays(yesterdayBj, 15) }],
+          ['23.10,113.40', { ts: Date.now() - 60 * 1000, val: makeDays(yesterdayBj, 15) }],
+          ['30.30,120.15', { ts: Date.now() - 60 * 1000, val: makeDays(todayBj, 15) }],
+        ],
+      },
+    }),
+    'utf8'
+  );
+  assert.equal(proxy.loadQwCacheSnapshotSync(snapPath), 1);
+});

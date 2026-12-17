@@ -5,6 +5,7 @@ import { loadCompiledService } from './helpers.mjs';
 const weatherEvents = await loadCompiledService('services/weatherEvents.js');
 const fusionEngine = await loadCompiledService('services/fusionEngine.js');
 const weatherApi = await loadCompiledService('services/weatherApi.js');
+const formatUtils = await loadCompiledService('utils/format.js');
 
 const {
   evaluateMinutelyRainBand,
@@ -14,7 +15,14 @@ const {
   detectUpcomingWeatherChanges,
 } = weatherEvents;
 const { isRainWmoCode, reconcileMinutelyToHourly, reconcileDailyWithHourly } = fusionEngine;
-const { resolveSurfaceWeatherCode, buildNowHourlyPoint, getPreviousDateStr } = weatherApi;
+const {
+  resolveSurfaceWeatherCode,
+  buildNowHourlyPoint,
+  getPreviousDateStr,
+  isBundleAlignedToToday,
+  realignBundleDatesToToday,
+} = weatherApi;
+const { getRelativeDayLabel, getTodayYmdInTz, shiftYmd } = formatUtils;
 
 const NOW_MS = Date.parse('2026-12-16T10:00:00+08:00');
 
@@ -470,4 +478,47 @@ test('getPreviousDateStr: 跨年与非法日期边界', () => {
   assert.equal(getPreviousDateStr('2026-01-01'), '2025-12-31');
   assert.equal(getPreviousDateStr('2026-03-01'), '2026-02-28');
   assert.equal(getPreviousDateStr('bad'), '');
+});
+
+test('相对日期标签与前端缓存骨架跨日自动滚动对齐', () => {
+  const nowDec17 = new Date('2026-12-17T09:13:00+08:00');
+  assert.equal(getTodayYmdInTz('Asia/Shanghai', nowDec17), '2026-12-17');
+  assert.equal(shiftYmd('2026-12-17', -1), '2026-12-16');
+  assert.equal(shiftYmd('2026-12-31', 1), '2027-01-01');
+
+  // 绝不能把 12/16 错标为今天
+  assert.equal(getRelativeDayLabel('2026-12-16', 'Asia/Shanghai', nowDec17), '昨天');
+  assert.equal(getRelativeDayLabel('2026-12-17', 'Asia/Shanghai', nowDec17), '今天');
+  assert.equal(getRelativeDayLabel('2026-12-18', 'Asia/Shanghai', nowDec17), '明天');
+  assert.equal(getRelativeDayLabel('2026-12-19', 'Asia/Shanghai', nowDec17), '周六');
+  assert.equal(getRelativeDayLabel('2026-12-15', 'Asia/Shanghai', nowDec17), '周二');
+
+  // 海外时区同步校验（此时纽约仍为 12/16 20:13）
+  assert.equal(getTodayYmdInTz('America/New_York', nowDec17), '2026-12-16');
+  assert.equal(getRelativeDayLabel('2026-12-16', 'America/New_York', nowDec17), '今天');
+  assert.equal(getRelativeDayLabel('2026-12-17', 'America/New_York', nowDec17), '明天');
+
+  // 昨日缓存骨架在次日自动把 12/16 滚入 yesterday，daily16/daily40 从 12/17 起算
+  const staleBundle = {
+    timezone: 'Asia/Shanghai',
+    yesterday: dailyForecast({ date: '2026-12-15' }),
+    daily16: [
+      dailyForecast({ date: '2026-12-16', tmax: 3, tmin: -4 }),
+      dailyForecast({ date: '2026-12-17', tmax: 7, tmin: -2 }),
+      dailyForecast({ date: '2026-12-18', tmax: 0, tmin: -3 }),
+    ],
+    daily40: [
+      { date: '2026-12-16', dayIndex: 1 },
+      { date: '2026-12-17', dayIndex: 2 },
+      { date: '2026-12-18', dayIndex: 3 },
+    ],
+  };
+  assert.equal(isBundleAlignedToToday(staleBundle, nowDec17), false);
+  const aligned = realignBundleDatesToToday(staleBundle, nowDec17);
+  assert.equal(isBundleAlignedToToday(aligned, nowDec17), true);
+  assert.equal(aligned.yesterday?.date, '2026-12-16');
+  assert.equal(aligned.daily16[0].date, '2026-12-17');
+  assert.equal(aligned.daily16.length, 2);
+  assert.equal(aligned.daily40[0].date, '2026-12-17');
+  assert.equal(aligned.daily40[0].dayIndex, 1);
 });

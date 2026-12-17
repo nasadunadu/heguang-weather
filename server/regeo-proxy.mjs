@@ -70,7 +70,10 @@ const QW_MANUAL_FRESH_FLOOR_MS = 2 * 60 * 1000; // 手动刷新软冷底线：2 
 const QW_MIN_ACTIVE_TTL_MS = 10 * 60 * 1000;   // 1km 雷达短临（阴雨/潜在降雨态）：10 分钟（灵敏度不降）
 const QW_MIN_ECO_TTL_MS = 60 * 60 * 1000;      // 1km 雷达短临（晴朗无雨省额态）：60 分钟
 const QW_HOURLY_TTL_MS = 45 * 60 * 1000;       // 3.3km 24h 逐时：45 分钟（保满 24 格准点对齐且省额 33%）
-const QW_DAILY_TTL_MS = 12 * 60 * 60 * 1000;   // 15 天日预报（0.15° ≈ 16km 市辖区级）：12 小时
+const QW_HOURLY_MANUAL_FRESH_FLOOR_MS = 10 * 60 * 1000; // 手动刷新 24h 逐时软冷底线：10 分钟
+const QW_DAILY_TTL_MS = 6 * 60 * 60 * 1000;    // 15 天日预报（0.15° ≈ 16km 市辖区级）：6 小时（且严格按北京时间自然日零点失效，绝不跨天）
+const QW_DAILY_MANUAL_FRESH_FLOOR_MS = 30 * 60 * 1000;  // 手动刷新 15 天日预报软冷底线：30 分钟
+const QW_DAILY_ROLLOVER_RETRY_MS = 5 * 60 * 1000;       // 零点上游暂未翻日时的短退避窗口：5 分钟（避免雪崩且对外已剔除昨日）
 const QW_ALERT_ACTIVE_TTL_MS = 30 * 60 * 1000; // 官方预警（0.15° ≈ 16km · 上次/当前有预警）：30 分钟
 const QW_ALERT_WET_TTL_MS = 40 * 60 * 1000;    // 官方预警（0.15° ≈ 16km · 无预警阴雨态）：40 分钟
 const QW_ALERT_ECO_TTL_MS = 90 * 60 * 1000;    // 官方预警（0.15° ≈ 16km · 无预警晴朗态）：90 分钟
@@ -213,8 +216,46 @@ let qwAlertsSent = { throttle: false, hard: false, upstreamLimit: false };
 let qwQuotaLoaded = false;
 let lastQwUpstreamLimitAt = 0;
 
-function getBjDayKey() {
-  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+export function getBjDayKey(tsMs = Date.now()) {
+  return new Date(tsMs + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/** 仅保留北京时间今日及之后的日预报，彻底杜绝服务端下发昨日作为首日 */
+export function sanitizeDailyForDay(daily15, todayBj = getBjDayKey()) {
+  if (!Array.isArray(daily15)) return [];
+  return daily15.filter((d) => d && typeof d.date === 'string' && d.date >= todayBj);
+}
+
+/**
+ * 读取 15 天日预报缓存（强制北京时间自然日校验）：
+ * - 只要写入日期早于今天（跨过 00:00），立即判定未命中缓存，必须回源拉取今日起算的新 15 天；
+ * - 若零点刚过上游暂未翻日，仅用 5 分钟短退避且对外仍剔除昨日条目；
+ * - 同时返回剔除昨日后的 fallback（仅在配额熔断或上游全挂时降级兜底，绝不下发过期昨日）。
+ */
+export function getFreshDailyCacheEntry(map, key, ttlMs, todayBj = getBjDayKey(), nowMs = Date.now()) {
+  const hit = map.get(key);
+  if (!hit || !Array.isArray(hit.val) || hit.val.length === 0) {
+    return { fresh: null, fallback: [] };
+  }
+  const aligned = sanitizeDailyForDay(hit.val, todayBj);
+  const cachedDay = getBjDayKey(hit.ts);
+  const ageMs = nowMs - hit.ts;
+  const firstDate = hit.val[0]?.date || '';
+
+  if (cachedDay !== todayBj) {
+    if (ageMs > QW_DAILY_TTL_MS * 2) map.delete(key);
+    return { fresh: null, fallback: aligned };
+  }
+  if (firstDate < todayBj) {
+    if (ageMs <= QW_DAILY_ROLLOVER_RETRY_MS && aligned.length >= 7) {
+      return { fresh: aligned, fallback: aligned };
+    }
+    return { fresh: null, fallback: aligned };
+  }
+  if (ageMs > ttlMs) {
+    return { fresh: null, fallback: aligned };
+  }
+  return { fresh: aligned, fallback: aligned };
 }
 
 function getQwQuotaFilePath() {
@@ -432,18 +473,32 @@ export function loadQwCacheSnapshotSync(filePath = getQwCacheFilePath()) {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || !parsed.caches) return 0;
     const now = Date.now();
+    const todayBj = getBjDayKey(now);
     for (const spec of QW_CACHE_SNAPSHOT_SPECS) {
       const entries = parsed.caches[spec.name];
       if (!Array.isArray(entries)) continue;
       const valid = entries
-        .filter(
-          (item) =>
-            Array.isArray(item) &&
-            typeof item[0] === 'string' &&
-            item[1] &&
-            typeof item[1].ts === 'number' &&
-            now - item[1].ts <= spec.maxTtlMs
-        )
+        .filter((item) => {
+          if (
+            !Array.isArray(item) ||
+            typeof item[0] !== 'string' ||
+            !item[1] ||
+            typeof item[1].ts !== 'number' ||
+            now - item[1].ts > spec.maxTtlMs
+          ) {
+            return false;
+          }
+          if (spec.name === 'daily') {
+            return (
+              getBjDayKey(item[1].ts) === todayBj &&
+              Array.isArray(item[1].val) &&
+              item[1].val.length > 0 &&
+              typeof item[1].val[0]?.date === 'string' &&
+              item[1].val[0].date >= todayBj
+            );
+          }
+          return true;
+        })
         .slice(-spec.maxEntries);
       for (const [k, rec] of valid) {
         spec.map.set(k, { ts: rec.ts, val: rec.val });
@@ -460,12 +515,24 @@ export function loadQwCacheSnapshotSync(filePath = getQwCacheFilePath()) {
 export function saveQwCacheSnapshotSync(filePath = getQwCacheFilePath()) {
   try {
     const now = Date.now();
+    const todayBj = getBjDayKey(now);
     const caches = {};
     let totalSaved = 0;
     for (const spec of QW_CACHE_SNAPSHOT_SPECS) {
       const fresh = [];
       for (const [k, rec] of spec.map.entries()) {
         if (!rec || typeof rec.ts !== 'number' || now - rec.ts > spec.maxTtlMs) {
+          spec.map.delete(k);
+          continue;
+        }
+        if (
+          spec.name === 'daily' &&
+          (getBjDayKey(rec.ts) !== todayBj ||
+            !Array.isArray(rec.val) ||
+            rec.val.length === 0 ||
+            typeof rec.val[0]?.date !== 'string' ||
+            rec.val[0].date < todayBj)
+        ) {
           spec.map.delete(k);
           continue;
         }
@@ -1539,13 +1606,15 @@ async function queryCaiyunRelay(lat1, lon1, key1km, allowSoftFresh, fallbackPart
   const cfg = loadCaiyunConfig();
   if (!cfg) return null;
 
+  const todayBj = getBjDayKey();
   const ttl = allowSoftFresh ? QW_MANUAL_FRESH_FLOOR_MS : CAIYUN_BUNDLE_TTL_MS;
-  const cachedCy = cacheGet(caiyunBundleCache, key1km, ttl);
+  const rawCyRec = caiyunBundleCache.get(key1km);
+  const cachedCy =
+    rawCyRec && getBjDayKey(rawCyRec.ts) === todayBj ? cacheGet(caiyunBundleCache, key1km, ttl) : null;
+  const safeFallbackDaily = sanitizeDailyForDay(fallbackParts.cachedDaily, todayBj);
   if (cachedCy) {
-    const daily15 =
-      Array.isArray(fallbackParts.cachedDaily) && fallbackParts.cachedDaily.length >= 7
-        ? fallbackParts.cachedDaily
-        : cachedCy.daily15;
+    const safeCyDaily = sanitizeDailyForDay(cachedCy.daily15, todayBj);
+    const daily15 = safeFallbackDaily.length >= 7 ? safeFallbackDaily : safeCyDaily;
     return {
       available: true,
       obs: cachedCy.obs,
@@ -1574,10 +1643,8 @@ async function queryCaiyunRelay(lat1, lon1, key1km, allowSoftFresh, fallbackPart
     const parsed = await fetchCaiyunWeather(lat1, lon1);
     if (!parsed) return null;
     cacheSet(caiyunBundleCache, key1km, parsed);
-    const daily15 =
-      Array.isArray(fallbackParts.cachedDaily) && fallbackParts.cachedDaily.length >= 7
-        ? fallbackParts.cachedDaily
-        : parsed.daily15;
+    const safeParsedDaily = sanitizeDailyForDay(parsed.daily15, todayBj);
+    const daily15 = safeFallbackDaily.length >= 7 ? safeFallbackDaily : safeParsedDaily;
     return {
       available: true,
       obs: parsed.obs,
@@ -1648,10 +1715,18 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
   const { lat1, lon1, key1km, lat3, lon3, key3km, lat15, lon15, key16km, lat20, lon20, key22km } =
     getQWeatherGridKeys(lat, lon);
 
+  const todayBj = getBjDayKey();
   const obsTtl = allowSoftFresh ? QW_MANUAL_FRESH_FLOOR_MS : QW_OBS_TTL_MS * mult;
+  const hourlyTtl = allowSoftFresh ? QW_HOURLY_MANUAL_FRESH_FLOOR_MS : QW_HOURLY_TTL_MS * mult;
+  const dailyTtl = allowSoftFresh ? QW_DAILY_MANUAL_FRESH_FLOOR_MS : QW_DAILY_TTL_MS * mult;
   const cachedObs = cacheGet(qwObsCache, key1km, obsTtl);
-  const cachedHourly = cacheGet(qwHourlyCache, key3km, QW_HOURLY_TTL_MS * mult);
-  const cachedDaily = cacheGet(qwDailyCache, key16km, QW_DAILY_TTL_MS * mult);
+  const cachedHourly = cacheGet(qwHourlyCache, key3km, hourlyTtl);
+  const { fresh: cachedDaily, fallback: dailyFallback } = getFreshDailyCacheEntry(
+    qwDailyCache,
+    key16km,
+    dailyTtl,
+    todayBj
+  );
   const cachedAqi = cacheGet(qwAqiCache, key22km, QW_AQI_TTL_MS * mult);
 
   // 先检查 1km 雷达缓存与动态预警缓存：按上次/当前天象动态决定 TTL；手动刷新按 2 分钟软冷底线
@@ -1699,7 +1774,7 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
         minutely: cachedMinutely ? { ...cachedMinutely, gridKm: 1, radarMode: 'eco' } : null,
         alerts: cachedAlerts ?? [],
         hourly24: cachedHourly ?? [],
-        daily15: cachedDaily ?? [],
+        daily15: cachedDaily ?? dailyFallback,
         aqi: cachedAqi ?? null,
         gridMeta: {
           provider: 'qweather',
@@ -1714,7 +1789,7 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
     }
     if (hasCaiyun) {
       const relayed = await queryCaiyunRelay(lat1, lon1, key1km, allowSoftFresh, {
-        cachedDaily,
+        cachedDaily: cachedDaily ?? dailyFallback,
         cachedAlerts,
         cachedAqi,
         quotaMode: quota.mode === 'guarded' ? 'guarded' : 'relay',
@@ -1728,7 +1803,7 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
         minutely: cachedMinutely ? { ...cachedMinutely, gridKm: 1, radarMode: 'eco' } : null,
         alerts: cachedAlerts ?? [],
         hourly24: cachedHourly,
-        daily15: cachedDaily ?? [],
+        daily15: cachedDaily ?? dailyFallback,
         aqi: cachedAqi ?? null,
         gridMeta: {
           provider: 'qweather',
@@ -1919,7 +1994,7 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
     if (!obs && !(hourly24 && hourly24.length > 0)) {
       if (hasCaiyun) {
         const relayed = await queryCaiyunRelay(lat1, lon1, key1km, allowSoftFresh, {
-          cachedDaily: daily15 ?? cachedDaily,
+          cachedDaily: sanitizeDailyForDay(daily15 ?? cachedDaily ?? dailyFallback, todayBj),
           cachedAlerts: alerts ?? cachedAlerts,
           cachedAqi: aqi ?? cachedAqi,
           quotaMode: 'relay',
@@ -1948,7 +2023,7 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
       minutely: minutely ? { ...minutely, gridKm: 1, radarMode: finalRadarMode } : null,
       alerts: alerts ?? [],
       hourly24: hourly24 ?? [],
-      daily15: daily15 ?? [],
+      daily15: sanitizeDailyForDay(daily15 ?? dailyFallback, todayBj),
       aqi: aqi ?? null,
       gridMeta: {
         provider: 'qweather',

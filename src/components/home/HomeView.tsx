@@ -15,6 +15,7 @@ import { detectImpendingRain, detectUpcomingWeatherChanges } from '../../service
 import type { CityLocation, WeatherBundle } from '../../types/weather';
 import {
   aqiTagFromValue,
+  getRelativeDayLabel,
   windDirToZh,
   windSpeedToLevel,
 } from '../../utils/format';
@@ -475,7 +476,9 @@ export const HomeView = memo(function HomeView({
             className="flex flex-col justify-between px-3.5 py-3 text-left transition active:bg-[var(--bg-card-soft)]"
           >
             <div className="flex items-center justify-between gap-1.5">
-              <span className="shrink-0 text-[16.5px] font-semibold text-[var(--ink-primary)]">今天</span>
+              <span className="shrink-0 text-[16.5px] font-semibold text-[var(--ink-primary)]">
+                {getRelativeDayLabel(today.date, bundle.timezone)}
+              </span>
               <span className="flex min-w-0 items-center gap-1 text-[15px] font-medium text-[var(--ink-secondary)]">
                 <WeatherIcon code={today.code} size={20} />
                 <span className="truncate">{todayWmo.shortText}</span>
@@ -499,7 +502,9 @@ export const HomeView = memo(function HomeView({
             className="flex flex-col justify-between px-3.5 py-3 text-left transition active:bg-[var(--bg-card-soft)]"
           >
             <div className="flex items-center justify-between gap-1.5">
-              <span className="shrink-0 text-[16.5px] font-semibold text-[var(--ink-primary)]">明天</span>
+              <span className="shrink-0 text-[16.5px] font-semibold text-[var(--ink-primary)]">
+                {getRelativeDayLabel(tomorrow.date, bundle.timezone)}
+              </span>
               <span className="flex min-w-0 items-center gap-1 text-[15px] font-medium text-[var(--ink-secondary)]">
                 <WeatherIcon code={tomorrow.code} size={20} />
                 <span className="truncate">{tomWmo.shortText}</span>
@@ -626,6 +631,7 @@ export const HomeView = memo(function HomeView({
             daily16={daily16}
             selectedDate={today.date}
             onSelectDate={(dt) => onGoDay15(dt)}
+            timezone={bundle.timezone}
             mode={homeDay15Mode}
             compact
           />

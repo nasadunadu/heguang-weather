@@ -16,7 +16,12 @@ import {
   reverseGeocode,
   writeLastGpsSyncAt,
 } from '../services/geoApi';
-import { getCachedWeatherBundle, loadExtended40Days, loadWeatherBundle } from '../services/weatherApi';
+import {
+  getCachedWeatherBundle,
+  isBundleAlignedToToday,
+  loadExtended40Days,
+  loadWeatherBundle,
+} from '../services/weatherApi';
 import type { CityLocation, UserSettings, WeatherBundle } from '../types/weather';
 
 const CITIES_KEY = 'hgtc_cities_v1';
@@ -395,7 +400,12 @@ export function useAppState() {
   const fetchCityBundle = useCallback(
     async (city: CityLocation, force = false, silent = false, manual = false) => {
       const existingReady = bundlesRef.current[city.id];
-      if (!force && existingReady?.isLive && Date.now() - existingReady.updatedAt < 60_000) {
+      if (
+        !force &&
+        existingReady?.isLive &&
+        Date.now() - existingReady.updatedAt < 60_000 &&
+        isBundleAlignedToToday(existingReady)
+      ) {
         return;
       }
 
@@ -602,7 +612,9 @@ export function useAppState() {
     const syncOnResume = () => {
       if (document.visibilityState !== 'visible') return;
       const now = Date.now();
-      if (now - lastWeatherSyncAtRef.current >= 45 * 1000) {
+      const activeBundle = bundlesRef.current[activeCity.id];
+      const dayRolledOver = Boolean(activeBundle && !isBundleAlignedToToday(activeBundle));
+      if (dayRolledOver || now - lastWeatherSyncAtRef.current >= 45 * 1000) {
         void fetchCityBundle(activeCity, true, true);
       }
       const lastGps = Math.max(lastGpsSyncAtRef.current, readLastGpsSyncAt());

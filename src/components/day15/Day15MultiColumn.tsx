@@ -2,7 +2,14 @@ import { Umbrella } from 'lucide-react';
 import { useId } from 'react';
 import { getWmoInfo } from '../../constants/weather';
 import type { DailyForecast } from '../../types/weather';
-import { aqiTagFromValue, formatDateParts, windDirToZh, windSpeedToLevel } from '../../utils/format';
+import {
+  aqiTagFromValue,
+  formatDateParts,
+  getRelativeDayLabel,
+  getTodayYmdInTz,
+  windDirToZh,
+  windSpeedToLevel,
+} from '../../utils/format';
 import { WeatherIcon } from '../common/WeatherIcon';
 
 export type Day15ChartMode = 'line' | 'bar';
@@ -12,6 +19,7 @@ interface Day15MultiColumnProps {
   daily16: DailyForecast[];
   selectedDate: string;
   onSelectDate: (date: string, indexIn16: number) => void;
+  timezone?: string;
   mode?: Day15ChartMode;
   compact?: boolean;
 }
@@ -40,9 +48,11 @@ export function Day15MultiColumn({
   daily16,
   selectedDate,
   onSelectDate,
+  timezone = 'Asia/Shanghai',
   mode = 'line',
   compact = false,
 }: Day15MultiColumnProps) {
+  const todayYmd = getTodayYmdInTz(timezone);
   const uid = useId().replace(/:/g, '');
   const warmId = `d15Warm-${uid}`;
   const coolId = `d15Cool-${uid}`;
@@ -111,9 +121,8 @@ export function Day15MultiColumn({
           {columns.map((col) => {
             const fp = formatDateParts(col.item.date);
             const wmo = getWmoInfo(col.item.code);
-            const isToday = col.idx16 === 0;
-            const isTomorrow = col.idx16 === 1;
-            const dayLabel = col.isYesterday ? '昨天' : isToday ? '今天' : isTomorrow ? '明天' : fp.weekday;
+            const isToday = !col.isYesterday && col.item.date === todayYmd;
+            const dayLabel = col.isYesterday ? '昨天' : getRelativeDayLabel(col.item.date, timezone);
             const isSel = col.item.date === selectedDate;
 
             return (

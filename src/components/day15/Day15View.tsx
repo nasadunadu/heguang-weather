@@ -2,7 +2,14 @@ import { ChevronRight, Droplets, Gauge, Sun, Sunrise, Thermometer, Wind } from '
 import { useState } from 'react';
 import { getWmoInfo } from '../../constants/weather';
 import type { WeatherBundle } from '../../types/weather';
-import { formatDateParts, uvLevelZh, windDirToZh, windSpeedToLevel } from '../../utils/format';
+import {
+  formatDateParts,
+  getRelativeDayLabel,
+  getTodayYmdInTz,
+  uvLevelZh,
+  windDirToZh,
+  windSpeedToLevel,
+} from '../../utils/format';
 import { BrandHeader } from '../common/BrandHeader';
 import { WeatherIcon } from '../common/WeatherIcon';
 import { Day15MultiColumn, type Day15ChartMode } from './Day15MultiColumn';
@@ -115,6 +122,7 @@ export function Day15View({
             daily16={daily16}
             selectedDate={selDay.date}
             onSelectDate={(dt) => onSelectDate(dt)}
+            timezone={bundle.timezone}
             mode={chartMode}
           />
         </section>
@@ -139,8 +147,7 @@ export function Day15View({
             <div className="mt-1 text-[14px] text-[var(--ink-secondary)]">
               {windDirToZh(selDay.windDir)} {windSpeedToLevel(selDay.windMax)}级
               <span className="mx-2 opacity-35">·</span>
-              {selDateParts.zhDate}{' '}
-              {selectedIdx === 0 ? '今天' : selectedIdx === 1 ? '明天' : selDateParts.weekday}
+              {selDateParts.zhDate} {getRelativeDayLabel(selDay.date, bundle.timezone)}
               {lunarText ? ` ${lunarText}` : ''}
             </div>
 
@@ -149,7 +156,9 @@ export function Day15View({
               <div className="flex flex-col items-center">
                 <Droplets className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
                 <div className="mt-1 text-[15px] font-semibold text-[var(--ink-primary)]">
-                  {selectedIdx === 0 ? `${current.humidity}%` : `${Math.min(95, 52 + Math.round(selDay.prob * 0.4))}%`}
+                  {selDay.date === getTodayYmdInTz(bundle.timezone)
+                    ? `${current.humidity}%`
+                    : `${Math.min(95, 52 + Math.round(selDay.prob * 0.4))}%`}
                 </div>
                 <div className="text-[12px] text-[var(--ink-muted)]">湿度</div>
               </div>

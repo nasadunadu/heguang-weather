@@ -453,7 +453,10 @@ export default function App() {
     setRitualReq(null);
   }, []);
 
-  const effectiveDay15Date = selectedDay15Date || bundle.daily16[0]?.date || '';
+  const effectiveDay15Date =
+    selectedDay15Date && bundle.daily16.some((d) => d.date === selectedDay15Date)
+      ? selectedDay15Date
+      : bundle.daily16[0]?.date || '';
 
   const tabs: { id: TabId; label: string; icon: typeof Sun }[] = [
     { id: 'home', label: '今日', icon: Sun },

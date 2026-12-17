@@ -55,6 +55,50 @@ export function formatDateParts(isoDate: string): {
   };
 }
 
+/** 获取指定时区（默认北京时间）的当前自然日 YYYY-MM-DD */
+export function getTodayYmdInTz(timeZone = 'Asia/Shanghai', now = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(now);
+    const y = parts.find((p) => p.type === 'year')?.value || '';
+    const m = parts.find((p) => p.type === 'month')?.value || '';
+    const d = parts.find((p) => p.type === 'day')?.value || '';
+    if (y.length === 4 && m.length === 2 && d.length === 2) {
+      return `${y}-${m}-${d}`;
+    }
+  } catch {
+    // fallback to device local date
+  }
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** 计算 YYYY-MM-DD 偏移 deltaDays 后的日期（纯 UTC 算术，零时区漂移） */
+export function shiftYmd(ymd: string, deltaDays: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return '';
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+  const y = dt.getUTCFullYear();
+  const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${mo}-${d}`;
+}
+
+/** 严格按目标时区真实自然日返回「昨天 / 今天 / 明天 / 周X」，绝不把历史日期错标为今天 */
+export function getRelativeDayLabel(isoDate: string, timeZone = 'Asia/Shanghai', now = new Date()): string {
+  const today = getTodayYmdInTz(timeZone, now);
+  if (isoDate === today) return '今天';
+  if (isoDate === shiftYmd(today, 1)) return '明天';
+  if (isoDate === shiftYmd(today, -1)) return '昨天';
+  return formatDateParts(isoDate).weekday;
+}
+
 /** 国标 HJ 633-2012 分段线性插值计算 IAQI */
 function calcIaqi(c: number, bps: [number, number, number, number][]): number {
   if (!Number.isFinite(c) || c <= 0) return 0;

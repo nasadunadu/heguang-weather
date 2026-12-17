@@ -11,7 +11,7 @@ import type {
   UserSettings,
   WeatherBundle,
 } from '../types/weather';
-import { clamp, computeCnAqi } from '../utils/format';
+import { clamp, computeCnAqi, getTodayYmdInTz, shiftYmd } from '../utils/format';
 import { coordBucket, getCache, getStaleCache, setCache } from './cache';
 import { buildFallbackBundle } from './fallbackSnapshot';
 import {
@@ -209,6 +209,45 @@ export function buildNowHourlyPoint(
   };
 }
 
+/**
+ * 校验缓存或内存中的 WeatherBundle 首日是否仍与当前自然日对齐（跨零点立即判定失效）
+ */
+export function isBundleAlignedToToday(bundle: WeatherBundle | null | undefined, now = new Date()): boolean {
+  const firstDate = bundle?.daily16?.[0]?.date;
+  if (!firstDate) return false;
+  const todayDate = getTodayYmdInTz(bundle.timezone || 'Asia/Shanghai', now);
+  return firstDate >= todayDate;
+}
+
+/**
+ * 将本地缓存骨架的日预报自动滚动对齐到今天（冷启瞬开/离线兜底时，昨日自动滚入 yesterday，绝不将昨日当今天展示）
+ */
+export function realignBundleDatesToToday(bundle: WeatherBundle, now = new Date()): WeatherBundle {
+  const todayDate = getTodayYmdInTz(bundle.timezone || 'Asia/Shanghai', now);
+  const firstDate = bundle.daily16?.[0]?.date;
+  if (!firstDate || firstDate >= todayDate) return bundle;
+
+  const alignedDaily16 = bundle.daily16.filter((d) => d.date >= todayDate);
+  if (alignedDaily16.length === 0) return bundle;
+
+  const expectedYesterday = shiftYmd(todayDate, -1);
+  const nextYesterday =
+    bundle.yesterday?.date === expectedYesterday
+      ? bundle.yesterday
+      : bundle.daily16.find((d) => d.date === expectedYesterday) ?? null;
+
+  const alignedDaily40 = bundle.daily40
+    .filter((d) => d.date >= todayDate)
+    .map((d, idx) => ({ ...d, dayIndex: idx + 1 }));
+
+  return {
+    ...bundle,
+    yesterday: nextYesterday,
+    daily16: alignedDaily16,
+    daily40: alignedDaily40.length > 0 ? alignedDaily40 : bundle.daily40,
+  };
+}
+
 export function getCachedWeatherBundle(
   location: CityLocation,
   settings: UserSettings
@@ -216,7 +255,7 @@ export function getCachedWeatherBundle(
   const bucket = coordBucket(location.lat, location.lon);
   const bundleKey = `bundle_${bucket}_${settings.qweatherKey ? 'qw' : 'om'}`;
   const hit = getStaleCache<WeatherBundle>(bundleKey);
-  return hit ? { ...hit, location, fromCache: true } : null;
+  return hit ? realignBundleDatesToToday({ ...hit, location, fromCache: true }) : null;
 }
 
 /**
@@ -246,28 +285,33 @@ function buildChinaDirectBundle(
       source: 'qweather',
     };
 
-  // 2. 准备 15 天日预报（优先国内和风 15d，次选同日/未来对齐的旧骨架）
+  // 2. 准备 15 天日预报（严格按北京时间今日起算，优先国内和风 15d，次选同日/未来对齐的旧骨架）
+  const yesterdayDate = shiftYmd(todayDate, -1);
+  const toDailyForecast = (d: QWeatherOverlay['daily15'][number], i: number): DailyForecast => ({
+    date: d.date,
+    tmax: d.tmax,
+    tmin: d.tmin,
+    appMax: d.tmax,
+    appMin: d.tmin,
+    code: d.code,
+    nightCode: d.nightCode,
+    precip: d.precip,
+    prob: d.prob,
+    windMax: d.windMax,
+    windDir: d.windDir,
+    uvMax: d.uvMax,
+    sunrise: d.sunrise,
+    sunset: d.sunset,
+    aqiEstimate: clamp(Math.round(aqi.cnAqi * (d.precip >= 2 ? 0.72 : 1) + Math.sin(i * 0.9) * 8), 18, 180),
+    spreadMax: 0,
+    fusedFromCount: 1,
+  });
+  const qwAligned = qw.daily15.filter((d) => d.date >= todayDate);
+  const qwYesterdayRaw = qw.daily15.find((d) => d.date === yesterdayDate) ?? null;
+
   let rawDaily15: DailyForecast[] = [];
-  if (qw.daily15.length >= 7) {
-    rawDaily15 = qw.daily15.map((d, i) => ({
-      date: d.date,
-      tmax: d.tmax,
-      tmin: d.tmin,
-      appMax: d.tmax,
-      appMin: d.tmin,
-      code: d.code,
-      nightCode: d.nightCode,
-      precip: d.precip,
-      prob: d.prob,
-      windMax: d.windMax,
-      windDir: d.windDir,
-      uvMax: d.uvMax,
-      sunrise: d.sunrise,
-      sunset: d.sunset,
-      aqiEstimate: clamp(Math.round(aqi.cnAqi * (d.precip >= 2 ? 0.72 : 1) + Math.sin(i * 0.9) * 8), 18, 180),
-      spreadMax: 0,
-      fusedFromCount: 1,
-    }));
+  if (qwAligned.length >= 7) {
+    rawDaily15 = qwAligned.map((d, i) => toDailyForecast(d, i));
   } else if (baseSkeleton?.daily16?.length) {
     const aligned = baseSkeleton.daily16.filter((d) => d.date >= todayDate);
     if (aligned.length >= 7) {
@@ -415,7 +459,8 @@ function buildChinaDirectBundle(
   const validYesterday =
     baseSkeleton?.yesterday && baseSkeleton.yesterday.date === expectedYesterday
       ? baseSkeleton.yesterday
-      : null;
+      : baseSkeleton?.daily16?.find((d) => d.date === expectedYesterday) ??
+        (qwYesterdayRaw && qwYesterdayRaw.date === expectedYesterday ? toDailyForecast(qwYesterdayRaw, 0) : null);
 
   // 5. 16–40 天：命中 3 小时本地缓存直接拼入（0ms），否则先平滑占位，绝不在首屏阶段发海外请求！
   const cachedEc46 = getCache<{ daily?: Record<string, unknown> }>(`om_ec46_${bucket}`);
@@ -501,7 +546,7 @@ export async function loadWeatherBundle(
 
   if (!forceRefresh) {
     const hit = getCache<WeatherBundle>(bundleKey);
-    if (hit) {
+    if (hit && isBundleAlignedToToday(hit)) {
       return { ...hit, location, fromCache: true };
     }
   }
@@ -543,14 +588,26 @@ export async function loadWeatherBundle(
 
   let fRes: { json: Record<string, any>; ms: number; cached: boolean } | null = null;
   try {
-    fRes = await cachedFetch<Record<string, any>>(`om_f_${bucket}`, TTL_MAIN, forecastUrl, forceRefresh, 7500);
+    const omCacheKey = `om_f_${bucket}`;
+    const omHit = !forceRefresh ? getCache<Record<string, any>>(omCacheKey) : null;
+    const omStaleDay = Boolean(
+      omHit?.current?.time &&
+        String(omHit.current.time).slice(0, 10) < getTodayYmdInTz(String(omHit.timezone || 'Asia/Shanghai'))
+    );
+    fRes = await cachedFetch<Record<string, any>>(
+      omCacheKey,
+      TTL_MAIN,
+      forecastUrl,
+      forceRefresh || omStaleDay,
+      7500
+    );
   } catch {
     fRes = null;
   }
 
   if (!fRes?.json?.daily?.time) {
     if (baseSkeleton) {
-      return { ...baseSkeleton, location, isLive: false, fromCache: true };
+      return realignBundleDatesToToday({ ...baseSkeleton, location, isLive: false, fromCache: true });
     }
     return buildFallbackBundle(location);
   }
@@ -593,8 +650,17 @@ export async function loadWeatherBundle(
     };
   });
 
-  const yesterday = allDaily.length > 16 ? allDaily[0] : null;
-  let daily16 = allDaily.length > 16 ? allDaily.slice(1, 17) : allDaily.slice(0, 16);
+  const localToday =
+    String(fj.current?.time || '').slice(0, 10) || getTodayYmdInTz(String(fj.timezone || 'Asia/Shanghai'));
+  const localYesterday = shiftYmd(localToday, -1);
+  const yesterday = allDaily.find((d) => d.date === localYesterday) ?? (allDaily.length > 16 ? allDaily[0] : null);
+  const alignedOm = allDaily.filter((d) => d.date >= localToday);
+  let daily16 =
+    alignedOm.length >= 7
+      ? alignedOm.slice(0, 16)
+      : allDaily.length > 16
+        ? allDaily.slice(1, 17)
+        : allDaily.slice(0, 16);
 
   const nowIso = String(fj.current?.time || '').slice(0, 13) || getChinaNowParts().hourIso;
   const hTimes: string[] = fj.hourly?.time || [];
