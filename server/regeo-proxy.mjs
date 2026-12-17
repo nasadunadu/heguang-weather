@@ -81,7 +81,7 @@ const QW_ALERT_MANUAL_FRESH_FLOOR_MS = 3 * 60 * 1000;   // 手动刷新官方预
 const QW_AQI_TTL_MS = 45 * 60 * 1000;                   // 国控 AQI（0.20° ≈ 22km）：45 分钟
 const QW_AQI_MANUAL_FRESH_FLOOR_MS = 5 * 60 * 1000;     // 手动刷新国控 AQI 软冷底线：5 分钟
 const QW_CACHE_FLUSH_INTERVAL_MS = 60 * 1000;  // 网格缓存快照节流落盘周期：60 秒
-const QW_DAILY_THROTTLE_LIMIT = parsePositiveInt(process.env.QW_DAILY_THROTTLE_LIMIT, 1200, 10, 500000);
+const QW_DAILY_THROTTLE_LIMIT = parsePositiveInt(process.env.QW_DAILY_THROTTLE_LIMIT, 1400, 10, 500000);
 const QW_DAILY_HARD_LIMIT = parsePositiveInt(process.env.QW_DAILY_HARD_LIMIT, 1550, 20, 500000);
 const RATE_LIMIT_PER_MIN = parsePositiveInt(process.env.RATE_LIMIT_PER_MIN, 40, 5, 600);
 const MAX_CACHE_ENTRIES = 10000;
@@ -217,6 +217,7 @@ let caiyunDailyCalls = 0;
 let qwAlertsSent = { throttle: false, hard: false, upstreamLimit: false };
 let qwQuotaLoaded = false;
 let lastQwUpstreamLimitAt = 0;
+let lastArchivedSummaryDay = '';
 
 export function getBjDayKey(tsMs = Date.now()) {
   return new Date(tsMs + 8 * 3600 * 1000).toISOString().slice(0, 10);
@@ -303,6 +304,94 @@ function getApiUvStateFilePath() {
   return path.join(STATS_DIR, 'api-uv-state.json');
 }
 
+function readSavedJsonSafe(filePath) {
+  try {
+    if (!filePath || !fsSync.existsSync(filePath)) return null;
+    return JSON.parse(fsSync.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 跨北京时间自然日清零前，自动将前一日和风穿透调用量、彩云接力量与客户端 API 请求总量
+ * 幂等归档一条 `api_day_summary` 到对应月份 JSONL，彻底解决跨天后昨日调用总量无法回溯的问题。
+ */
+export function archiveDaySummarySync(
+  prevDay,
+  today = getBjDayKey(),
+  hints = {},
+  options = {}
+) {
+  if (!prevDay || typeof prevDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(prevDay)) return false;
+  if (prevDay >= today) return false;
+  if (lastArchivedSummaryDay === prevDay && !options.forceTest) return false;
+
+  const dir = options.statsDir || STATS_DIR;
+  const quotaFile = options.quotaFile || path.join(dir, 'qw-quota.json');
+  const apiUvFile = options.apiUvFile || path.join(dir, 'api-uv-state.json');
+
+  const savedQuota = readSavedJsonSafe(quotaFile);
+  if (!options.forceTest && savedQuota?.lastArchivedDay === prevDay) {
+    lastArchivedSummaryDay = prevDay;
+    return false;
+  }
+  const savedUv = readSavedJsonSafe(apiUvFile);
+
+  const qwCalls =
+    typeof hints.qwCalls === 'number'
+      ? Math.max(0, Math.floor(hints.qwCalls))
+      : qwQuotaLoaded && qwQuotaDay === prevDay
+        ? qwDailyCalls
+        : savedQuota?.day === prevDay && Number.isFinite(Number(savedQuota.calls))
+          ? Math.max(0, Math.floor(Number(savedQuota.calls)))
+          : 0;
+
+  const cyCalls =
+    typeof hints.caiyunCalls === 'number'
+      ? Math.max(0, Math.floor(hints.caiyunCalls))
+      : qwQuotaLoaded && qwQuotaDay === prevDay
+        ? caiyunDailyCalls
+        : savedQuota?.day === prevDay && Number.isFinite(Number(savedQuota.caiyunCalls))
+          ? Math.max(0, Math.floor(Number(savedQuota.caiyunCalls)))
+          : 0;
+
+  const apiReqs =
+    typeof hints.apiReqs === 'number'
+      ? Math.max(0, Math.floor(hints.apiReqs))
+      : apiUvLoaded && apiUvDay === prevDay
+        ? apiDailyReqs
+        : savedUv?.day === prevDay && Number.isFinite(Number(savedUv.reqs))
+          ? Math.max(0, Math.floor(Number(savedUv.reqs)))
+          : 0;
+
+  lastArchivedSummaryDay = prevDay;
+  if (qwCalls <= 0 && cyCalls <= 0 && apiReqs <= 0) return false;
+
+  try {
+    fsSync.mkdirSync(dir, { recursive: true });
+    const filePath = path.join(dir, `${prevDay.slice(0, 7)}.jsonl`);
+    try {
+      const st = fsSync.statSync(filePath);
+      if (st.size >= STATS_MAX_FILE_BYTES) return false;
+    } catch {
+      // file does not exist yet
+    }
+    const rec = {
+      ts: Date.now(),
+      day: prevDay,
+      e: 'api_day_summary',
+      qwCalls,
+      caiyunCalls: cyCalls,
+      apiReqs,
+    };
+    fsSync.appendFileSync(filePath, `${JSON.stringify(rec)}\n`, 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const API_PLAT_KEYS = ['android_app', 'ios_pwa', 'ios_web', 'android_web', 'desktop', 'other'];
 const API_UV_MAX_SET_SIZE = 50000;
 let apiUvDay = '';
@@ -329,7 +418,18 @@ export function loadApiUvStateSync(filePath = getApiUvStateFilePath()) {
     if (!fsSync.existsSync(filePath)) return 0;
     const raw = fsSync.readFileSync(filePath, 'utf8');
     const saved = JSON.parse(raw);
-    if (!saved || saved.day !== today) return 0;
+    if (!saved || saved.day !== today) {
+      if (saved?.day && typeof saved.day === 'string' && saved.day < today) {
+        const dir = path.dirname(filePath);
+        archiveDaySummarySync(
+          saved.day,
+          today,
+          { apiReqs: Number.isFinite(Number(saved.reqs)) ? Math.max(0, Math.floor(Number(saved.reqs))) : 0 },
+          { statsDir: dir, quotaFile: path.join(dir, 'qw-quota.json'), apiUvFile: filePath }
+        );
+      }
+      return 0;
+    }
     apiDailyReqs = Number.isFinite(Number(saved.reqs)) ? Math.max(0, Math.floor(Number(saved.reqs))) : 0;
     if (Array.isArray(saved.ipHashes)) {
       for (const h of saved.ipHashes) {
@@ -366,6 +466,9 @@ function ensureApiUvDay() {
     return today;
   }
   if (apiUvDay !== today) {
+    if (apiUvDay && apiUvDay < today) {
+      archiveDaySummarySync(apiUvDay, today, { apiReqs: apiDailyReqs });
+    }
     resetApiUvMemory(today);
     apiUvDirty = true;
   }
@@ -605,6 +708,7 @@ function persistQwQuotaStateSync() {
       calls: qwDailyCalls,
       caiyunCalls: caiyunDailyCalls,
       alerts: qwAlertsSent,
+      lastArchivedDay: lastArchivedSummaryDay || undefined,
     });
     fsSync.writeFileSync(getQwQuotaFilePath(), payload, 'utf8');
   } catch {
@@ -619,6 +723,9 @@ function ensureQwQuotaDay() {
     try {
       const raw = fsSync.readFileSync(getQwQuotaFilePath(), 'utf8');
       const saved = JSON.parse(raw);
+      if (typeof saved?.lastArchivedDay === 'string' && saved.lastArchivedDay) {
+        lastArchivedSummaryDay = saved.lastArchivedDay;
+      }
       if (saved && saved.day === today) {
         qwQuotaDay = today;
         qwDailyCalls = Number.isFinite(Number(saved.calls)) ? Math.max(0, Math.floor(Number(saved.calls))) : 0;
@@ -630,16 +737,28 @@ function ensureQwQuotaDay() {
           hard: Boolean(saved.alerts?.hard),
           upstreamLimit: Boolean(saved.alerts?.upstreamLimit),
         };
+      } else if (saved?.day && typeof saved.day === 'string' && saved.day < today) {
+        archiveDaySummarySync(saved.day, today, {
+          qwCalls: Number.isFinite(Number(saved.calls)) ? Math.max(0, Math.floor(Number(saved.calls))) : 0,
+          caiyunCalls: Number.isFinite(Number(saved.caiyunCalls))
+            ? Math.max(0, Math.floor(Number(saved.caiyunCalls)))
+            : 0,
+        });
       }
     } catch {
       // ignore first run
     }
   }
   if (qwQuotaDay !== today) {
+    const prevDay = qwQuotaDay;
+    if (prevDay && prevDay < today) {
+      archiveDaySummarySync(prevDay, today, { qwCalls: qwDailyCalls, caiyunCalls: caiyunDailyCalls });
+    }
     qwQuotaDay = today;
     qwDailyCalls = 0;
     caiyunDailyCalls = 0;
     qwAlertsSent = { throttle: false, hard: false, upstreamLimit: false };
+    if (prevDay) persistQwQuotaState();
   }
   return today;
 }
@@ -650,6 +769,7 @@ function persistQwQuotaState() {
     calls: qwDailyCalls,
     caiyunCalls: caiyunDailyCalls,
     alerts: qwAlertsSent,
+    lastArchivedDay: lastArchivedSummaryDay || undefined,
   });
   void fs
     .mkdir(STATS_DIR, { recursive: true })

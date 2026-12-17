@@ -42,6 +42,9 @@ const getBucket = (day) => {
       apiDevs: new Set(),
       apiAndApp: new Set(),
       apiByPlat: new Map(),
+      apiReqs: 0,
+      qwCalls: 0,
+      caiyunCalls: 0,
       channels: new Map(),
       versions: new Map(),
     });
@@ -89,6 +92,12 @@ for (const f of files) {
       const plat = rec.p || 'other';
       if (!b.apiByPlat.has(plat)) b.apiByPlat.set(plat, new Set());
       b.apiByPlat.get(plat).add(devId);
+    } else if (rec.e === 'api_day_summary') {
+      if (Number.isFinite(Number(rec.apiReqs))) b.apiReqs = Math.max(b.apiReqs, Math.floor(Number(rec.apiReqs)));
+      if (Number.isFinite(Number(rec.qwCalls))) b.qwCalls = Math.max(b.qwCalls, Math.floor(Number(rec.qwCalls)));
+      if (Number.isFinite(Number(rec.caiyunCalls))) {
+        b.caiyunCalls = Math.max(b.caiyunCalls, Math.floor(Number(rec.caiyunCalls)));
+      }
     }
     if (rec.ch) {
       if (!b.channels.has(rec.ch)) b.channels.set(rec.ch, new Set());
@@ -101,6 +110,31 @@ for (const f of files) {
   }
 }
 
+// 补充合并今日尚未跨日归档的实时快照（qw-quota.json / api-uv-state.json）
+try {
+  const quotaPath = path.join(statsDir, 'qw-quota.json');
+  if (fs.existsSync(quotaPath)) {
+    const q = JSON.parse(fs.readFileSync(quotaPath, 'utf8'));
+    if (q?.day) {
+      const b = getBucket(q.day);
+      if (Number.isFinite(Number(q.calls))) b.qwCalls = Math.max(b.qwCalls, Math.floor(Number(q.calls)));
+      if (Number.isFinite(Number(q.caiyunCalls))) {
+        b.caiyunCalls = Math.max(b.caiyunCalls, Math.floor(Number(q.caiyunCalls)));
+      }
+    }
+  }
+  const uvPath = path.join(statsDir, 'api-uv-state.json');
+  if (fs.existsSync(uvPath)) {
+    const u = JSON.parse(fs.readFileSync(uvPath, 'utf8'));
+    if (u?.day && Number.isFinite(Number(u.reqs))) {
+      const b = getBucket(u.day);
+      b.apiReqs = Math.max(b.apiReqs, Math.floor(Number(u.reqs)));
+    }
+  }
+} catch {
+  // ignore snapshot merge errors
+}
+
 const sortedDays = Array.from(byDay.keys()).sort().slice(-daysLimit);
 if (!sortedDays.length) {
   console.log('暂无埋点记录');
@@ -108,9 +142,9 @@ if (!sortedDays.length) {
 }
 
 console.log(
-  'Day        | DL浏览(PV/UV) | APK点(次/人) | 点网页 | 总DAU | iOS桌面 | iOS网页 | 安卓App | 安卓网页 | 桌面 | 会话 | PWA新增 | 底层IP | 底层设备 | 底层安卓App'
+  'Day        | DL浏览(PV/UV) | APK点(次/人) | 点网页 | 总DAU | iOS桌面 | iOS网页 | 安卓App | 安卓网页 | 桌面 | 会话 | PWA新增 | 底层IP | 底层设备 | 底层安卓App | API请求 | 和风穿透'
 );
-console.log('-'.repeat(148));
+console.log('-'.repeat(169));
 const wauAll = new Set();
 const wauApiIps = new Set();
 const wauApiDevs = new Set();
@@ -138,10 +172,15 @@ for (const day of sortedDays) {
       String(b.apiIps.size).padStart(6),
       String(b.apiDevs.size).padStart(8),
       String(b.apiAndApp.size).padStart(11),
+      (b.apiReqs > 0 ? String(b.apiReqs) : '-').padStart(7),
+      (b.qwCalls > 0 || b.caiyunCalls > 0
+        ? `${b.qwCalls}${b.caiyunCalls > 0 ? `+${b.caiyunCalls}cy` : ''}`
+        : '-'
+      ).padStart(8),
     ].join(' | ')
   );
 }
-console.log('-'.repeat(148));
+console.log('-'.repeat(169));
 console.log(`区间去重总活跃设备(${sortedDays.length}天 · 前端埋点): ${wauAll.size}`);
 console.log(
   `区间底层全量去重(${sortedDays.length}天 · API层含老版本): 独立IP ${wauApiIps.size} / 设备指纹 ${wauApiDevs.size} (底层安卓App: ${wauApiAndApp.size})`

@@ -75,8 +75,8 @@ test('getQWeatherGridKeys: obs/minutely 0.01° (~1km) 网格及外围市辖区�
 
 test('resolveQwQuotaMode: 每日节流阈值与硬上限切换彩云接力状态', () => {
   assert.deepEqual(proxy.resolveQwQuotaMode(0), { mode: 'normal', ttlMult: 1 });
-  assert.deepEqual(proxy.resolveQwQuotaMode(1199), { mode: 'normal', ttlMult: 1 });
-  assert.deepEqual(proxy.resolveQwQuotaMode(1200), { mode: 'throttle', ttlMult: 2 });
+  assert.deepEqual(proxy.resolveQwQuotaMode(1399), { mode: 'normal', ttlMult: 1 });
+  assert.deepEqual(proxy.resolveQwQuotaMode(1400), { mode: 'throttle', ttlMult: 2 });
   assert.deepEqual(proxy.resolveQwQuotaMode(1549), { mode: 'throttle', ttlMult: 2 });
   assert.deepEqual(proxy.resolveQwQuotaMode(1550), { mode: 'guarded', ttlMult: 1 });
   assert.deepEqual(proxy.resolveQwQuotaMode(9999), { mode: 'guarded', ttlMult: 1 });
@@ -406,4 +406,61 @@ test('预警失效过滤、UTC 转北京时间 +08:00 与晴天 ecoSkipped 雷�
 
   const realRadar = { summary: '有雨', points: [{ fxTime: '2026-12-17T10:05+08:00', precip: 0.3 }], source: 'qweather' };
   assert.equal(proxy.refreshMinutelyIfEcoSkipped(realRadar, nowMs), realRadar);
+});
+
+test('跨天自动记账 api_day_summary: 幂等归档前一日和风穿透与客户端请求总量，零数据不空写', () => {
+  const rollDir = path.join(TMP_DIR, 'rollover-stats');
+  fs.mkdirSync(rollDir, { recursive: true });
+  const quotaFile = path.join(rollDir, 'qw-quota.json');
+  const apiUvFile = path.join(rollDir, 'api-uv-state.json');
+
+  fs.writeFileSync(
+    quotaFile,
+    JSON.stringify({ day: '2026-12-15', calls: 842, caiyunCalls: 3, alerts: {} }),
+    'utf8'
+  );
+  fs.writeFileSync(
+    apiUvFile,
+    JSON.stringify({ version: 1, day: '2026-12-15', reqs: 296, ipHashes: ['a'], devHashes: ['b'], platDevs: {} }),
+    'utf8'
+  );
+
+  // 首次跨天归档成功写入 1 条 api_day_summary
+  const archived = proxy.archiveDaySummarySync(
+    '2026-12-15',
+    '2026-12-16',
+    {},
+    { statsDir: rollDir, quotaFile, apiUvFile }
+  );
+  assert.equal(archived, true);
+
+  // 同一 prevDay 再次触发（如双入口或重启重复检查）严格幂等不重复追加
+  const dup = proxy.archiveDaySummarySync(
+    '2026-12-15',
+    '2026-12-16',
+    { qwCalls: 842, apiReqs: 296 },
+    { statsDir: rollDir, quotaFile, apiUvFile }
+  );
+  assert.equal(dup, false);
+
+  // 全 0 日期不写入空垃圾记录
+  const emptyDay = proxy.archiveDaySummarySync(
+    '2026-12-14',
+    '2026-12-16',
+    { qwCalls: 0, caiyunCalls: 0, apiReqs: 0 },
+    { statsDir: rollDir, quotaFile, apiUvFile }
+  );
+  assert.equal(emptyDay, false);
+
+  const lines = fs
+    .readFileSync(path.join(rollDir, '2026-12.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l));
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].e, 'api_day_summary');
+  assert.equal(lines[0].day, '2026-12-15');
+  assert.equal(lines[0].qwCalls, 842);
+  assert.equal(lines[0].caiyunCalls, 3);
+  assert.equal(lines[0].apiReqs, 296);
 });
