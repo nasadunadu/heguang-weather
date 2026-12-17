@@ -61,6 +61,7 @@ export default function App() {
     geoNotice,
     setGeoNotice,
     refreshWeather,
+    refreshSavedCitiesIfStale,
     locateCurrentPosition,
     ensureExtended40Days,
   } = useAppState();
@@ -85,6 +86,18 @@ export default function App() {
   const [calYear, setCalYear] = useState<number>(todayParts.year);
   const [calMonth, setCalMonth] = useState<number>(todayParts.month);
   const [calSelectedDate, setCalSelectedDate] = useState<string>(todayKey);
+  const prevTodayKeyRef = useRef<string>(todayKey);
+
+  // iOS PWA 常驻后台跨零点唤醒后，自动将停在昨日“今天”的日历焦点推进到新的一天
+  useEffect(() => {
+    const prev = prevTodayKeyRef.current;
+    if (prev === todayKey) return;
+    prevTodayKeyRef.current = todayKey;
+    const p = parseDateKey(todayKey);
+    setCalYear(p.year);
+    setCalMonth(p.month);
+    setCalSelectedDate((cur) => (cur === prev ? todayKey : cur));
+  }, [todayKey]);
   const [ritualReq, setRitualReq] = useState<BlessingRitualRequest | null>(null);
   const [replayingToday, setReplayingToday] = useState(false);
   const ritualSeqRef = useRef(0);
@@ -380,7 +393,10 @@ export default function App() {
     },
     [navigateTo]
   );
-  const handleOpenCities = useCallback(() => setCitiesOpen(true), []);
+  const handleOpenCities = useCallback(() => {
+    setCitiesOpen(true);
+    refreshSavedCitiesIfStale();
+  }, [refreshSavedCitiesIfStale]);
   const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
   const handleOpenShare = useCallback(() => setShareOpen(true), []);
   const handleOpenHourlyDetail = useCallback(() => setHourlyOpen(true), []);

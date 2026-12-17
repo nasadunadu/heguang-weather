@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { TalismanColor } from '../data/dailyCalendarCatalog';
 import { formatLocalDateKey, shiftLocalDateKey } from '../services/calendarEngine';
 
@@ -49,8 +49,28 @@ function computeStreak(records: BlessingStoreMap, todayKey: string): number {
 
 export function useBlessingCheckIn() {
   const [records, setRecords] = useState<BlessingStoreMap>(() => readStore());
+  const [todayKey, setTodayKey] = useState<string>(() => formatLocalDateKey());
 
-  const todayKey = formatLocalDateKey();
+  // 跨零点与 iOS PWA 后台过夜唤醒自动翻日，杜绝万年历与今日祈福停在昨天
+  useEffect(() => {
+    const syncToday = () => {
+      const next = formatLocalDateKey();
+      setTodayKey((prev) => (prev === next ? prev : next));
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncToday();
+    };
+    const timer = window.setInterval(syncToday, 30 * 1000);
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pageshow', syncToday);
+    window.addEventListener('focus', syncToday);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pageshow', syncToday);
+      window.removeEventListener('focus', syncToday);
+    };
+  }, []);
 
   const isBlessed = useCallback(
     (dateKey: string): boolean => Boolean(records[dateKey]),

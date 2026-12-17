@@ -146,6 +146,7 @@ export interface MinutelyRainData {
   source: 'qweather';
   gridKm?: number;
   radarMode?: 'active' | 'eco';
+  ecoSkipped?: boolean;
 }
 
 export interface WeatherAlert {
@@ -155,6 +156,7 @@ export interface WeatherAlert {
   typeName: string;
   text: string;
   pubTime: string;
+  expireTime?: string;
 }
 
 export interface SourceHealthItem {

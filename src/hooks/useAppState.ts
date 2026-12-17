@@ -19,6 +19,7 @@ import {
 import {
   getCachedWeatherBundle,
   isBundleAlignedToToday,
+  isBundleFresh,
   loadExtended40Days,
   loadWeatherBundle,
 } from '../services/weatherApi';
@@ -203,13 +204,14 @@ export function useAppState() {
   const [geoNotice, setGeoNotice] = useState<string | null>(null);
   const autoSyncedOnce = useRef(false);
   const lastWeatherSyncAtRef = useRef<number>(0);
+  const lastWeatherSyncByIdRef = useRef<Record<string, number>>({});
   const lastWeatherSyncStartAtRef = useRef<number>(0);
   const lastGpsSyncAtRef = useRef<number>(readLastGpsSyncAt());
   const bundlesRef = useRef<Record<string, WeatherBundle>>(bundlesById);
   bundlesRef.current = bundlesById;
   const reqSeqByIdRef = useRef<Record<string, number>>({});
   const inflightMapRef = useRef<
-    Map<string, { startedAt: number; force: boolean; wantToast: boolean; primaryDone: boolean }>
+    Map<string, { startedAt: number; force: boolean; manual: boolean; wantToast: boolean; primaryDone: boolean }>
   >(new Map());
   const extendedInflightRef = useRef<Set<string>>(new Set());
 
@@ -412,8 +414,12 @@ export function useAppState() {
       const key = `${city.id}:${city.lat.toFixed(3)},${city.lon.toFixed(3)}`;
       const existingFlight = inflightMapRef.current.get(key);
       if (existingFlight) {
-        // 非强刷直接复用；刚启动 <2.5s 且首屏尚未就绪的强刷也直接合并，避免开屏/定位/手动点击连环撞车
-        if (!force || (!existingFlight.primaryDone && Date.now() - existingFlight.startedAt < 2500)) {
+        // 用户主动点刷新（manual=true）绝不被正在跑的非手动自动请求吞掉，确保带 fresh=1 穿透服务端缓存
+        const upgradeToManual = manual && !existingFlight.manual;
+        if (
+          !upgradeToManual &&
+          (!force || (!existingFlight.primaryDone && Date.now() - existingFlight.startedAt < 2500))
+        ) {
           if (force && !silent) existingFlight.wantToast = true;
           return;
         }
@@ -424,6 +430,7 @@ export function useAppState() {
       const flight = {
         startedAt: Date.now(),
         force,
+        manual,
         wantToast: Boolean(force && !silent),
         primaryDone: false,
       };
@@ -472,16 +479,20 @@ export function useAppState() {
           existingBundle: bundlesRef.current[city.id] ?? null,
           onPrimaryReady: (primary) => {
             if (reqSeqByIdRef.current[city.id] !== seq) return;
+            const syncedTs = Date.now();
             setBundlesById((prev) => ({ ...prev, [city.id]: primary }));
             commitSnapshot(primary);
-            lastWeatherSyncAtRef.current = Date.now();
+            lastWeatherSyncAtRef.current = syncedTs;
+            lastWeatherSyncByIdRef.current[city.id] = syncedTs;
             finishPrimaryUi();
           },
         });
         if (reqSeqByIdRef.current[city.id] !== seq) return;
+        const syncedTs = Date.now();
         setBundlesById((prev) => ({ ...prev, [city.id]: data }));
         commitSnapshot(data);
-        lastWeatherSyncAtRef.current = Date.now();
+        lastWeatherSyncAtRef.current = syncedTs;
+        lastWeatherSyncByIdRef.current[city.id] = syncedTs;
         finishPrimaryUi();
       } finally {
         if (inflightMapRef.current.get(key) === flight) {
@@ -600,55 +611,16 @@ export function useAppState() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const refreshWeather = useCallback(
-    async (force = true) => {
-      await fetchCityBundle(activeCity, force, false, force);
-    },
-    [activeCity, fetchCityBundle]
-  );
-
-  // 前台恢复自动同步最新天气；静默定位叠加持久化节流与防重复弹窗守卫
-  useEffect(() => {
-    const syncOnResume = () => {
-      if (document.visibilityState !== 'visible') return;
-      const now = Date.now();
-      const activeBundle = bundlesRef.current[activeCity.id];
-      const dayRolledOver = Boolean(activeBundle && !isBundleAlignedToToday(activeBundle));
-      if (dayRolledOver || now - lastWeatherSyncAtRef.current >= 45 * 1000) {
-        void fetchCityBundle(activeCity, true, true);
-      }
-      const lastGps = Math.max(lastGpsSyncAtRef.current, readLastGpsSyncAt());
-      const shouldRelocate =
-        now - lastGps >= 90 * 1000 &&
-        (activeCity.isCurrentGps || cities.some((c) => c.isCurrentGps));
-      if (shouldRelocate) {
-        void locateCurrentPosition(true, {
-          switchToGps: Boolean(activeCity.isCurrentGps),
-          forceRefreshAfter: true,
-        });
-      }
-    };
-    const onPageShow = (e: PageTransitionEvent) => {
-      if (e.persisted) syncOnResume();
-    };
-    document.addEventListener('visibilitychange', syncOnResume);
-    window.addEventListener('pageshow', onPageShow);
-    return () => {
-      document.removeEventListener('visibilitychange', syncOnResume);
-      window.removeEventListener('pageshow', onPageShow);
-    };
-  }, [activeCity, cities, fetchCityBundle, locateCurrentPosition]);
-
-  /** 后置按需加载 16–40 天延伸趋势（首屏加载完空闲 1.8s 后或点开「40天」Tab 时触发，不触发转圈） */
+  /** 后置按需加载 16–40 天延伸趋势（首屏加载完空闲 1.8s 后、点开「40天」Tab 或手动强刷时触发） */
   const ensureExtended40Days = useCallback(
-    async (city: CityLocation) => {
+    async (city: CityLocation, force = false) => {
       const current = bundlesRef.current[city.id];
       if (!current?.isLive) return;
-      const key = `${city.id}:${city.lat.toFixed(2)},${city.lon.toFixed(2)}`;
+      const key = `${city.id}:${city.lat.toFixed(2)},${city.lon.toFixed(2)}:${force ? 'force' : 'auto'}`;
       if (extendedInflightRef.current.has(key)) return;
       extendedInflightRef.current.add(key);
       try {
-        const enriched = await loadExtended40Days(city, current, settings);
+        const enriched = await loadExtended40Days(city, current, settings, force);
         if (enriched) {
           setBundlesById((prev) => {
             const latest = prev[city.id];
@@ -674,6 +646,58 @@ export function useAppState() {
     [settings]
   );
 
+  const refreshWeather = useCallback(
+    async (force = true) => {
+      await fetchCityBundle(activeCity, force, false, force);
+      if (force) {
+        void ensureExtended40Days(activeCity, true);
+      }
+    },
+    [activeCity, ensureExtended40Days, fetchCityBundle]
+  );
+
+  /** 打开城市抽屉或后台唤醒时，静默刷新所有超过 5 分钟未同步的关注城市，彻底消灭抽屉列表展示数天前旧温度 */
+  const refreshSavedCitiesIfStale = useCallback(() => {
+    for (const c of cities.slice(0, 8)) {
+      if (!isBundleFresh(bundlesRef.current[c.id])) {
+        void fetchCityBundle(c, true, true);
+      }
+    }
+  }, [cities, fetchCityBundle]);
+
+  // 前台恢复自动同步最新天气（按当前城市独立计算 45s 节流，绝不被刚切换的上一座城市误拦）
+  useEffect(() => {
+    const syncOnResume = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      const activeBundle = bundlesRef.current[activeCity.id];
+      const dayRolledOver = Boolean(activeBundle && !isBundleAlignedToToday(activeBundle));
+      const cityLastSync = lastWeatherSyncByIdRef.current[activeCity.id] || 0;
+      if (dayRolledOver || now - cityLastSync >= 45 * 1000) {
+        void fetchCityBundle(activeCity, true, true);
+      }
+      const lastGps = Math.max(lastGpsSyncAtRef.current, readLastGpsSyncAt());
+      const shouldRelocate =
+        now - lastGps >= 90 * 1000 &&
+        (activeCity.isCurrentGps || cities.some((c) => c.isCurrentGps));
+      if (shouldRelocate) {
+        void locateCurrentPosition(true, {
+          switchToGps: Boolean(activeCity.isCurrentGps),
+          forceRefreshAfter: true,
+        });
+      }
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) syncOnResume();
+    };
+    document.addEventListener('visibilitychange', syncOnResume);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      document.removeEventListener('visibilitychange', syncOnResume);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, [activeCity, cities, fetchCityBundle, locateCurrentPosition]);
+
   // 1. 当前城市立即走国内极速通道；首屏就绪空闲 1.8s 后再后台静默补齐 16–40 天；3.5s 后静默预热相邻城
   useEffect(() => {
     void fetchCityBundle(activeCity, false);
@@ -691,11 +715,11 @@ export function useAppState() {
 
       nbTimer = window.setTimeout(() => {
         for (const nb of neighborIds) {
-          if (!bundlesRef.current[nb.id]?.isLive) {
-            void fetchCityBundle(nb, false);
+          if (!isBundleFresh(bundlesRef.current[nb.id])) {
+            void fetchCityBundle(nb, true, true);
           }
         }
-      }, 3500);
+      }, 2800);
     }
 
     return () => {
@@ -731,6 +755,7 @@ export function useAppState() {
     geoNotice,
     setGeoNotice,
     refreshWeather,
+    refreshSavedCitiesIfStale,
     locateCurrentPosition,
     ensureExtended40Days,
   };

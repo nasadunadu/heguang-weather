@@ -22,6 +22,7 @@ import {
   type CitySnapshot,
 } from '../../services/cityStorage';
 import { searchCities } from '../../services/geoApi';
+import { isBundleAlignedToToday, isBundleFresh } from '../../services/weatherApi';
 import type { CityLocation, WeatherBundle } from '../../types/weather';
 import { WeatherIcon } from '../common/WeatherIcon';
 
@@ -260,14 +261,27 @@ export function CityDrawer({
                 <div className="divide-y divide-[var(--border-hairline)]">
                   {cities.map((c, idx) => {
                     const isAct = c.id === activeCityId;
-                    const bundleCur = bundlesById?.[c.id]?.isLive ? bundlesById[c.id].current : null;
-                    const snap = bundleCur
+                    const cityBundle = bundlesById?.[c.id];
+                    const freshCur = isBundleFresh(cityBundle, 30 * 60 * 1000) ? cityBundle!.current : null;
+                    const sameDayCur =
+                      !freshCur && cityBundle?.isLive && isBundleAlignedToToday(cityBundle)
+                        ? cityBundle.current
+                        : null;
+                    const liveOrSnap = freshCur
                       ? {
-                          temp: Math.round(bundleCur.temp),
-                          code: bundleCur.code,
-                          isDay: bundleCur.isDay,
+                          temp: Math.round(freshCur.temp),
+                          code: freshCur.code,
+                          isDay: freshCur.isDay,
                         }
-                      : citySnapshots?.[c.id];
+                      : citySnapshots?.[c.id] ??
+                        (sameDayCur
+                          ? {
+                              temp: Math.round(sameDayCur.temp),
+                              code: sameDayCur.code,
+                              isDay: sameDayCur.isDay,
+                            }
+                          : undefined);
+                    const snap = liveOrSnap;
 
                     return (
                       <motion.div

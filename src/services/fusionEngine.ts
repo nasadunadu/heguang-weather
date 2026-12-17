@@ -12,7 +12,7 @@ import type {
   ModelKey,
   WeatherStats40,
 } from '../types/weather';
-import { clamp, median, quantile } from '../utils/format';
+import { clamp, median, quantile, shiftYmd } from '../utils/format';
 
 export interface PreviousRunsRaw {
   hourly?: Record<string, (number | null)[] | string[]>;
@@ -695,7 +695,13 @@ export function reconcileDailyWithHourly(
       if (h.prob > hMaxProb) hMaxProb = h.prob;
       if (isHourlyRainLike(h)) rainCount++;
     }
-    const hasFullCoverage = indices.length >= 16;
+    const nowSlot = nextHourly[0];
+    const nowIsDry = !nowSlot || (!isRainWmoCode(nowSlot.code) && nowSlot.precip <= 0);
+    // 今日中下午剩余整点数虽不足 16 格，但只要白天/傍晚仍有 >=6 小时覆盖、当下实况无雨且日总雨量 <1.5mm（非早间真大雨记录），允许及时收敛虚报假雨
+    const hasFullCoverage =
+      dIdx === 0
+        ? indices.length >= 16 || (indices.length >= 6 && nowIsDry && day.precip < 1.5)
+        : indices.length >= 16;
     const dailyIsRain = isRainWmoCode(day.code);
 
     if (hasFullCoverage && dailyIsRain && rainCount === 0) {
@@ -814,11 +820,13 @@ export function buildDaily40WithAnchoring(
       : 0;
 
     const existing = new Set(result.map((r) => r.date));
+    const lastDetDate = result.length > 0 ? result[result.length - 1].date : '';
     let seasonalStep = 0;
 
     for (let idx = 0; idx < times.length && result.length < 40; idx++) {
       const dt = times[idx];
-      if (existing.has(dt)) continue;
+      // 铁律：严禁将早于或等于前 15/16 天末尾的过期缓存日期（如跨零点残留的昨天）倒插到第 16 天之后！
+      if (!dt || (lastDetDate && dt <= lastDetDate) || existing.has(dt)) continue;
 
       const maxVals = maxKeys
         .map((k) => (dObj[k] as number[])?.[idx])
@@ -881,11 +889,8 @@ export function buildDaily40WithAnchoring(
 
   while (result.length < 40 && result.length > 0) {
     const last = result[result.length - 1];
-    const nextD = new Date(last.date + 'T00:00:00');
-    nextD.setDate(nextD.getDate() + 1);
-    const iso = `${nextD.getFullYear()}-${String(nextD.getMonth() + 1).padStart(2, '0')}-${String(
-      nextD.getDate()
-    ).padStart(2, '0')}`;
+    const iso = shiftYmd(last.date, 1);
+    if (!iso) break;
     const wave = Math.sin(result.length * 0.45) * 1.4;
     const tmax = +(last.tmax * 0.78 + anchorMax * 0.22 + wave * 0.4).toFixed(1);
     const tmin = +(last.tmin * 0.78 + anchorMin * 0.22 + wave * 0.35).toFixed(1);

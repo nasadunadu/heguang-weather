@@ -25,8 +25,8 @@ import {
 import { fetchQWeatherOverlay, type QWeatherOverlay } from './qweatherApi';
 import { evaluateMinutelyRainBand } from './weatherEvents';
 
-const TTL_MAIN = 10 * 60 * 1000;      // 10 分钟：实况/雷达/24h/15天
-const TTL_LONG = 3 * 60 * 60 * 1000;  // 3 小时：16–40 天延展趋势（后置静默拉取）
+const TTL_MAIN = 5 * 60 * 1000;       // 5 分钟：对齐服务端 5–6 分钟高频实况/雷达，重开即拉最新
+const TTL_LONG = 3 * 60 * 60 * 1000;  // 3 小时：16–40 天延展趋势（后置静默拉取，跨日或手动强刷自动穿透）
 
 export interface LoadWeatherOptions {
   /** 是否用户主动点按刷新按钮（国内 1km 实况/雷达按服务端 2 分钟软冷刷新） */
@@ -220,6 +220,20 @@ export function isBundleAlignedToToday(bundle: WeatherBundle | null | undefined,
 }
 
 /**
+ * 校验某个 Bundle 是否真实新鲜（既非占位假数据、未跨零点，且距上次网络同步不超过 maxAgeMs）：
+ * 彻底杜绝把 localStorage 里保留 7 天的陈旧缓存误判为“当前已实时同步”，从而跳过邻城预热或在城市抽屉展示数天前旧温度。
+ */
+export function isBundleFresh(
+  bundle: WeatherBundle | null | undefined,
+  maxAgeMs = TTL_MAIN,
+  now = new Date()
+): boolean {
+  if (!bundle?.isLive || !isBundleAlignedToToday(bundle, now)) return false;
+  const age = now.getTime() - (bundle.updatedAt || 0);
+  return age >= 0 && age < maxAgeMs;
+}
+
+/**
  * 将本地缓存骨架的日预报自动滚动对齐到今天（冷启瞬开/离线兜底时，昨日自动滚入 yesterday，绝不将昨日当今天展示）
  */
 export function realignBundleDatesToToday(bundle: WeatherBundle, now = new Date()): WeatherBundle {
@@ -329,7 +343,9 @@ function buildChinaDirectBundle(
 
   // 3. 准备当天实况（最高优先：实时温度 + 是否下雨 + 1km 格点锚定）
   const resolutionKm = qw.resolutionKm ?? qw.obs?.resolutionKm ?? 1;
-  const firstH = qw.hourly24[0];
+  const firstH =
+    qw.hourly24.find((h) => h.time.slice(0, 13) >= nowHourIso) ??
+    qw.hourly24[qw.hourly24.length - 1];
   const fallbackTemp = firstH?.temp ?? Math.round((rawDaily15[0].tmax + rawDaily15[0].tmin) / 2);
 
   let currentTemp = fallbackTemp;
@@ -395,12 +411,11 @@ function buildChinaDirectBundle(
     resolutionKm,
   };
 
-  // 4. 准备 24 小时逐时：严格保留所有未来整点，并在 idx=0 独立前置 100% 镜像上方实况的「现在」点
+  // 4. 准备 24 小时逐时：严格只保留未来整点（绝不回退 slice(1) 把已过期的过去整点冒充未来），并在 idx=0 前置「现在」
   let futureHourly: HourlyPoint[] = [];
   if (qw.hourly24.length > 0) {
     const strictFuture = qw.hourly24.filter((h) => h.time.slice(0, 13) > nowHourIso);
-    const sourceHours = strictFuture.length > 0 ? strictFuture : qw.hourly24.slice(1);
-    futureHourly = sourceHours.map((h) => {
+    futureHourly = strictFuture.map((h) => {
       const hhmm = h.time.slice(11, 16);
       const dayMatch = rawDaily15.find((d) => d.date === h.time.slice(0, 10)) || rawDaily15[0];
       const rise = dayMatch?.sunrise || todaySunrise;
@@ -421,7 +436,8 @@ function buildChinaDirectBundle(
         aqi: aqi.cnAqi,
       };
     });
-  } else if (baseSkeleton?.hourly48?.length) {
+  }
+  if (futureHourly.length === 0 && baseSkeleton?.hourly48?.length) {
     futureHourly = baseSkeleton.hourly48.filter(
       (h) => h.hourLabel !== '现在' && h.time.slice(0, 13) > nowHourIso
     );
@@ -462,18 +478,24 @@ function buildChinaDirectBundle(
       : baseSkeleton?.daily16?.find((d) => d.date === expectedYesterday) ??
         (qwYesterdayRaw && qwYesterdayRaw.date === expectedYesterday ? toDailyForecast(qwYesterdayRaw, 0) : null);
 
-  // 5. 16–40 天：命中 3 小时本地缓存直接拼入（0ms），否则先平滑占位，绝不在首屏阶段发海外请求！
-  const cachedEc46 = getCache<{ daily?: Record<string, unknown> }>(`om_ec46_${bucket}`);
+  // 5. 16–40 天：命中当日有效缓存直接拼入（0ms）；若复用旧骨架尾巴，前 15/16 天一律保留刚刷新的 daily16，绝不拿旧前 15 天反向覆盖！
+  const rawCachedEc46 = getCache<{ daily?: Record<string, unknown> }>(`om_ec46_${bucket}`);
+  const ec46Times = Array.isArray(rawCachedEc46?.daily?.time) ? (rawCachedEc46!.daily!.time as string[]) : [];
+  const cachedEc46 = ec46Times.length > 0 && ec46Times[0] >= todayDate ? rawCachedEc46 : null;
   let daily40 = buildDaily40WithAnchoring(cachedEc46, daily16);
   let hasReal40 = Boolean(cachedEc46?.daily);
   if (
     !hasReal40 &&
     baseSkeleton?.daily40?.length &&
-    baseSkeleton.daily40[0]?.date === daily16[0]?.date &&
     baseSkeleton.sourceHealth.some((s) => s.id === 'seasonal' && s.status === 'ok')
   ) {
-    daily40 = baseSkeleton.daily40;
-    hasReal40 = true;
+    const detHead = daily40.slice(0, Math.min(16, daily16.length));
+    const lastDetDate = detHead[detHead.length - 1]?.date || '';
+    const seasonalTail = lastDetDate ? baseSkeleton.daily40.filter((d) => d.date > lastDetDate) : [];
+    if (seasonalTail.length >= 10) {
+      daily40 = [...detHead, ...seasonalTail].slice(0, 40).map((d, idx) => ({ ...d, dayIndex: idx + 1 }));
+      hasReal40 = true;
+    }
   }
   const stats40 = analyzeDaily40(daily40);
 
@@ -838,16 +860,21 @@ export async function loadWeatherBundle(
 export async function loadExtended40Days(
   location: CityLocation,
   baseBundle: WeatherBundle,
-  settings: UserSettings
+  settings: UserSettings,
+  forceRefresh = false
 ): Promise<WeatherBundle | null> {
   if (!baseBundle.isLive || !baseBundle.daily16?.length) return null;
   const { lat, lon } = location;
   const bucket = coordBucket(lat, lon);
   const bundleKey = `bundle_${bucket}_${settings.qweatherKey ? 'qw' : 'om'}`;
+  const todayYmd = getTodayYmdInTz(baseBundle.timezone || 'Asia/Shanghai');
 
+  const ecHit = getCache<{ daily?: { time?: string[] } }>(`om_ec46_${bucket}`);
+  const ecAligned = Boolean(Array.isArray(ecHit?.daily?.time) && ecHit!.daily!.time![0] >= todayYmd);
   const alreadyFresh =
-    baseBundle.sourceHealth.some((s) => s.id === 'seasonal' && s.status === 'ok') &&
-    Boolean(getCache(`om_ec46_${bucket}`));
+    !forceRefresh &&
+    ecAligned &&
+    baseBundle.sourceHealth.some((s) => s.id === 'seasonal' && s.status === 'ok');
   if (alreadyFresh) return null;
 
   const seasonalUrl =
@@ -858,7 +885,13 @@ export async function loadExtended40Days(
   let seasonalHealth: SourceHealthItem;
 
   try {
-    const sRes = await cachedFetch<Record<string, any>>(`om_ec46_${bucket}`, TTL_LONG, seasonalUrl, false, 9500);
+    const sRes = await cachedFetch<Record<string, any>>(
+      `om_ec46_${bucket}`,
+      TTL_LONG,
+      seasonalUrl,
+      forceRefresh || !ecAligned,
+      9500
+    );
     if (sRes.json?.daily) {
       seasonalJson = sRes.json;
       seasonalHealth = {

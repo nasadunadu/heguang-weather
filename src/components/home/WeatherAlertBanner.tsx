@@ -1,5 +1,5 @@
 import { AlertTriangle, ChevronRight, Clock, ShieldAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { WeatherAlert } from '../../types/weather';
 import { ModalSheet } from '../common/ModalSheet';
 
@@ -89,6 +89,13 @@ function resolveAlertTone(alert: WeatherAlert): AlertVisualTone {
 
 function formatAlertPubTime(pubTime: string): string {
   if (!pubTime) return '';
+  if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(pubTime.trim())) {
+    const ms = Date.parse(pubTime.trim());
+    if (Number.isFinite(ms)) {
+      const bj = new Date(ms + 8 * 3600 * 1000).toISOString();
+      return `${Number(bj.slice(5, 7))}月${Number(bj.slice(8, 10))}日 ${bj.slice(11, 16)} 发布`;
+    }
+  }
   const m = pubTime.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/);
   if (!m) return pubTime.trim();
   return `${Number(m[2])}月${Number(m[3])}日 ${m[4]}:${m[5]} 发布`;
@@ -115,11 +122,20 @@ function splitAlertBody(text: string): { main: string; guidance: string | null }
 export function WeatherAlertBanner({ alerts, locationName }: WeatherAlertBannerProps) {
   const [open, setOpen] = useState(false);
 
-  if (!alerts.length) return null;
+  const activeAlerts = useMemo(() => {
+    const now = Date.now();
+    return alerts.filter((a) => {
+      if (!a?.expireTime) return true;
+      const expMs = Date.parse(a.expireTime);
+      return !Number.isFinite(expMs) || expMs > now;
+    });
+  }, [alerts]);
 
-  const primary = alerts[0];
+  if (!activeAlerts.length) return null;
+
+  const primary = activeAlerts[0];
   const primaryTone = resolveAlertTone(primary);
-  const count = alerts.length;
+  const count = activeAlerts.length;
 
   return (
     <>
@@ -160,7 +176,7 @@ export function WeatherAlertBanner({ alerts, locationName }: WeatherAlertBannerP
         onClose={() => setOpen(false)}
       >
         <div className="space-y-3.5 pb-2">
-          {alerts.map((alert) => {
+          {activeAlerts.map((alert) => {
             const tone = resolveAlertTone(alert);
             const pubLabel = formatAlertPubTime(alert.pubTime);
             const { main, guidance } = splitAlertBody(alert.text);

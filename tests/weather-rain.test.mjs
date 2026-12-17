@@ -14,12 +14,13 @@ const {
   detectAccurateCoolingEvents,
   detectUpcomingWeatherChanges,
 } = weatherEvents;
-const { isRainWmoCode, reconcileMinutelyToHourly, reconcileDailyWithHourly } = fusionEngine;
+const { isRainWmoCode, reconcileMinutelyToHourly, reconcileDailyWithHourly, buildDaily40WithAnchoring } = fusionEngine;
 const {
   resolveSurfaceWeatherCode,
   buildNowHourlyPoint,
   getPreviousDateStr,
   isBundleAlignedToToday,
+  isBundleFresh,
   realignBundleDatesToToday,
 } = weatherApi;
 const { getRelativeDayLabel, getTodayYmdInTz, shiftYmd } = formatUtils;
@@ -521,4 +522,63 @@ test('相对日期标签与前端缓存骨架跨日自动滚动对齐', () => {
   assert.equal(aligned.daily16.length, 2);
   assert.equal(aligned.daily40[0].date, '2026-12-17');
   assert.equal(aligned.daily40[0].dayIndex, 1);
+
+  // isBundleFresh: 7 天旧缓存虽带 isLive=true，也绝不能当成新鲜实时数据跳过邻城预热
+  const threeDaysAgo = nowDec17.getTime() - 3 * 24 * 3600 * 1000;
+  assert.equal(
+    isBundleFresh({ ...aligned, isLive: true, updatedAt: threeDaysAgo }, 5 * 60 * 1000, nowDec17),
+    false
+  );
+  assert.equal(
+    isBundleFresh({ ...aligned, isLive: true, updatedAt: nowDec17.getTime() - 2 * 60 * 1000 }, 5 * 60 * 1000, nowDec17),
+    true
+  );
+  assert.equal(
+    isBundleFresh({ ...staleBundle, isLive: true, updatedAt: nowDec17.getTime() - 60 * 1000 }, 5 * 60 * 1000, nowDec17),
+    false
+  );
+});
+
+test('buildDaily40WithAnchoring: 跨零点旧 EC46 缓存绝不把昨日倒插到第 15 天之后，保证 40 天严格升序', () => {
+  const makeDate = (baseYmd, offset) => shiftYmd(baseYmd, offset);
+  const daily15 = Array.from({ length: 15 }, (_, i) =>
+    dailyForecast({ date: makeDate('2026-12-17', i), tmax: 10, tmin: 2, spreadMax: 1.6 })
+  );
+  // 模拟昨晚缓存的 EC46（从 2026-12-16 起算共 45 天）
+  const staleSeasonal = {
+    daily: {
+      time: Array.from({ length: 45 }, (_, i) => makeDate('2026-12-16', i)),
+      temperature_2m_max: Array.from({ length: 45 }, () => 11),
+      temperature_2m_min: Array.from({ length: 45 }, () => 3),
+      precipitation_sum: Array.from({ length: 45 }, () => 0),
+    },
+  };
+  const d40 = buildDaily40WithAnchoring(staleSeasonal, daily15);
+  assert.equal(d40.length, 40);
+  assert.equal(d40[0].date, '2026-12-17');
+  assert.equal(d40[14].date, '2026-12-31');
+  assert.equal(d40[15].date, '2027-01-01');
+  for (let i = 1; i < d40.length; i++) {
+    assert.ok(d40[i].date > d40[i - 1].date, `non-monotonic date at ${i}: ${d40[i - 1].date} -> ${d40[i].date}`);
+  }
+});
+
+test('reconcileDailyWithHourly: 中下午今日剩余 >=6h 全晴且无早间大雨记录时及时收敛虚报假雨', () => {
+  // 下午 14:00 起剩余 10 小时（<16 格）全部晴朗 0mm，实况也无雨，日预报仅 0.4mm 虚报小雨 -> 应收敛为多云/阴
+  const afternoonHours = Array.from({ length: 10 }, (_, i) =>
+    hourlyPoint({
+      time: `2026-12-17T${String(14 + i).padStart(2, '0')}:00`,
+      code: 2,
+      precip: 0,
+      prob: 10,
+    })
+  );
+  const falseRainDay = [dailyForecast({ date: '2026-12-17', code: 61, precip: 0.4, prob: 35 })];
+  const fixed = reconcileDailyWithHourly(falseRainDay, afternoonHours);
+  assert.equal(isRainWmoCode(fixed.daily16[0].code), false);
+
+  // 若日预报总雨量较大（>=1.5mm，代表早间确实发生过有效降雨），下午转晴仍保留全天雨标
+  const realMorningRainDay = [dailyForecast({ date: '2026-12-17', code: 61, precip: 3.6, prob: 75 })];
+  const kept = reconcileDailyWithHourly(realMorningRainDay, afternoonHours);
+  assert.equal(isRainWmoCode(kept.daily16[0].code), true);
 });

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Radar, Umbrella } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getWmoInfo } from '../../constants/weather';
 import { evaluateMinutelyRainBand } from '../../services/weatherEvents';
 import type { CurrentWeather, HourlyPoint, MinutelyRainData } from '../../types/weather';
@@ -48,6 +48,14 @@ export function MinutelyRadarCard({
   const hasWeakEcho = band.hasWeakEchoOnly;
   const [expanded, setExpanded] = useState<boolean>(hasRain);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const prevHasRainRef = useRef<boolean>(hasRain);
+
+  useEffect(() => {
+    if (!prevHasRainRef.current && hasRain) {
+      setExpanded(true);
+    }
+    prevHasRainRef.current = hasRain;
+  }, [hasRain]);
 
   useEffect(() => {
     if (forceExpandSignal > 0) {
@@ -59,13 +67,22 @@ export function MinutelyRadarCard({
   const analysis = useMemo(() => {
     const maxMm = band.maxMm;
 
-    // 若 2h 无高置信雨带，检查未来 3–6 小时是否有高确定降水
+    // 若 2h 无高置信雨带，按真实整点时间戳与当前墙钟差值检查未来 2–6 小时是否有高确定降水（绝不用下标冒充小时差）
     let laterRainHour: number | null = null;
     if (!hasRain) {
-      for (let i = 2; i < Math.min(7, hourly48.length); i++) {
-        if (hourly48[i].precip >= 0.8 || hourly48[i].prob >= 80) {
-          laterRainHour = i;
-          break;
+      for (let i = 1; i < Math.min(8, hourly48.length); i++) {
+        const h = hourly48[i];
+        if (h.precip >= 0.8 || h.prob >= 80) {
+          const parsedMs = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(h.time)
+            ? Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(h.time) ? h.time : `${h.time.slice(0, 16)}+08:00`)
+            : NaN;
+          const diffHours = Number.isFinite(parsedMs)
+            ? Math.max(1, Math.round((parsedMs - nowMs) / 3600000))
+            : i;
+          if (diffHours >= 2 && diffHours <= 6) {
+            laterRainHour = diffHours;
+            break;
+          }
         }
       }
     }

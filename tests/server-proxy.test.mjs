@@ -376,3 +376,34 @@ test('15天日预报跨日缓存失效、零点上游延迟防雪崩与快照启
   );
   assert.equal(proxy.loadQwCacheSnapshotSync(snapPath), 1);
 });
+
+test('预警失效过滤、UTC 转北京时间 +08:00 与晴天 ecoSkipped 雷达时间轴动态续期', () => {
+  const nowMs = Date.parse('2026-12-17T10:20:00+08:00');
+
+  // 1. 彩云/和风 UTC 时间戳与 Z 字符串统一转换为 +08:00，消灭少 8 小时问题
+  assert.equal(proxy.toBjIsoString('2026-12-17T01:10:00Z'), '2026-12-17T09:10:00+08:00');
+  assert.equal(proxy.toBjIsoString(Date.parse('2026-12-17T01:10:00Z')), '2026-12-17T09:10:00+08:00');
+  assert.equal(proxy.toBjIsoString('2026-12-17T09:10:00+08:00'), '2026-12-17T09:10:00+08:00');
+
+  // 2. 已过 expireTime 的解除预警实时剔除
+  const alerts = [
+    { id: 'expired', title: '大风黄色预警', expireTime: '2026-12-17T09:30:00+08:00' },
+    { id: 'active', title: '寒潮蓝色预警', expireTime: '2026-12-17T18:00:00+08:00' },
+    { id: 'no-exp', title: '道路结冰预警', expireTime: '' },
+  ];
+  const active = proxy.filterActiveAlerts(alerts, nowMs);
+  assert.deepEqual(
+    active.map((a) => a.id),
+    ['active', 'no-exp']
+  );
+
+  // 3. 50 分钟前生成的晴天 ecoSkipped 雷达命中缓存时，自动按当前墙钟续满 24 格，绝不截短；真雷达保持原样
+  const oldEco = proxy.buildEcoSkippedMinutely(nowMs - 50 * 60 * 1000);
+  assert.equal(oldEco.points[0].fxTime, '2026-12-17T09:30+08:00');
+  const refreshedEco = proxy.refreshMinutelyIfEcoSkipped(oldEco, nowMs);
+  assert.equal(refreshedEco.points.length, 24);
+  assert.equal(refreshedEco.points[0].fxTime, '2026-12-17T10:20+08:00');
+
+  const realRadar = { summary: '有雨', points: [{ fxTime: '2026-12-17T10:05+08:00', precip: 0.3 }], source: 'qweather' };
+  assert.equal(proxy.refreshMinutelyIfEcoSkipped(realRadar, nowMs), realRadar);
+});
