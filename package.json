@@ -32,6 +32,7 @@
     "check:version": "node scripts/check-version-sync.mjs",
     "test": "node tests/run-tests.mjs",
     "verify:release": "npm run check:version && npm run typecheck && npm run build && npm test && node --check server/regeo-proxy.mjs && npm run check:secrets",
+    "verify:runtime": "node scripts/verify-runtime.mjs",
     "cap:sync": "npm run build && npx cap sync android",
     "android:debug": "npm run cap:sync && cd android && ./gradlew assembleDebug",
     "android:release": "npm run cap:sync && cd android && ./gradlew assembleRelease"
