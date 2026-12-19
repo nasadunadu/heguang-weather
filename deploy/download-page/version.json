@@ -1,11 +1,11 @@
 {
-  "version": "1.4.9",
-  "versionCode": 24,
-  "apkUrl": "https://k.mykkai.com/heguang/heguang-weather-v1.4.9-android.apk",
+  "version": "1.4.10",
+  "versionCode": 25,
+  "apkUrl": "https://k.mykkai.com/heguang/heguang-weather-v1.4.10-android.apk",
   "pageUrl": "https://k.mykkai.com/heguang/",
   "sizeLabel": "12.9 MB",
   "notes": [
-    "修复 15 天与 40 天预报跨自然日缓存滞留与日期标签对齐问题：跨零点自动翻日、真实日历比对「昨天/今天/明天」，40 天严格升序且前 15 天实时同步",
-    "全面提升气象实况、1km 5 分钟雷达、官方灾害预警与 AQI 刷新积极度与手动刷新穿透力：晴转雨瞬间破锁拉取真雷达、已解除预警实时下架、关注城市抽屉自动刷新最新气温"
+    "闭环修复全端 22 项降水相态与同屏显示逻辑：统一雨、雪、雨夹雪相态真值与雷达残余回波摘要，对齐首页、逐时、15/40 天、降温提示及 Android 桌面小组件图标文案",
+    "提档 1km 实况雷达与 5.5km 预警实时度并加固容错：常态全天候实拉真雷达、拦截预警异常负缓存、打通彩云热备手动刷新穿透，杜绝多城抽屉误显旧温度快照"
   ]
 }
