@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { getWmoInfo } from '../../constants/weather';
+import { getWeatherInfo } from '../../constants/weather';
+import type { WxKey } from '../../types/weather';
 
 interface WeatherAtmosphereCanvasProps {
   code: number;
+  wxKey?: WxKey;
   isDay: boolean;
   windSpeed: number;
   precip: number;
@@ -81,6 +83,7 @@ interface Ripple {
  */
 export function WeatherAtmosphereCanvas({
   code,
+  wxKey,
   isDay,
   windSpeed,
   precip,
@@ -107,9 +110,10 @@ export function WeatherAtmosphereCanvas({
 
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-    const { kind } = getWmoInfo(code);
-    const isRain = kind === 'drizzle' || kind === 'rain' || kind === 'heavy-rain' || kind === 'thunder';
-    const isSnow = kind === 'snow';
+    const { kind } = getWeatherInfo(code, wxKey);
+    const isSleet = wxKey === 'sleet';
+    const isRain = !isSleet && (kind === 'drizzle' || kind === 'rain' || kind === 'heavy-rain' || kind === 'thunder');
+    const isSnow = !isSleet && kind === 'snow';
     const isThunder = kind === 'thunder';
     const isFog = kind === 'fog';
     const isOvercast = kind === 'cloud';
@@ -220,6 +224,31 @@ export function WeatherAtmosphereCanvas({
           vy: isGentleDrizzle ? 5.2 + Math.random() * 3.0 : 7.0 + Math.random() * 4.8,
           size: isGentleDrizzle ? 9 + Math.random() * 8 : 14 + Math.random() * 14,
           alpha: isGentleDrizzle ? 0.26 + Math.random() * 0.26 : 0.42 + Math.random() * 0.4,
+          phase: Math.random() * Math.PI * 2,
+          kind: 'rain',
+        });
+      }
+    } else if (isSleet) {
+      for (let i = 0; i < 36; i++) {
+        particles.push({
+          x: Math.random() * (width || 410),
+          y: Math.random() * (height || 520),
+          vx: (Math.random() - 0.5) * 0.85,
+          vy: 0.9 + Math.random() * 1.5,
+          size: 2.0 + Math.random() * 3.4,
+          alpha: 0.6 + Math.random() * 0.35,
+          phase: Math.random() * Math.PI * 2,
+          kind: 'snow',
+        });
+      }
+      for (let i = 0; i < 26; i++) {
+        particles.push({
+          x: Math.random() * ((width || 410) + 90),
+          y: Math.random() * (height || 520),
+          vx: -1.1 * windFactor,
+          vy: 5.5 + Math.random() * 3.2,
+          size: 10 + Math.random() * 9,
+          alpha: 0.28 + Math.random() * 0.26,
           phase: Math.random() * Math.PI * 2,
           kind: 'rain',
         });
@@ -590,7 +619,7 @@ export function WeatherAtmosphereCanvas({
       if (rafId) cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [code, isDay, windSpeed, precip]);
+  }, [code, wxKey, isDay, windSpeed, precip]);
 
   const triggerSkyBloom = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();

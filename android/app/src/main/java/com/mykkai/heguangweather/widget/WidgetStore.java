@@ -22,12 +22,18 @@ public final class WidgetStore {
         public final String label;
         public final int temp;
         public final int code;
+        public final String wxKey;
         public final boolean isDay;
 
         public HourlyItem(String label, int temp, int code, boolean isDay) {
+            this(label, temp, code, "", isDay);
+        }
+
+        public HourlyItem(String label, int temp, int code, String wxKey, boolean isDay) {
             this.label = label;
             this.temp = temp;
             this.code = code;
+            this.wxKey = wxKey != null ? wxKey : "";
             this.isDay = isDay;
         }
     }
@@ -41,6 +47,7 @@ public final class WidgetStore {
         public boolean hasLive = false;
         public int temp = 22;
         public int code = 0;
+        public String wxKey = "";
         public String weatherText = "晴";
         public boolean isDay = true;
         public int aqi = 32;
@@ -95,6 +102,7 @@ public final class WidgetStore {
             snap.lon = obj.optDouble("lon", 120.1551);
             snap.temp = obj.optInt("temp", 22);
             snap.code = obj.optInt("code", 0);
+            snap.wxKey = obj.optString("wxKey", "");
             snap.weatherText = obj.optString("weatherText", "晴");
             snap.isDay = obj.optBoolean("isDay", true);
             snap.aqi = obj.optInt("aqi", 32);
@@ -117,6 +125,7 @@ public final class WidgetStore {
                             item.optString("label", "--"),
                             item.optInt("temp", snap.temp),
                             item.optInt("code", snap.code),
+                            item.optString("wxKey", ""),
                             item.optBoolean("isDay", snap.isDay)
                         )
                     );

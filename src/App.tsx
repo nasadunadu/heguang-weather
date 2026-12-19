@@ -291,12 +291,13 @@ export default function App() {
     if (!isNativeAndroid() || !bundle.isLive) return;
     const today = bundle.daily16[0];
     if (!today) return;
-    const wmo = getWmoInfo(bundle.current.code);
+    const wmo = getWmoInfo(bundle.current.code, bundle.current.wxKey);
     const atm = resolveAtmosphere(
       bundle.current.code,
       bundle.current.isDay,
       bundle.current.windSpeed,
-      activeCityIdx
+      activeCityIdx,
+      bundle.current.wxKey
     );
     const sceneFile = atm.sceneSrc.split('/').pop() || 'sunny-01.jpg';
     const rain = detectImpendingRain(
@@ -316,6 +317,7 @@ export default function App() {
         label: i === 0 ? '现在' : `${pt.hourLabel.slice(0, 2)}时`,
         temp: Math.round(pt.temp),
         code: pt.code,
+        wxKey: pt.wxKey,
         isDay: pt.isDay,
       }));
 
@@ -327,6 +329,7 @@ export default function App() {
       lon: bundle.location.lon,
       temp: Math.round(bundle.current.temp),
       code: bundle.current.code,
+      wxKey: bundle.current.wxKey,
       weatherText: wmo.shortText,
       isDay: bundle.current.isDay,
       aqi: bundle.aqi.cnAqi,

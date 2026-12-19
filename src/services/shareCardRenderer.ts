@@ -1,8 +1,9 @@
 import QRCode from 'qrcode';
 import { resolveAtmosphere } from '../constants/atmosphere';
-import { getWmoInfo } from '../constants/weather';
+import { getWeatherInfo } from '../constants/weather';
 import type { CityLocation, WeatherBundle } from '../types/weather';
 import { windDirToZh, windSpeedToLevel } from '../utils/format';
+import { resolve40dPrecipSummary } from '../utils/presentationLogic';
 import {
   detectImpendingRain,
   detectUpcomingWeatherChanges,
@@ -141,13 +142,24 @@ function buildOneLineCapsuleText(bundle: WeatherBundle, nowMs: number): {
 } {
   const { current, daily16, hourly48, minutelyRain, stats40 } = bundle;
   const today = daily16[0];
-  const band = evaluateMinutelyRainBand(minutelyRain, current.precip, nowMs, current.humidity);
+  const band = evaluateMinutelyRainBand(
+    minutelyRain,
+    current.precip,
+    nowMs,
+    current.humidity,
+    current.code,
+    current.wxKey,
+    current.temp
+  );
   const impending = detectImpendingRain(hourly48, minutelyRain, current.humidity, current.precip, nowMs);
+  const isSnowLike =
+    band.phase === 'snow' || band.phase === 'sleet' || band.phase === 'freezing_rain';
+  const defaultTip = isSnowLike ? '出行注意防滑保暖' : '出门记得带伞';
 
-  // 1. 优先展示 1km 瞬间降雨提醒（15 分钟级一句话）
+  // 1. 优先展示 1km 瞬间降水提醒（15 分钟级一句话）
   if (band.isHighConfidenceBand && band.onsetIdx >= 0) {
     if (band.isSteadyLocalRain) {
-      const stopPart = band.stopClock ? `预计 ${band.stopClock} 前后渐停` : '出门记得带伞';
+      const stopPart = band.stopClock ? `预计 ${band.stopClock} 前后渐停` : defaultTip;
       return {
         text: `当前正在下${band.rainWord} · ${stopPart}`,
         isInstantRain: true,
@@ -169,7 +181,7 @@ function buildOneLineCapsuleText(bundle: WeatherBundle, nowMs: number): {
         ? `预计持续 ${Math.max(10, Math.round((band.stopRemainMin - band.remainMin) / 5) * 5)} 分钟`
         : band.fxClock
           ? `预计 ${band.fxClock} 抵达`
-          : '出门记得带伞';
+          : defaultTip;
     return {
       text: `${startPart} · ${durPart}`,
       isInstantRain: true,
@@ -206,6 +218,7 @@ function resolveDay40Highlight(bundle: WeatherBundle): {
   const maxTemp = Math.round(stats40.maxDay?.tmax ?? bundle.daily16[0]?.tmax ?? bundle.current.temp);
   const minTemp = Math.round(stats40.minDay?.tmin ?? bundle.daily16[0]?.tmin ?? bundle.current.temp);
   const rangeStr = `${maxTemp}° / ${minTemp}°`;
+  const precipSummary = resolve40dPrecipSummary(daily40, stats40);
 
   let rainStartIdx = -1;
   let rainEndIdx = -1;
@@ -218,8 +231,8 @@ function resolveDay40Highlight(bundle: WeatherBundle): {
     }
     const isOngoingOrImminent = idx >= 0 && idx <= 2;
     const prefix = isOngoingOrImminent
-      ? `连续下雨 ${stats40.longestRain.length} 天`
-      : `最长连雨 ${stats40.longestRain.length} 天`;
+      ? precipSummary.streakOngoingLabel
+      : precipSummary.streakLongestLabel;
     return {
       rightLabel: `${prefix} · ${rangeStr}`,
       rainStartIdx,
@@ -229,7 +242,7 @@ function resolveDay40Highlight(bundle: WeatherBundle): {
 
   if (stats40.rainDays > 0) {
     return {
-      rightLabel: `共 ${stats40.rainDays} 天有雨 · ${rangeStr}`,
+      rightLabel: `${precipSummary.totalDaysShareLabel} · ${rangeStr}`,
       rainStartIdx,
       rainEndIdx,
     };
@@ -327,8 +340,8 @@ export async function renderShareCard(
   const nowMs = options.nowMs ?? Date.now();
 
   const { current, aqi, daily40, stats40, location } = bundle;
-  const atm = resolveAtmosphere(current.code, current.isDay, current.windSpeed, options.cityIndex);
-  const wmo = getWmoInfo(current.code);
+  const atm = resolveAtmosphere(current.code, current.isDay, current.windSpeed, options.cityIndex, current.wxKey);
+  const wmo = getWeatherInfo(current.code, current.wxKey);
   const locationLabel = formatPrivacyLocationName(location, options.privacyDistrictOnly);
 
   const base = import.meta.env.BASE_URL || './';

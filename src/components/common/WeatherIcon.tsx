@@ -1,7 +1,9 @@
-import { getWmoInfo } from '../../constants/weather';
+import { getWeatherInfo } from '../../constants/weather';
+import type { WxKey } from '../../types/weather';
 
 interface WeatherIconProps {
   code: number;
+  wxKey?: WxKey;
   isNight?: boolean;
   size?: number;
   className?: string;
@@ -10,16 +12,71 @@ interface WeatherIconProps {
 
 /**
  * 东方雅致活态 SVG 天气图标：
- * 太阳光芒慢旋、云朵轻浮、青瓷雨滴交错下落、雪花摇曳飘飞、弯月星芒呼吸
+ * 太阳光芒慢旋、云朵轻浮、青瓷雨滴交错下落、雪花摇曳飘飞、雨夹雪雨雪并落、沙尘霾雾分明、弯月星芒呼吸
  */
 export function WeatherIcon({
   code,
+  wxKey,
   isNight = false,
   size = 24,
   className = '',
   animated = false,
 }: WeatherIconProps) {
-  const { kind } = getWmoInfo(code);
+  const { kind } = getWeatherInfo(code, wxKey);
+
+  if (wxKey === 'sleet') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 32 32" className={className} aria-hidden="true">
+        <path
+          d="M9.4 19.8h13.2a4.3 4.3 0 0 0 .5-8.56 5.9 5.9 0 0 0-11.4-1.3A4.6 4.6 0 0 0 9.4 19.8Z"
+          fill="#C6D7E2"
+          stroke="#96B2C4"
+          strokeWidth="1.1"
+        />
+        <line
+          x1="12.2"
+          y1="22"
+          x2="11"
+          y2="26.2"
+          stroke="#3F83A0"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          className={animated ? 'wx-rain-1' : ''}
+        />
+        <circle cx="16.5" cy="24.8" r="1.5" fill="#5B95B2" className={animated ? 'wx-snow-2' : ''} />
+        <line
+          x1="21.2"
+          y1="22"
+          x2="20"
+          y2="26"
+          stroke="#3F83A0"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          className={animated ? 'wx-rain-2' : ''}
+        />
+      </svg>
+    );
+  }
+
+  if (wxKey === 'dust' || wxKey === 'sandstorm' || wxKey === 'haze') {
+    const strokeTone = wxKey === 'haze' ? '#A79E8E' : '#C49558';
+    const fillTone = wxKey === 'haze' ? '#D6D1C6' : '#E5CFAF';
+    return (
+      <svg width={size} height={size} viewBox="0 0 32 32" className={className} aria-hidden="true">
+        <path
+          d="M9.5 22.2h13a4.6 4.6 0 0 0 .5-9.17 6.2 6.2 0 0 0-12-1.33 4.9 4.9 0 0 0-1.5 10.5Z"
+          fill={fillTone}
+          stroke={strokeTone}
+          strokeWidth="1.1"
+          className={animated ? 'wx-float' : ''}
+        />
+        <g stroke={strokeTone} strokeWidth="1.6" strokeLinecap="round" className={animated ? 'wx-float' : ''}>
+          <line x1="7.8" y1="25.6" x2="22.5" y2="25.6" />
+          <line x1="10.8" y1="28.4" x2="24.2" y2="28.4" />
+        </g>
+      </svg>
+    );
+  }
 
   if (kind === 'sun') {
     if (isNight) {

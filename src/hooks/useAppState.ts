@@ -149,8 +149,8 @@ export function buildCityPlaceholderBundle(city: CityLocation, snap?: CitySnapsh
   const base = buildFallbackBundle(city);
   if (!snap) return base;
   const nextDaily16 = base.daily16.map((d, idx) => {
-    if (idx === 0) return { ...d, tmax: snap.tmax, tmin: snap.tmin, code: snap.todayCode };
-    if (idx === 1) return { ...d, tmax: snap.tomTmax, tmin: snap.tomTmin, code: snap.tomCode };
+    if (idx === 0) return { ...d, tmax: snap.tmax, tmin: snap.tmin, code: snap.todayCode, wxKey: snap.todayWxKey };
+    if (idx === 1) return { ...d, tmax: snap.tomTmax, tmin: snap.tomTmin, code: snap.tomCode, wxKey: snap.tomWxKey };
     return d;
   });
   return {
@@ -323,12 +323,15 @@ export function useAppState() {
                   tmax: Math.round(d0?.tmax ?? data.current.temp),
                   tmin: Math.round(d0?.tmin ?? data.current.temp),
                   code: data.current.code,
+                  wxKey: data.current.wxKey,
                   isDay: data.current.isDay,
                   windSpeed: Math.round(data.current.windSpeed),
                   windDir: Math.round(data.current.windDir),
                   humidity: Math.round(data.current.humidity),
                   todayCode: d0?.code ?? data.current.code,
+                  todayWxKey: d0?.wxKey,
                   tomCode: d1?.code ?? data.current.code,
+                  tomWxKey: d1?.wxKey,
                   tomTmax: Math.round(d1?.tmax ?? data.current.temp),
                   tomTmin: Math.round(d1?.tmin ?? data.current.temp),
                   updatedAt: data.updatedAt || Date.now(),
@@ -451,12 +454,15 @@ export function useAppState() {
             tmax: Math.round(d0?.tmax ?? data.current.temp),
             tmin: Math.round(d0?.tmin ?? data.current.temp),
             code: data.current.code,
+            wxKey: data.current.wxKey,
             isDay: data.current.isDay,
             windSpeed: Math.round(data.current.windSpeed),
             windDir: Math.round(data.current.windDir),
             humidity: Math.round(data.current.humidity),
             todayCode: d0?.code ?? data.current.code,
+            todayWxKey: d0?.wxKey,
             tomCode: d1?.code ?? data.current.code,
+            tomWxKey: d1?.wxKey,
             tomTmax: Math.round(d1?.tmax ?? data.current.temp),
             tomTmin: Math.round(d1?.tmin ?? data.current.temp),
             updatedAt: data.updatedAt || Date.now(),

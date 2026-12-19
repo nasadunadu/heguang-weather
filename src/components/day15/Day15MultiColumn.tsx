@@ -1,6 +1,6 @@
-import { Umbrella } from 'lucide-react';
+import { Snowflake, Umbrella } from 'lucide-react';
 import { useId } from 'react';
-import { getWmoInfo } from '../../constants/weather';
+import { getPrecipPhase, getWeatherInfo } from '../../constants/weather';
 import type { DailyForecast } from '../../types/weather';
 import {
   aqiTagFromValue,
@@ -120,7 +120,7 @@ export function Day15MultiColumn({
         <div className="relative flex pt-3 pb-1">
           {columns.map((col) => {
             const fp = formatDateParts(col.item.date);
-            const wmo = getWmoInfo(col.item.code);
+            const wmo = getWeatherInfo(col.item.code, col.item.wxKey);
             const isToday = !col.isYesterday && col.item.date === todayYmd;
             const dayLabel = col.isYesterday ? '昨天' : getRelativeDayLabel(col.item.date, timezone);
             const isSel = col.item.date === selectedDate;
@@ -230,13 +230,13 @@ export function Day15MultiColumn({
                   className="pointer-events-none absolute left-1/2 -translate-x-1/2 -translate-y-1/2"
                   style={{ top: `${highPts[idx].y}px` }}
                 >
-                  <WeatherIcon code={col.item.code} size={24} />
+                  <WeatherIcon code={col.item.code} wxKey={col.item.wxKey} size={24} />
                 </span>
                 <span
                   className="pointer-events-none absolute left-1/2 -translate-x-1/2 -translate-y-1/2"
                   style={{ top: `${lowPts[idx].y}px` }}
                 >
-                  <WeatherIcon code={col.item.nightCode} isNight size={22} />
+                  <WeatherIcon code={col.item.nightCode} wxKey={col.item.nightWxKey} isNight size={22} />
                 </span>
               </button>
             ))}
@@ -285,7 +285,14 @@ export function Day15MultiColumn({
           {columns.map((col) => {
             const prob = col.item.prob;
             const showRain = prob >= 25 || col.item.precip >= 0.5;
-            const nightWmo = getWmoInfo(col.item.nightCode);
+            const dayPhase = getPrecipPhase(
+              col.item.code,
+              col.item.wxKey,
+              (col.item.tmax + col.item.tmin) / 2
+            );
+            const isSnowCol =
+              dayPhase === 'snow' || dayPhase === 'sleet' || dayPhase === 'freezing_rain';
+            const nightWmo = getWeatherInfo(col.item.nightCode, col.item.nightWxKey);
             const windDir = windDirToZh(col.item.windDir);
             const windLv = windSpeedToLevel(col.item.windMax);
             const aqiTag = aqiTagFromValue(col.item.aqiEstimate);
@@ -309,7 +316,11 @@ export function Day15MultiColumn({
                 <div className="flex h-[20px] items-center justify-center">
                   {showRain ? (
                     <span className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[#2d7ea4]">
-                      <Umbrella className="h-3.5 w-3.5" aria-hidden="true" />
+                      {isSnowCol ? (
+                        <Snowflake className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Umbrella className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
                       {prob}%
                     </span>
                   ) : null}

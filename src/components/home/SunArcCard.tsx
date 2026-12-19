@@ -3,38 +3,25 @@ import { motion } from 'motion/react';
 import type { SunGlowForecast } from '../../services/sunGlowEngine';
 import type { CurrentWeather, DailyForecast } from '../../types/weather';
 import { windDirToZh, windSpeedToLevel } from '../../utils/format';
+import { computeSunArcStatus } from '../../utils/presentationLogic';
 
 interface SunArcCardProps {
   today: DailyForecast;
   current: CurrentWeather;
   sunGlow: SunGlowForecast;
+  timezone?: string;
   onGoScenic: () => void;
-}
-
-function parseMinutes(hhmm: string): number {
-  const [h, m] = hhmm.split(':').map(Number);
-  return (h || 0) * 60 + (m || 0);
 }
 
 /**
  * 首页轻雅「日照轨迹 + 风向气压」微动效卡（底部附极简直达「观景」朝晚霞/火烧云入口）
  */
-export function SunArcCard({ today, current, sunGlow, onGoScenic }: SunArcCardProps) {
-  const riseMin = parseMinutes(today.sunrise);
-  const setMin = parseMinutes(today.sunset);
-  const now = new Date();
-  const nowMin = now.getHours() * 60 + now.getMinutes();
-
-  const totalDaylight = Math.max(1, setMin - riseMin);
-  const progress = Math.max(0, Math.min(1, (nowMin - riseMin) / totalDaylight));
-  const isSunUp = nowMin >= riseMin && nowMin <= setMin;
-
-  const remainMin = isSunUp ? setMin - nowMin : 0;
-  const remainLabel = isSunUp
-    ? `剩${Math.floor(remainMin / 60)}时${remainMin % 60}分`
-    : nowMin < riseMin
-      ? `距日出${Math.floor((riseMin - nowMin) / 60)}时`
-      : '已日落';
+export function SunArcCard({ today, current, sunGlow, timezone, onGoScenic }: SunArcCardProps) {
+  const { progress, isSunUp, remainLabel } = computeSunArcStatus({
+    sunrise: today.sunrise,
+    sunset: today.sunset,
+    timezone,
+  });
 
   const cx = 110;
   const cy = 84;

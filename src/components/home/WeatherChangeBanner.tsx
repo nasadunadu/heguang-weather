@@ -57,7 +57,7 @@ export function WeatherChangeBanner({
             darkBadge: 'bg-[#E37A46]/85 text-white',
           }
         : {
-            icon: CloudRain,
+            icon: current.alertTag.includes('雪') ? Snowflake : CloudRain,
             dot: 'bg-[#1E88E5]',
             badgeBg: isTomorrow ? 'bg-[#1976D2] text-white' : 'bg-[#1E88E5]/15 text-[#13599E]',
             iconWrap: 'bg-[#1E88E5] text-white',

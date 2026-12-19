@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchLastYearPeriod, type HistoricalDayPoint } from '../../services/historicalApi';
 import type { Daily40Point, WeatherBundle } from '../../types/weather';
 import { formatDateParts } from '../../utils/format';
+import { buildDay40CoolingDateSet } from '../../utils/presentationLogic';
 import { BrandHeader } from '../common/BrandHeader';
 import { WeatherIcon } from '../common/WeatherIcon';
 import { Day40Chart, isRainDay40 } from './Day40Chart';
@@ -71,17 +72,10 @@ export function Day40View({
   const safeIdx = Math.max(0, Math.min(daily40.length - 1, selectedIdx));
   const selDay = daily40[safeIdx] || daily40[0];
 
-  const coolingDateSet = useMemo(() => {
-    const s = new Set<string>();
-    for (let i = 1; i < daily40.length; i++) {
-      const dropMax = daily40[i - 1].tmax - daily40[i].tmax;
-      const dropMean = daily40[i - 1].tmean - daily40[i].tmean;
-      if (dropMax >= 4.2 || dropMean >= 3.6) {
-        s.add(daily40[i].date);
-      }
-    }
-    return s;
-  }, [daily40]);
+  const coolingDateSet = useMemo(
+    () => buildDay40CoolingDateSet(daily40, stats40.coolingEvents),
+    [daily40, stats40.coolingEvents]
+  );
 
   const firstRainIdx = useMemo(() => daily40.findIndex(isRainDay40), [daily40]);
 
@@ -208,7 +202,7 @@ export function Day40View({
     const first = formatDateParts(rainy[0].date).mdDot;
     const last = formatDateParts(rainy[rainy.length - 1].date).mdDot;
     if (rainy.length === 1) return `降水集中在 ${first}`;
-    return `降雨分布 ${first}–${last}`;
+    return `降水分布 ${first}–${last}`;
   }, [daily40]);
 
   const selectedHist = selectedHistDate ? historicalMap[selectedHistDate] : null;
@@ -431,7 +425,7 @@ export function Day40View({
                       </span>
 
                       <div className="mt-1 flex h-[24px] items-center justify-center">
-                        <WeatherIcon code={d.code} size={24} />
+                        <WeatherIcon code={d.code} wxKey={d.wxKey} size={24} />
                       </div>
                     </button>
                   );

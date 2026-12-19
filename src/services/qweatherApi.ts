@@ -72,7 +72,24 @@ export function inChinaBounds(lat: number, lon: number): boolean {
   return lat >= 15 && lat <= 55 && lon >= 72 && lon <= 137;
 }
 
-function buildCnAqiFromRaw(raw: {
+export function aqiDescFromLevel(level: AirQuality['level']): string {
+  switch (level) {
+    case '优':
+      return '空气清透，适宜开窗与户外慢跑';
+    case '良':
+      return '空气良好，极少数敏感人群适度减少久留';
+    case '轻度':
+      return '轻度污染，儿童及呼吸道敏感者减少户外剧烈活动';
+    case '中度':
+      return '中度污染，建议减少高强度户外停留';
+    case '重度':
+      return '重度污染，外出建议佩戴防护口罩并关闭门窗';
+    default:
+      return '严重污染，尽量留在室内并开启空气净化';
+  }
+}
+
+export function buildCnAqiFromRaw(raw: {
   cnAqi?: number;
   pm25?: number | null;
   pm10?: number | null;
@@ -86,26 +103,27 @@ function buildCnAqiFromRaw(raw: {
   const no2 = typeof raw.no2 === 'number' && Number.isFinite(raw.no2) ? raw.no2 : 16;
   const cn = computeCnAqi(pm25, pm10, ozone, no2);
   const exactAqi = Math.round(Number(raw.cnAqi));
+  const finalAqi = exactAqi > 0 ? exactAqi : cn.cnAqi;
   const level: AirQuality['level'] =
-    exactAqi <= 50
+    finalAqi <= 50
       ? '优'
-      : exactAqi <= 100
+      : finalAqi <= 100
         ? '良'
-        : exactAqi <= 150
+        : finalAqi <= 150
           ? '轻度'
-          : exactAqi <= 200
+          : finalAqi <= 200
             ? '中度'
-            : exactAqi <= 300
+            : finalAqi <= 300
               ? '重度'
               : '严重';
   const colorKey: AirQuality['colorKey'] =
-    exactAqi <= 50 ? 'jade' : exactAqi <= 100 ? 'ochre' : exactAqi <= 150 ? 'amber' : 'rose';
+    finalAqi <= 50 ? 'jade' : finalAqi <= 100 ? 'ochre' : finalAqi <= 150 ? 'amber' : 'rose';
   return {
-    cnAqi: exactAqi > 0 ? exactAqi : cn.cnAqi,
-    usAqi: exactAqi > 0 ? exactAqi : cn.cnAqi,
+    cnAqi: finalAqi,
+    usAqi: finalAqi,
     level,
     colorKey,
-    desc: cn.desc,
+    desc: aqiDescFromLevel(level),
     pm25: +pm25.toFixed(1),
     pm10: +pm10.toFixed(1),
     ozone: Math.round(ozone),

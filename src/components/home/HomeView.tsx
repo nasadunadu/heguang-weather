@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveAtmosphere } from '../../constants/atmosphere';
-import { getWmoInfo } from '../../constants/weather';
+import { getWeatherInfo } from '../../constants/weather';
 import { computeSunGlowForecast } from '../../services/sunGlowEngine';
 import { detectImpendingRain, detectUpcomingWeatherChanges } from '../../services/weatherEvents';
 import type { CityLocation, WeatherBundle } from '../../types/weather';
@@ -19,6 +19,10 @@ import {
   windDirToZh,
   windSpeedToLevel,
 } from '../../utils/format';
+import {
+  computeHomeFloatingBanners,
+  resolve40dPrecipSummary,
+} from '../../utils/presentationLogic';
 import { HeroWeatherEmblem } from '../common/HeroWeatherEmblem';
 import { WeatherAtmosphereCanvas } from '../common/WeatherAtmosphereCanvas';
 import { WeatherIcon } from '../common/WeatherIcon';
@@ -77,10 +81,10 @@ export const HomeView = memo(function HomeView({
   const { location, current, aqi, daily16, hourly48, yesterday, daily40, stats40, minutelyRain, alerts } = bundle;
   const today = daily16[0];
   const tomorrow = daily16[1] || today;
-  const curWmo = getWmoInfo(current.code);
-  const todayWmo = getWmoInfo(today.code);
-  const tomWmo = getWmoInfo(tomorrow.code);
-  const atm = resolveAtmosphere(current.code, current.isDay, current.windSpeed, cityIndex);
+  const curWmo = getWeatherInfo(current.code, current.wxKey);
+  const todayWmo = getWeatherInfo(today.code, today.wxKey);
+  const tomWmo = getWeatherInfo(tomorrow.code, tomorrow.wxKey);
+  const atm = resolveAtmosphere(current.code, current.isDay, current.windSpeed, cityIndex, current.wxKey);
 
   const [activeHourIdx, setActiveHourIdx] = useState<number>(0);
   const [hourlyFocusTrigger, setHourlyFocusTrigger] = useState<number>(0);
@@ -161,10 +165,19 @@ export const HomeView = memo(function HomeView({
 
   const isVisibleSlide = isActive || isNearby;
   const isPendingLive = !bundle.isLive && loading;
-  const showRainBanner = Boolean(!isPendingLive && isVisibleSlide && impendingRain && rainNoticeKey !== rainBannerDismissKey);
-  const showSunBanner = Boolean(!isPendingLive && isVisibleSlide && sunGlow.heroAlert && sunNoticeKey !== sunBannerDismissKey);
-  // 首屏悬浮槽严格最多同屏 2 条通知（降雨 / 火烧云晚霞优先），绝不堆叠挤压顶部图腾
-  const showChangeBanner = !isPendingLive && !(showRainBanner && showSunBanner);
+  const { showChangeBanner } = computeHomeFloatingBanners({
+    isPendingLive,
+    isVisibleSlide,
+    hasImpendingRain: Boolean(impendingRain),
+    isRainDismissed: Boolean(rainNoticeKey && rainBannerDismissKey === rainNoticeKey),
+    showSunGlowSetting: showSunGlowBanner,
+    hasSunHeroAlert: Boolean(sunGlow.heroAlert),
+    isSunDismissed: Boolean(sunNoticeKey && sunBannerDismissKey === sunNoticeKey),
+  });
+  const precip40Summary = useMemo(
+    () => resolve40dPrecipSummary(daily40, stats40),
+    [daily40, stats40]
+  );
 
   const selectedHour = hourly48[activeHourIdx] || hourly48[0];
 
@@ -327,6 +340,7 @@ export const HomeView = memo(function HomeView({
             {isVisibleSlide && (
               <WeatherAtmosphereCanvas
                 code={current.code}
+                wxKey={current.wxKey}
                 isDay={current.isDay}
                 windSpeed={current.windSpeed}
                 precip={current.precip}
@@ -348,6 +362,7 @@ export const HomeView = memo(function HomeView({
         >
           <HeroWeatherEmblem
             code={current.code}
+            wxKey={current.wxKey}
             isDay={current.isDay}
             windSpeed={current.windSpeed}
             size={112}
@@ -480,7 +495,7 @@ export const HomeView = memo(function HomeView({
                 {getRelativeDayLabel(today.date, bundle.timezone)}
               </span>
               <span className="flex min-w-0 items-center gap-1 text-[15px] font-medium text-[var(--ink-secondary)]">
-                <WeatherIcon code={today.code} size={20} />
+                <WeatherIcon code={today.code} wxKey={today.wxKey} size={20} />
                 <span className="truncate">{todayWmo.shortText}</span>
               </span>
             </div>
@@ -506,7 +521,7 @@ export const HomeView = memo(function HomeView({
                 {getRelativeDayLabel(tomorrow.date, bundle.timezone)}
               </span>
               <span className="flex min-w-0 items-center gap-1 text-[15px] font-medium text-[var(--ink-secondary)]">
-                <WeatherIcon code={tomorrow.code} size={20} />
+                <WeatherIcon code={tomorrow.code} wxKey={tomorrow.wxKey} size={20} />
                 <span className="truncate">{tomWmo.shortText}</span>
               </span>
             </div>
@@ -561,7 +576,7 @@ export const HomeView = memo(function HomeView({
               <h2 className="shrink-0 text-[17.5px] font-semibold text-[var(--ink-primary)]">24小时预报</h2>
               {selectedHour && (
                 <span className="truncate rounded-full bg-[var(--bg-card-soft)] px-2.5 py-0.5 text-[13px] font-medium text-[var(--ink-secondary)]">
-                  {selectedHour.hourLabel} · {Math.round(selectedHour.temp)}° · {getWmoInfo(selectedHour.code).shortText}
+                  {selectedHour.hourLabel} · {Math.round(selectedHour.temp)}° · {getWeatherInfo(selectedHour.code, selectedHour.wxKey).shortText}
                 </span>
               )}
             </div>
@@ -642,7 +657,7 @@ export const HomeView = memo(function HomeView({
           <div className="mb-2.5 flex items-center gap-2">
             <span className="h-4 w-1 shrink-0 rounded-full bg-[var(--accent-celadon)]" aria-hidden="true" />
             <h2 className="truncate text-[17px] font-semibold tracking-tight text-[var(--ink-primary)]">
-              未来40天 · {stats40.coolingCount}次降温 · {stats40.rainDays}天雨
+              未来40天 · {stats40.coolingCount}次降温 · {precip40Summary.homeDaysLabel}
             </h2>
           </div>
 
@@ -674,7 +689,13 @@ export const HomeView = memo(function HomeView({
         </section>
 
         {/* 模块 E：日照动态弧线 + 风向罗盘（轻入口直达第 4 Tab 观景志） */}
-        <SunArcCard today={today} current={current} sunGlow={sunGlow} onGoScenic={onGoScenic} />
+        <SunArcCard
+          today={today}
+          current={current}
+          sunGlow={sunGlow}
+          timezone={bundle.timezone}
+          onGoScenic={onGoScenic}
+        />
 
         {/* 模块 F：和光四时锦囊 */}
         <LifestyleCard bundle={bundle} />

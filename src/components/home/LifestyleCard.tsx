@@ -1,11 +1,14 @@
 import { motion } from 'motion/react';
 import type { WeatherBundle } from '../../types/weather';
+import {
+  evaluateLifestyleIndices,
+  type DressKind,
+  type GearArtMode,
+} from '../../utils/presentationLogic';
 
 interface LifestyleCardProps {
   bundle: WeatherBundle;
 }
-
-type DressKind = 'down' | 'tee' | 'layer' | 'jacket';
 
 /** 宋韵淡彩微插画 · 穿衣（按真实气温切换羽绒服/薄外套叠穿/夹克/短袖） */
 function DressArt({ kind }: { kind: DressKind }) {
@@ -78,9 +81,22 @@ function DressArt({ kind }: { kind: DressKind }) {
   );
 }
 
-/** 宋韵淡彩微插画 · 雨具（有雨撑青瓷伞+细雨 / 无雨收拢晴伞+暖阳） */
-function UmbrellaArt({ rainy }: { rainy: boolean }) {
-  if (rainy) {
+/** 宋韵淡彩微插画 · 出行防护（冰雪天冰晶防护 / 有雨撑青瓷伞+细雨 / 无雨收拢晴伞+暖阳） */
+function UmbrellaArt({ mode }: { mode: GearArtMode }) {
+  if (mode === 'snow') {
+    return (
+      <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
+        <circle cx="36" cy="34" r="22" fill="#DCECF5" fillOpacity="0.82" />
+        <path d="M13 33C15 21 24 15 34 15C44 15 53 21 55 33H13Z" fill="#467C9A" fillOpacity="0.9" />
+        <path d="M24 33C25 22 29 16 34 15C39 16 43 22 44 33" stroke="#EFF7FC" strokeOpacity="0.65" strokeWidth="1.2" />
+        <path d="M34 12V45C34 48.5 31.5 50 29 50C27 50 25.8 48.8 25.8 47" stroke="#8C623E" strokeWidth="2.2" strokeLinecap="round" />
+        <circle cx="19" cy="42" r="2" fill="#639BBA" />
+        <circle cx="44" cy="41" r="2" fill="#639BBA" />
+        <circle cx="51" cy="45" r="1.7" fill="#639BBA" />
+      </svg>
+    );
+  }
+  if (mode === 'rain') {
     return (
       <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
         <circle cx="36" cy="34" r="22" fill="#DCECF1" fillOpacity="0.75" />
@@ -179,28 +195,20 @@ export function LifestyleCard({ bundle }: LifestyleCardProps) {
   const today = daily16[0];
   const tomorrow = daily16[1] || today;
 
-  const dress: { kind: DressKind; label: string } =
-    today.tmin <= 4
-      ? { kind: 'down', label: '穿羽绒服' }
-      : today.tmax >= 26
-        ? { kind: 'tee', label: '短袖防晒' }
-        : today.tmax >= 20
-          ? { kind: 'layer', label: '薄外套叠穿' }
-          : { kind: 'jacket', label: '加件外套' };
-
-  const isRainy = today.prob >= 30 || today.precip >= 1.0;
-  const umbrellaLabel =
-    today.prob >= 55 || today.precip >= 1.0
-      ? '记得带伞'
-      : today.prob >= 30
-        ? '备把折伞'
-        : '免带伞';
-
-  const isGoodDry = today.precip < 0.5 && tomorrow.precip < 0.5 && today.prob < 35;
-  const dryLabel = isGoodDry ? '宜晾晒' : '不宜晾晒';
-
-  const isGoodOutdoor = aqi.cnAqi <= 100 && today.precip < 2 && current.windSpeed < 28;
-  const sportLabel = isGoodOutdoor ? '宜户外运动' : '宜室内运动';
+  const {
+    dress,
+    gearMode,
+    umbrellaLabel,
+    isGoodDry,
+    dryLabel,
+    isGoodOutdoor,
+    sportLabel,
+  } = evaluateLifestyleIndices({
+    current,
+    aqi,
+    today,
+    tomorrow,
+  });
 
   const items = [
     {
@@ -213,7 +221,7 @@ export function LifestyleCard({ bundle }: LifestyleCardProps) {
       key: 'umbrella',
       label: umbrellaLabel,
       bg: 'bg-gradient-to-br from-[#F3F8FA] to-[#E7F1F5] border-[#DAE7EC]',
-      art: <UmbrellaArt rainy={isRainy} />,
+      art: <UmbrellaArt mode={gearMode} />,
     },
     {
       key: 'dry',

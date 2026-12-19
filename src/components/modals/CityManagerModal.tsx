@@ -41,7 +41,7 @@ function getCardBackdrop(snap?: CitySnapshot): { src: string; dark: boolean } {
   const base = import.meta.env.BASE_URL || './';
   if (!snap) return { src: `${base}scenes/scene-sunny.jpg`, dark: false };
   if (!snap.isDay) return { src: `${base}scenes/scene-night.jpg`, dark: true };
-  const info = getWmoInfo(snap.code);
+  const info = getWmoInfo(snap.code, snap.wxKey);
   if (info.scene === 'rainy') return { src: `${base}scenes/scene-rainy.jpg`, dark: false };
   return { src: `${base}scenes/scene-sunny.jpg`, dark: false };
 }
@@ -214,7 +214,7 @@ export function CityManagerModal({
               const isAct = c.id === activeCityId;
               const snap = snapshots[c.id];
               const bg = getCardBackdrop(snap);
-              const wmo = snap ? getWmoInfo(snap.code) : null;
+              const wmo = snap ? getWmoInfo(snap.code, snap.wxKey) : null;
 
               return (
                 <motion.div

@@ -311,7 +311,12 @@ export function CityDrawer({
                                 {tempView.displayText}
                               </span>
                               {tempView.code !== null && (
-                                <WeatherIcon code={tempView.code} isNight={!tempView.isDay} size={24} />
+                                <WeatherIcon
+                                  code={tempView.code}
+                                  wxKey={tempView.wxKey}
+                                  isNight={!tempView.isDay}
+                                  size={24}
+                                />
                               )}
                             </div>
                           )}

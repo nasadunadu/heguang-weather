@@ -33,6 +33,8 @@ const atmosphereConstants = await loadCompiledService('constants/atmosphere.js')
 const weatherEvents = await loadCompiledService('services/weatherEvents.js');
 const fusionEngine = await loadCompiledService('services/fusionEngine.js');
 const weatherApi = await loadCompiledService('services/weatherApi.js');
+const qweatherApi = await loadCompiledService('services/qweatherApi.js');
+const presentationLogic = await loadCompiledService('utils/presentationLogic.js');
 
 function makeHourlyPoint(idxOffsetHours, overrides = {}) {
   const ts = NOW_UTC + idxOffsetHours * HOUR_MS;
@@ -786,4 +788,171 @@ test('契约靶标 7: 备源通道实况温度超当日高低界自动托底封�
   } finally {
     await harness.close();
   }
+});
+
+test('表现层契约 8: 四十天日历降温角标与 stats40 同源，且曲线降温标注降幅与终点同序列零算术矛盾', () => {
+  const days = Array.from({ length: 20 }, (_, idx) => {
+    const isPeak = idx === 2;
+    const isTrough = idx === 5;
+    const tmax = isPeak ? 22 : isTrough ? 11 : 16;
+    const tmin = isPeak ? 10 : isTrough ? 9 : 8;
+    const tmean = +((tmax + tmin) / 2).toFixed(1);
+    return {
+      date: bjYmd(BASE_DAY_UTC + idx * DAY_MS),
+      dayIndex: idx + 1,
+      tier: idx < 16 ? 'deterministic' : 'seasonal',
+      tmax,
+      tmin,
+      tmean,
+      p10: tmin - 2,
+      p90: tmax + 2,
+      precip: idx === 3 || idx === 4 ? 5 : 0,
+      prob: idx === 3 || idx === 4 ? 75 : 10,
+      code: idx === 3 || idx === 4 ? 73 : 2,
+    };
+  });
+
+  // 当 coolingEvents 为空时，即使局部单日有波动，日历也绝不得私自标出紫色降温角标
+  const emptySet = presentationLogic.buildDay40CoolingDateSet(days, []);
+  assert.equal(emptySet.size, 0, '零降温过程时日历不得私自渲染紫色降温角标');
+
+  const eventSet = presentationLogic.buildDay40CoolingDateSet(days, [
+    {
+      startDate: days[3].date,
+      endDate: days[5].date,
+      startTemp: 22,
+      endTemp: 11,
+      drop: 11,
+    },
+  ]);
+  assert.equal(eventSet.has(days[3].date), true);
+  assert.equal(eventSet.has(days[4].date), true);
+  assert.equal(eventSet.has(days[5].date), true);
+  assert.equal(eventSet.has(days[1].date), false);
+
+  // 峰值 tmax=22/tmean=16 -> 谷值 tmax=11/tmean=10：均温跌幅为 6° 至 10°，绝不得标成「降11°→10°」
+  const callouts = presentationLogic.detectKeyDropCallouts(days, 2, 5);
+  assert.ok(callouts.length >= 1, '应生成核心降温节点标注');
+  assert.equal(callouts[0].label, '降6°→10°');
+  assert.equal(callouts[0].temp, 10);
+
+  // 全雪过程下 40 天与多源页统一输出连雪/天雪文案
+  const snowStats = {
+    maxDay: days[2],
+    minDay: days[5],
+    rainDays: 2,
+    coldDays: 0,
+    coolingEvents: [],
+    coolingCount: 0,
+    longestRain: { startDate: days[3].date, length: 2, totalMm: 10 },
+    longestDry: null,
+  };
+  const summary40 = presentationLogic.resolve40dPrecipSummary(days, snowStats);
+  assert.equal(summary40.homeDaysLabel, '2天雪');
+  assert.equal(summary40.streakShortLabel, '连雪 2 天');
+  assert.equal(summary40.totalDaysShareLabel, '共 2 天有雪');
+});
+
+test('表现层契约 9: 空气质量高污染缺子项时不输出清透慢跑文案，且首屏关闭晚霞开关不误吞变天横幅', () => {
+  const highPolluted = qweatherApi.buildCnAqiFromRaw({
+    cnAqi: 168,
+    pm25: null,
+    pm10: null,
+    ozone: null,
+    no2: null,
+  });
+  assert.ok(highPolluted);
+  assert.equal(highPolluted.level, '中度');
+  assert.equal(highPolluted.colorKey, 'rose');
+  assert.equal(
+    highPolluted.desc.includes('清透') || highPolluted.desc.includes('慢跑'),
+    false,
+    `高 AQI 缺分项浓度时严禁输出优级清透慢跑文案，实际=${highPolluted.desc}`
+  );
+  assert.ok(highPolluted.desc.includes('中度污染'));
+
+  // 关闭晚霞横幅开关时，即使晚霞引擎算出 heroAlert 且同时有临期降雨，变天横幅也必须正常展示
+  const slotsOff = presentationLogic.computeHomeFloatingBanners({
+    isPendingLive: false,
+    isVisibleSlide: true,
+    hasImpendingRain: true,
+    isRainDismissed: false,
+    showSunGlowSetting: false,
+    hasSunHeroAlert: true,
+    isSunDismissed: false,
+  });
+  assert.equal(slotsOff.showRainBanner, true);
+  assert.equal(slotsOff.showSunBanner, false);
+  assert.equal(slotsOff.showChangeBanner, true, '晚霞开关关闭时严禁占坑吞掉寒潮/变天横幅');
+
+  const slotsOn = presentationLogic.computeHomeFloatingBanners({
+    isPendingLive: false,
+    isVisibleSlide: true,
+    hasImpendingRain: true,
+    isRainDismissed: false,
+    showSunGlowSetting: true,
+    hasSunHeroAlert: true,
+    isSunDismissed: false,
+  });
+  assert.equal(slotsOn.showSunBanner, true);
+  assert.equal(slotsOn.showChangeBanner, false, '双高优悬浮条同显时严格封顶两条通知');
+});
+
+test('表现层契约 10: 日照弧线日出前不足一小时精确显示分钟且跨时区对齐，生活指数冰雪雾霾天严判室内与防滑', () => {
+  // 构造东八区清晨距日出 35 分钟场景
+  const preSunrise35m = new Date(BASE_DAY_UTC + 6 * HOUR_MS + 10 * MIN_MS);
+  const s35 = presentationLogic.computeSunArcStatus({
+    sunrise: hm(6, 45),
+    sunset: hm(17, 30),
+    timezone: 'Asia/Shanghai',
+    now: preSunrise35m,
+  });
+  assert.equal(s35.isSunUp, false);
+  assert.equal(s35.remainLabel, '距日出35分', '不足一小时严禁截断为距日出零时');
+
+  // 距日出 1 小时 25 分钟场景
+  const preSunrise85m = new Date(BASE_DAY_UTC + 5 * HOUR_MS + 20 * MIN_MS);
+  const s85 = presentationLogic.computeSunArcStatus({
+    sunrise: hm(6, 45),
+    sunset: hm(17, 30),
+    timezone: 'Asia/Shanghai',
+    now: preSunrise85m,
+  });
+  assert.equal(s85.remainLabel, '距日出1时25分');
+
+  // 同一 UTC 时刻在零时区已过日落，验证跨时区不再读本机时钟
+  const utcNight = presentationLogic.computeSunArcStatus({
+    sunrise: hm(6, 45),
+    sunset: hm(17, 30),
+    timezone: 'UTC',
+    now: preSunrise35m,
+  });
+  assert.equal(utcNight.remainLabel, '已日落');
+
+  // 生活指数：小雪 / 冻雨 / 沙尘暴 / 浓雾下必须切换防雪防冻提示并强制判宜室内运动
+  const snowLife = presentationLogic.evaluateLifestyleIndices({
+    current: { temp: -1, windSpeed: 10, precip: 0.4, code: 71 },
+    aqi: { cnAqi: 30 },
+    today: { tmax: 1, tmin: -4, prob: 70, precip: 1.5, code: 71 },
+  });
+  assert.equal(snowLife.gearMode, 'snow');
+  assert.equal(snowLife.umbrellaLabel, '防雪防滑');
+  assert.equal(snowLife.isGoodOutdoor, false);
+  assert.equal(snowLife.sportLabel, '宜室内运动');
+
+  const freezeLife = presentationLogic.evaluateLifestyleIndices({
+    current: { temp: -1, windSpeed: 8, precip: 0.2, code: 66 },
+    aqi: { cnAqi: 28 },
+    today: { tmax: 0, tmin: -3, prob: 65, precip: 1.2, code: 66 },
+  });
+  assert.equal(freezeLife.umbrellaLabel, '防冻防滑');
+  assert.equal(freezeLife.sportLabel, '宜室内运动');
+
+  const sandLife = presentationLogic.evaluateLifestyleIndices({
+    current: { temp: 14, windSpeed: 18, precip: 0, code: 45, wxKey: 'sandstorm' },
+    aqi: { cnAqi: 85 },
+    today: { tmax: 16, tmin: 5, prob: 0, precip: 0, code: 45, wxKey: 'sandstorm' },
+  });
+  assert.equal(sandLife.isGoodOutdoor, false);
+  assert.equal(sandLife.sportLabel, '宜室内运动');
 });

@@ -107,10 +107,10 @@ export function DailyHeroCard({
 
         {dayWeather && (
           <div className="flex shrink-0 items-center gap-1.5 rounded-2xl bg-[#faf8f3] px-2.5 py-1.5 ring-1 ring-[#ede7db]">
-            <WeatherIcon code={dayWeather.code} className="h-4 w-4" />
+            <WeatherIcon code={dayWeather.code} wxKey={dayWeather.wxKey} className="h-4 w-4" />
             <div className="text-right leading-tight">
               <div className="text-[12.5px] font-bold text-[#1c2e3a]">
-                {getWmoInfo(dayWeather.code).shortText}
+                {getWmoInfo(dayWeather.code, dayWeather.wxKey).shortText}
               </div>
               <div className="text-[11.5px] font-semibold tabular-nums text-[#2a6478]">
                 {Math.round(dayWeather.tmin)}°~{Math.round(dayWeather.tmax)}°

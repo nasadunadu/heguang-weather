@@ -113,8 +113,10 @@ public final class WidgetUpdater {
             rv.setTextColor(R.id.widget_high_low, mutedInk);
 
             if (snap.rainNotice != null && !snap.rainNotice.trim().isEmpty()) {
+                String noticeTrimmed = snap.rainNotice.trim();
+                String prefix = resolveNoticeIconPrefix(snap.code, snap.wxKey, noticeTrimmed);
                 rv.setViewVisibility(R.id.widget_rain_pill, View.VISIBLE);
-                rv.setTextViewText(R.id.widget_rain_pill, "⚡ " + snap.rainNotice.trim());
+                rv.setTextViewText(R.id.widget_rain_pill, prefix + noticeTrimmed);
                 rv.setViewVisibility(R.id.widget_high_low, View.GONE);
             } else {
                 rv.setViewVisibility(R.id.widget_rain_pill, View.GONE);
@@ -134,6 +136,7 @@ public final class WidgetUpdater {
                     rv.setTextColor(HOUR_TEMP_IDS[i], primaryInk);
                     Bitmap iconBmp = WidgetBitmapRenderer.renderWeatherIcon(
                         h.code,
+                        h.wxKey,
                         h.isDay,
                         !snap.isDarkText,
                         iconSizePx
@@ -175,6 +178,7 @@ public final class WidgetUpdater {
         );
         Bitmap mainIcon = WidgetBitmapRenderer.renderWeatherIcon(
             snap.code,
+            snap.wxKey,
             snap.isDay,
             !snap.isDarkText,
             Math.round(38 * density)
@@ -228,6 +232,23 @@ public final class WidgetUpdater {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
+    }
+
+    private static String resolveNoticeIconPrefix(int code, String wxKey, String notice) {
+        if (code >= 95 || "hail".equals(wxKey) || notice.contains("雷") || notice.contains("雹")) {
+            return "⚡ ";
+        }
+        if (
+            "sleet".equals(wxKey) ||
+            (code >= 71 && code <= 86) ||
+            code == 66 ||
+            code == 67 ||
+            notice.contains("雪") ||
+            notice.contains("冻")
+        ) {
+            return "❄ ";
+        }
+        return "☂ ";
     }
 
     private static String formatTime(long tsMs) {

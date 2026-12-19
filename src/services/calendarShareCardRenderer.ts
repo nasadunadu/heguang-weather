@@ -93,14 +93,14 @@ export async function renderCalendarShareCard(
   let lowTemp: number | null;
 
   if (isToday) {
-    const wmo = getWmoInfo(bundle.current.code);
+    const wmo = getWmoInfo(bundle.current.code, bundle.current.wxKey);
     mainTemp = Math.round(bundle.current.temp);
     weatherLabel = wmo.text;
     weatherMeta = `空气${bundle.aqi.level}`;
     highTemp = todayForecast ? Math.round(todayForecast.tmax) : null;
     lowTemp = todayForecast ? Math.round(todayForecast.tmin) : null;
   } else if (matchedDay) {
-    const wmo = getWmoInfo(matchedDay.code);
+    const wmo = getWmoInfo(matchedDay.code, matchedDay.wxKey);
     mainTemp = Math.round((matchedDay.tmax + matchedDay.tmin) / 2);
     weatherLabel = wmo.text;
     weatherMeta =
@@ -108,7 +108,7 @@ export async function renderCalendarShareCard(
     highTemp = Math.round(matchedDay.tmax);
     lowTemp = Math.round(matchedDay.tmin);
   } else {
-    const wmo = getWmoInfo(bundle.current.code);
+    const wmo = getWmoInfo(bundle.current.code, bundle.current.wxKey);
     mainTemp = Math.round(bundle.current.temp);
     weatherLabel = wmo.text;
     weatherMeta = '当前实况';

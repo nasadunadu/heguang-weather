@@ -1,7 +1,8 @@
-import { CloudRain, Droplets } from 'lucide-react';
+import { CloudRain, Droplets, Snowflake } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
-import { getWmoInfo } from '../../constants/weather';
+import { getWeatherInfo } from '../../constants/weather';
 import {
+  getHourlyPrecipTag,
   isHourlyRainPoint,
   type ImpendingRainNotice,
 } from '../../services/weatherEvents';
@@ -62,14 +63,17 @@ export function Hourly24Strip({
 
   const firstRainIdx = list.findIndex(isHourlyRainPoint);
   const firstRainHour = firstRainIdx >= 0 ? list[firstRainIdx] : null;
-  const firstRainWmo = firstRainHour ? getWmoInfo(firstRainHour.code) : null;
-  // 24小时卡片内的首雨条仅在「与 24h 曲线时间点一致」且满足高确定性门槛（>=80% 或 >=0.8mm/h 或命中顶部高置信提醒）时展示
+  const firstRainWmo = firstRainHour ? getWeatherInfo(firstRainHour.code, firstRainHour.wxKey) : null;
+  const firstRainTag = firstRainHour ? getHourlyPrecipTag(firstRainHour) : null;
+  // 24小时卡片内的首场降水条：
+  // - 若首格为「现在」(firstRainIdx === 0)，严格只认 detectImpendingRain 同源裁决 (alignedNotice)，杜绝零回波 residual 余雨态下蓝框与雷达卡互搏；
+  // - 若为未来整点 (firstRainIdx >= 1)，满足高确定性门槛（>=80% 或 >=0.8mm/h 或命中顶部高置信提醒）时展示。
   const alignedNotice =
     impendingRain && Math.abs(impendingRain.hourIndex - firstRainIdx) <= 1 ? impendingRain : null;
   const showStripRainBanner = Boolean(
     firstRainHour &&
       firstRainWmo &&
-      (alignedNotice || firstRainHour.prob >= 80 || firstRainHour.precip >= 0.8)
+      (alignedNotice || (firstRainIdx > 0 && (firstRainHour.prob >= 80 || firstRainHour.precip >= 0.8)))
   );
   const totalW = list.length * colW;
   const svgH = 92;
@@ -95,8 +99,8 @@ export function Hourly24Strip({
 
   return (
     <div>
-      {/* 未来 24 小时高确定性首次降雨醒目横幅提醒（与下方逐时曲线严格同口径） */}
-      {showStripRainBanner && firstRainHour && firstRainWmo && (
+      {/* 未来 24 小时高确定性首场降水醒目横幅提醒（与下方逐时曲线及雷达卡严格同口径） */}
+      {showStripRainBanner && firstRainHour && firstRainWmo && firstRainTag && (
         <button
           type="button"
           onClick={() => {
@@ -113,16 +117,26 @@ export function Hourly24Strip({
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1E88E5] text-white shadow-sm">
-              <CloudRain className="h-5 w-5" aria-hidden="true" />
+              {firstRainTag.isSnowLike ? (
+                <Snowflake className="h-5 w-5" aria-hidden="true" />
+              ) : (
+                <CloudRain className="h-5 w-5" aria-hidden="true" />
+              )}
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5 text-[14.5px] font-bold leading-snug text-[#114A78]">
                 <span>
                   {alignedNotice
                     ? alignedNotice.headline
-                    : firstRainIdx === 0
-                      ? '当前正在降雨'
-                      : `预计 ${firstRainHour.hourLabel} 首次降雨`}
+                    : `预计 ${firstRainHour.hourLabel} 首次${
+                        firstRainTag.phase === 'snow'
+                          ? '降雪'
+                          : firstRainTag.phase === 'sleet'
+                            ? '雨夹雪'
+                            : firstRainTag.phase === 'freezing_rain'
+                              ? '冻雨'
+                              : '降雨'
+                      }`}
                 </span>
                 <span className="shrink-0 rounded-full bg-[#1E88E5] px-2 py-0.5 text-[12px] font-semibold text-white">
                   {alignedNotice?.rainText || firstRainWmo.shortText}
@@ -131,12 +145,14 @@ export function Hourly24Strip({
               <div className="mt-0.5 text-[13px] leading-snug text-[#2B6488]">
                 {alignedNotice
                   ? alignedNotice.detail
-                  : `降水概率 ${firstRainHour.prob}%${firstRainHour.precip >= 0.2 ? ` · 约 ${firstRainHour.precip.toFixed(1)}mm/h` : ''} · 记得带伞`}
+                  : `降水概率 ${firstRainHour.prob}%${firstRainHour.precip >= 0.2 ? ` · 约 ${firstRainHour.precip.toFixed(1)}mm/h` : ''} · ${
+                      firstRainTag.isSnowLike ? '注意防滑保暖' : '记得带伞'
+                    }`}
               </div>
             </div>
           </div>
           <span className="shrink-0 text-[13px] font-semibold text-[#1E88E5]">
-            {firstRainIdx <= 12 ? '12h临期' : '首雨提醒'}
+            {firstRainIdx <= 12 ? '12h临期' : `${firstRainTag.firstBadge}提醒`}
           </span>
         </button>
       )}
@@ -226,8 +242,9 @@ export function Hourly24Strip({
             {list.map((h, idx) => {
               const isAct = idx === activeIdx;
               const isFirstRain = idx === firstRainIdx;
-              const wmo = getWmoInfo(h.code);
-              const rain = isHourlyRainPoint(h);
+              const wmo = getWeatherInfo(h.code, h.wxKey);
+              const precipTag = getHourlyPrecipTag(h);
+              const rain = precipTag.show;
               const label =
                 idx === 0
                   ? '现在'
@@ -249,25 +266,26 @@ export function Hourly24Strip({
                         : ''
                   }`}
                 >
-                  {/* 首次降雨超大特别徽标 */}
+                  {/* 首次降水特别徽标（按相态渲染首雪/雨雪/冻雨/冰雹/首雨） */}
                   {isFirstRain ? (
                     <span className="rounded-full bg-[#1E88E5] px-2 py-0.5 text-[10.5px] leading-none font-bold text-white shadow-2xs">
-                      首雨
+                      {precipTag.firstBadge || '首雨'}
                     </span>
                   ) : (
                     <span className="h-[15px]" />
                   )}
 
-                  {/* 超大 36px 首次降雨图标 vs 大号 27px 常规天气图标 */}
+                  {/* 超大 36px 首次降水图标 vs 大号 27px 常规天气图标 */}
                   <div className="flex h-[36px] items-center justify-center">
                     <WeatherIcon
                       code={h.code}
+                      wxKey={h.wxKey}
                       isNight={!h.isDay}
                       size={isFirstRain ? 36 : 27}
                     />
                   </div>
 
-                  {/* 大号明确中文天气状态（晴 / 多云 / 阴 / 小雨） */}
+                  {/* 大号明确中文天气状态（晴 / 多云 / 阴 / 小雪 / 雨夹雪 / 小雨） */}
                   <span
                     className={`max-w-[68px] truncate leading-tight ${
                       isFirstRain
@@ -280,7 +298,7 @@ export function Hourly24Strip({
                     {wmo.shortText}
                   </span>
 
-                  {/* 仅下雨时才显示降雨提示，不下雨保持留白清爽 */}
+                  {/* 仅降水槽位显示对应相态副标签，无降水保持留白清爽 */}
                   <div className="flex h-[18px] items-center justify-center">
                     {rain && (
                       <span
@@ -288,8 +306,12 @@ export function Hourly24Strip({
                           isFirstRain ? 'font-bold text-[#1E88E5]' : 'font-medium text-[#2A7FA8]'
                         }`}
                       >
-                        <Droplets className="h-3.5 w-3.5 opacity-85" aria-hidden="true" />
-                        有雨
+                        {precipTag.isSnowLike ? (
+                          <Snowflake className="h-3.5 w-3.5 opacity-85" aria-hidden="true" />
+                        ) : (
+                          <Droplets className="h-3.5 w-3.5 opacity-85" aria-hidden="true" />
+                        )}
+                        {precipTag.label}
                       </span>
                     )}
                   </div>

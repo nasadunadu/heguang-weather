@@ -74,7 +74,7 @@ export function BrandHeader({
           >
             <span className="min-w-0 truncate">{location.name}</span>
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--accent-celadon)]" aria-hidden="true" />
-            <WeatherIcon code={current.code} isNight={!current.isDay} size={16} />
+            <WeatherIcon code={current.code} wxKey={current.wxKey} isNight={!current.isDay} size={16} />
             <span className="shrink-0 font-semibold">{Math.round(current.temp)}°</span>
           </button>
 
@@ -185,7 +185,7 @@ export function BrandHeader({
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--accent-celadon)]" aria-hidden="true" />
               )}
               <span className="min-w-0 truncate">{location.name}</span>
-              <WeatherIcon code={current.code} isNight={!current.isDay} size={17} />
+              <WeatherIcon code={current.code} wxKey={current.wxKey} isNight={!current.isDay} size={17} />
               <span className="shrink-0 font-semibold tabular-nums">{Math.round(current.temp)}°</span>
             </button>
 

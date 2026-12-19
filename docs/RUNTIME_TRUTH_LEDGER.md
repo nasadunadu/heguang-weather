@@ -73,16 +73,18 @@
 
 ## 四、单向权威判雨、多源融合与外部过期清理表
 
-### 4.1 单向权威判雨链（`1km 实况/雷达 → 24h 逐时 → 15d 日预报 → 40d 延伸趋势`）
+### 4.1 单向权威判降水与相态链（`1km 实况/雷达 → 24h 逐时 → 15d 日预报 → 40d 延伸趋势`）
 
 | 权威层级 | 执行函数与文件 | 传导规则与保护边界 |
 | :--- | :--- | :--- |
-| **Tier 0 雷达短临唯一真相** | `evaluateMinutelyRainBand`（`src/services/weatherEvents.ts`） | 剔除早于 `nowMs - 4min` 过期点；**L1 已落雨**：`currentPrecip >= 0.1mm` 或首两格 `>=0.08mm/5m` 且（`humidity >= 68%` 或首格 `>=0.2mm`），细分 A 档本点稳态雨与 B 档周边 1km 局地雨；**L2 高置信雨带**：连续 `>=3` 格 `>=0.08mm`（累计 `>=0.5mm` 或峰值 `>=0.25mm`）或连续 `>=2` 格 `>=0.2mm`（峰值 `>=0.35mm`）；L4 弱回波不上顶栏 |
-| **Tier 1 主实况与「现在」镜像** | `resolveSurfaceWeatherCode`、`buildNowHourlyPoint`（`src/services/weatherApi.ts`） | 上游报雨默认尊重；上游未报雨但 `isSurfaceRainingNow` 为真时按雨强升格为 `61/63/65`；`hourly48[0]`「现在」100% 镜像裁决后 `current`，零时差同源 |
-| **Tier 2 短临回写未来逐时** | `reconcileMinutelyToHourly`（`src/services/fusionEngine.ts`） | 高置信雨带按时刻回写 `idx >= 1` 未来整点雨码/雨量/概率；**铁律保护 `idx = 0`**：非雨态「现在」绝不被未来回波反向改雨，仅已落雨且 `idx = 0` 已为雨码时充实雨量与概率 |
-| **Tier 3 逐时回写 15d 与 40d** | `reconcileDailyWithHourly`、`buildDaily40WithAnchoring`（`fusionEngine.ts`）；`weatherApi.ts:469` | 近 3 日无雨日预报若逐时有雨（`rainCount > 0 && (hSum >= 0.4 \|\| hMaxProb >= 55)`）向上升格为 `51/61/63`；今日 `daily16[0]` 极温受 `currentTemp` 实时封顶托底，并直接作为 `daily40` 前 16 天确定性头部 |
-| **Tier 4a 四级临期雨顶栏播报** | `detectImpendingRain`（`src/services/weatherEvents.ts`）；`HomeView.tsx:167` | L1/L2 走 1km 雷达实况/雨带，L3 走 24h 多源高确定首雨（`prob >= 80%` 或 `precip >= 0.8mm/h`，干地表首格防误报）；首屏悬浮槽严格最多同屏 **2** 条通知 |
-| **Tier 4b 降温 / 升温 / 连雨研判** | `detectAccurateCoolingEvents`、`detectUpcomingWeatherChanges`（`src/services/weatherEvents.ts`） | 降温过滤 Day16→17 模型拼接缝（`crossesModelSeam`），起跌日必实跌 `>=3°C` 且明日降温必比今日低 `>=3.5°C`；升温目标 `>=8°C` 且次日不暴跌；今日已在下有效雨（`>=2.5mm`）不报明起连雨；近 3 日冷暖同现优先保降温 |
+| **Tier -1 老包兼容码与 `wxKey` 契约** | `qweatherIconToWmo`、`qweatherConditionWxKey`、`caiyunSkyconToWmo`、`normalizeSnapshotCacheValue`（`server/regeo-proxy.mjs`）；`getWeatherInfo`、`resolveAtmosphere`（`src/constants/`） | `wmoCode` 100% 锁死在老客户端 `WMO_CODES` 已知集合内（和风 `304→96`、`407/457→85`、`309→51`、`313→66`，彩云 `STORM_RAIN→82`、`WIND→2`）；老表缺失的细粒度天象通过可选 `wxKey`（`sleet`/`haze`/`dust`/`sandstorm`/`hail`）与 `nightWxKey` 透传；**严禁升级 `qw-cache.json` v2 版本号**，读取无 `wxKey` 历史快照时按 `icon`/`text` 动态恢复或优雅降级 |
+| **Tier -0.5 单一相态真相源** | `getPrecipPhase`、`isPrecipWmoCode`、`upgradePrecipCodeInPhase`、`formatPhasePrecipWord`（`src/constants/weather.ts`） | 优先级铁律：`wxKey` > 上游明确相态码（雪 `71..77/85..86`、冻雨 `66/67`、冰雹 `96/99`、雨 `51..65/80..82/95`） > 仅 `code <= 3` 无 `wxKey` 纯水量反推时按气温推演（`<=0.5°C` 雪、`<=2.5°C` 雨夹雪、`>2.5°C` 雨）；**零上 2°C 小雪（`code=71`）恒保雪相态**，全链路回写仅允许同相态内升降强度 |
+| **Tier 0 雷达短临与 `residual` 唯一真相** | `evaluateMinutelyRainBand`（`src/services/weatherEvents.ts`） | 剔除过期点；**新鲜零回波余雨裁决（`residual`）**：当 5 分钟雷达新鲜有效（`>=4` 点）且全无有效回波（`maxMm < 0.08mm`），即便 `obs.precip >= 0.1mm` 也统一判 `isResidualPrecip=true`、`isHighConfidenceBand=false`、`stopIdx=-1`（严禁伪造次格渐停，卡片不自动展开并统一消费同源 `band.summary`）；雷达缺失或过期时保留 `obs.precip >= 0.1mm` 实况兜底；**L1/L2 高置信带**：首两格有效回波或连续 `>=3` 格 `>=0.08mm`（累计 `>=0.5mm` 或峰值 `>=0.25mm`）或连续 `>=2` 格 `>=0.2mm`（峰值 `>=0.35mm`） |
+| **Tier 1 主实况与「现在」镜像** | `resolveSurfaceWeatherCode`、`buildNowHourlyPoint`（`src/services/weatherApi.ts`） | 全相态覆盖雨/雪/雨夹雪/冻雨/冰雹（实况降雪首格严禁清零 `prob`/`precip`）；上游未报降水但 `isSurfaceRainingNow` 为真时在同相态内升格；`residual` 态压平首格概率防误触 L3 蓝框 |
+| **Tier 2 短临回写未来逐时** | `reconcileMinutelyToHourly`（`src/services/fusionEngine.ts`） | 高置信降水带在目标槽位同相态内回写 `idx >= 1` 未来整点代码/水量/概率；**铁律保护 `idx = 0`**：非降水态「现在」绝不被反向篡改，缺失雷达仅靠实况兜底时 `hOffset=0` 禁错推至 `+1h` |
+| **Tier 3 逐时回写 15d 与 40d** | `reconcileDailyWithHourly`、`fuseDailyForecasts`、`fuseHourlyForecasts`、`buildDaily40WithAnchoring`（`fusionEngine.ts`）；`clampTodayTempBounds`（`weatherApi.ts`） | 近 3 日对齐、多模型日/时融合、Open-Meteo 兜底 `nightCode` 及 40d 第 17~40 天 EC46 水量反推全部走同相态升格（严寒零下出雪码绝不出雨码）；国内直连与备源双通道统一由 `clampTodayTempBounds` 对今日高低温与体感做实况托底封顶 |
+| **Tier 4a 四级临期播报与逐时副标** | `detectImpendingRain`、`getHourlyPrecipTag`（`src/services/weatherEvents.ts`）；`HomeView.tsx`、`Hourly24Strip.tsx` | 24h 逐时与弹窗统一消费 `getHourlyPrecipTag`（`有雪/首雪`、`雨夹雪`、`冻雨`、`冰雹`、`有雨/首雨`）；`Hourly24Strip` 首格蓝框严格受 `alignedNotice` 约束不绕过 `residual`；首屏悬浮槽由 `computeHomeFloatingBanners` 严格计入 `showSunGlowBanner` 开关并封顶 **2** 条 |
+| **Tier 4b 降温 / 升温 / 连雪连雨研判** | `detectAccurateCoolingEvents`、`detectUpcomingWeatherChanges`（`src/services/weatherEvents.ts`）；`Day40View.tsx`、`Day40Chart.tsx` | 40d 日历紫色降温角标统一由 `buildDay40CoolingDateSet` 消费 `stats40.coolingEvents`（废除私设阈值）；曲线降温标注 `detectKeyDropCallouts` 同序列算降幅与终点；连续有效降雪过程自动切换「连雪提醒 / 连续雨雪」 |
 
 ### 4.2 Virga 高空悬雨、午后虚报过滤与外部过期清理
 

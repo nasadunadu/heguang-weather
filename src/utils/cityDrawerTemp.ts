@@ -1,6 +1,6 @@
 import type { CitySnapshot } from '../services/cityStorage';
 import { isBundleAlignedToToday } from '../services/weatherApi';
-import type { WeatherBundle } from '../types/weather';
+import type { WeatherBundle, WxKey } from '../types/weather';
 import { getTodayYmdInTz } from './format';
 
 /** 抽屉城市卡片允许将本地快照/缓存实况作为「当前实时温度」展示的最长保鲜上限：3 小时 */
@@ -14,9 +14,11 @@ export interface CityDrawerTempDisplay {
   /** 抽屉右侧主展示文案：有效实况为 "12°C"，过期但有今日对齐预报为 "4°~12°"，全无时为 "--°" */
   displayText: string;
   /** 已对齐至目标时区今日的预报高低温区间（若存在） */
-  forecastRange: { tmin: number; tmax: number; code: number } | null;
+  forecastRange: { tmin: number; tmax: number; code: number; wxKey?: WxKey } | null;
   /** 天气图标代码（无实况且无今日对齐预报时为 null） */
   code: number | null;
+  /** 扩展天象键（雨夹雪/霾/浮尘/沙尘暴/雷雨冰雹） */
+  wxKey?: WxKey;
   /** 昼夜图标态（回退今日预报区间时固定取日间态 true） */
   isDay: boolean;
 }
@@ -82,6 +84,7 @@ export function resolveCityDrawerTempDisplay({
           tmin: Math.round(d0.tmin),
           tmax: Math.round(d0.tmax),
           code: d0.code,
+          wxKey: d0.wxKey,
         }
       : null;
 
@@ -102,6 +105,7 @@ export function resolveCityDrawerTempDisplay({
       snapLiveOk && (!bundleLiveOk || (snapshot!.updatedAt ?? 0) > (bundle!.updatedAt ?? 0));
     const liveTemp = useSnap ? Math.round(snapshot!.temp) : Math.round(bundle!.current.temp);
     const code = useSnap ? snapshot!.code : bundle!.current.code;
+    const wxKey = useSnap ? snapshot!.wxKey : bundle!.current.wxKey;
     const isDay = useSnap ? snapshot!.isDay : bundle!.current.isDay;
     return {
       hasLiveTemp: true,
@@ -109,6 +113,7 @@ export function resolveCityDrawerTempDisplay({
       displayText: `${liveTemp}°C`,
       forecastRange,
       code,
+      wxKey,
       isDay,
     };
   }
@@ -120,6 +125,7 @@ export function resolveCityDrawerTempDisplay({
       displayText: `${forecastRange.tmin}°~${forecastRange.tmax}°`,
       forecastRange,
       code: forecastRange.code,
+      wxKey: forecastRange.wxKey,
       isDay: true,
     };
   }

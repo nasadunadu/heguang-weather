@@ -1,6 +1,6 @@
-import { ChevronRight, Droplets, Gauge, Sun, Sunrise, Thermometer, Wind } from 'lucide-react';
+import { ChevronRight, CloudRain, Droplets, Gauge, Sun, Sunrise, Thermometer, Wind } from 'lucide-react';
 import { useState } from 'react';
-import { getWmoInfo } from '../../constants/weather';
+import { getWeatherInfo } from '../../constants/weather';
 import type { WeatherBundle } from '../../types/weather';
 import {
   formatDateParts,
@@ -59,14 +59,23 @@ export function Day15View({
     days15.findIndex((d) => d.date === selectedDate)
   );
   const selDay = days15[selectedIdx] || days15[0];
+  const todayYmd = getTodayYmdInTz(bundle.timezone);
+  const isSelToday = selDay.date === todayYmd;
   const selDateParts = formatDateParts(selDay.date);
-  const selWmo = getWmoInfo(selDay.code);
-  const selNightWmo = getWmoInfo(selDay.nightCode);
+  const selWmo = getWeatherInfo(selDay.code, selDay.wxKey);
+  const selNightWmo = getWeatherInfo(selDay.nightCode, selDay.nightWxKey);
   const condPhrase =
     selWmo.shortText === selNightWmo.shortText
       ? selWmo.text
       : `${selWmo.shortText}转${selNightWmo.shortText}`;
   const lunarText = getLunarDateLabel(selDay.date);
+  const displayHumidity = isSelToday
+    ? current.humidity
+    : typeof selDay.humidity === 'number' && Number.isFinite(selDay.humidity)
+      ? Math.round(selDay.humidity)
+      : Math.round((current.humidity + 60) / 2);
+  const displayAppMin = isSelToday ? Math.min(selDay.appMin, current.apparent) : selDay.appMin;
+  const displayAppMax = isSelToday ? Math.max(selDay.appMax, current.apparent) : selDay.appMax;
 
   return (
     <div className="pb-content-safe">
@@ -132,7 +141,7 @@ export function Day15View({
           {/* 上半柔青瓷大数字概览区 */}
           <div className="bg-gradient-to-b from-[#e4eff2] to-[#f4f7f8] px-4 pt-4 pb-4 text-center">
             <div className="flex items-center justify-center gap-3">
-              <WeatherIcon code={selDay.code} size={44} />
+              <WeatherIcon code={selDay.code} wxKey={selDay.wxKey} size={44} />
               <div className="font-serif-editorial text-[42px] leading-none font-normal tracking-tight text-[var(--ink-primary)]">
                 {Math.round(selDay.tmax)}/{Math.round(selDay.tmin)}
                 <span className="ml-0.5 font-sans text-[18px] align-top">°C</span>
@@ -151,14 +160,12 @@ export function Day15View({
               {lunarText ? ` ${lunarText}` : ''}
             </div>
 
-            {/* 三列核心指标（湿度 / 紫外线 / 气压） */}
+            {/* 三列核心指标（今日：湿度 / 紫外线 / 气压；未来日：真实预报湿度 / 紫外线 / 当日降水量） */}
             <div className="mt-4 grid grid-cols-3 divide-x divide-[#d3e2e7] rounded-2xl bg-white/75 py-2.5">
               <div className="flex flex-col items-center">
                 <Droplets className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
                 <div className="mt-1 text-[15px] font-semibold text-[var(--ink-primary)]">
-                  {selDay.date === getTodayYmdInTz(bundle.timezone)
-                    ? `${current.humidity}%`
-                    : `${Math.min(95, 52 + Math.round(selDay.prob * 0.4))}%`}
+                  {displayHumidity}%
                 </div>
                 <div className="text-[12px] text-[var(--ink-muted)]">湿度</div>
               </div>
@@ -169,13 +176,23 @@ export function Day15View({
                 </div>
                 <div className="text-[12px] text-[var(--ink-muted)]">紫外线</div>
               </div>
-              <div className="flex flex-col items-center">
-                <Gauge className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
-                <div className="mt-1 text-[15px] font-semibold text-[var(--ink-primary)]">
-                  {Math.round(current.pressure)}
+              {isSelToday ? (
+                <div className="flex flex-col items-center">
+                  <Gauge className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
+                  <div className="mt-1 text-[15px] font-semibold text-[var(--ink-primary)]">
+                    {Math.round(current.pressure)}
+                  </div>
+                  <div className="text-[12px] text-[var(--ink-muted)]">气压 hPa</div>
                 </div>
-                <div className="text-[12px] text-[var(--ink-muted)]">气压 hPa</div>
-              </div>
+              ) : (
+                <div className="flex flex-col items-center">
+                  <CloudRain className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
+                  <div className="mt-1 text-[15px] font-semibold text-[var(--ink-primary)]">
+                    {selDay.precip.toFixed(1)} mm
+                  </div>
+                  <div className="text-[12px] text-[var(--ink-muted)]">降水量</div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -188,7 +205,7 @@ export function Day15View({
                   体感
                 </div>
                 <div className="mt-1 text-[14px] font-semibold text-[var(--ink-primary)]">
-                  {Math.round(selDay.appMin)}°~{Math.round(selDay.appMax)}°
+                  {Math.round(displayAppMin)}°~{Math.round(displayAppMax)}°
                 </div>
               </div>
               <div className="paper-card-soft rounded-2xl p-2.5 text-center">

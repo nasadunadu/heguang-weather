@@ -1,4 +1,4 @@
-import { ChevronRight, CloudRain, Umbrella, X } from 'lucide-react';
+import { ChevronRight, CloudRain, Snowflake, Umbrella, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { ImpendingRainNotice } from '../../services/weatherEvents';
 
@@ -54,7 +54,9 @@ export function ImpendingRainBanner({
               className="flex min-w-0 flex-1 items-center gap-2.5 text-left active:scale-[0.99]"
             >
               <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#1E88E5] text-white shadow-xs">
-                {notice.urgency === 'now' || notice.urgency === 'radar' ? (
+                {notice.phase === 'snow' || notice.phase === 'sleet' || notice.phase === 'freezing_rain' ? (
+                  <Snowflake className="h-4 w-4" aria-hidden="true" />
+                ) : notice.urgency === 'now' || notice.urgency === 'radar' ? (
                   <Umbrella className="h-4 w-4" aria-hidden="true" />
                 ) : (
                   <CloudRain className="h-4 w-4" aria-hidden="true" />
@@ -96,7 +98,7 @@ export function ImpendingRainBanner({
             <button
               type="button"
               onClick={onDismiss}
-              aria-label="关闭临期降雨播报"
+              aria-label="关闭临期降水播报"
               className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition ${
                 isDarkText ? 'text-[#4A7596] hover:bg-black/5' : 'text-white/65 hover:bg-white/15'
               }`}

@@ -22,6 +22,7 @@ const TS_ENTRIES = [
   'src/services/calendarEngine.ts',
   'src/services/qweatherApi.ts',
   'src/utils/cityDrawerTemp.ts',
+  'src/utils/presentationLogic.ts',
   'src/types/lunar-javascript.d.ts',
   'src/vite-env.d.ts',
 ];

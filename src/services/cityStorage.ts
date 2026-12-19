@@ -1,4 +1,4 @@
-import type { CityLocation } from '../types/weather';
+import type { CityLocation, WxKey } from '../types/weather';
 import { isNativeApp, NATIVE_API_ORIGIN } from './nativeBridge';
 
 const IDB_NAME = 'hgtc_weather_db';
@@ -110,12 +110,15 @@ export interface CitySnapshot {
   tmax: number;
   tmin: number;
   code: number;
+  wxKey?: WxKey;
   isDay: boolean;
   windSpeed: number;
   windDir: number;
   humidity: number;
   todayCode: number;
+  todayWxKey?: WxKey;
   tomCode: number;
+  tomWxKey?: WxKey;
   tomTmax: number;
   tomTmin: number;
   updatedAt?: number;

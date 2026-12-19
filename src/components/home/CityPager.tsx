@@ -160,7 +160,13 @@ export function CityPager({
       const nc = cities[ni];
       const nb = bundlesById[nc.id];
       if (!nb) continue;
-      const atm = resolveAtmosphere(nb.current.code, nb.current.isDay, nb.current.windSpeed, ni);
+      const atm = resolveAtmosphere(
+        nb.current.code,
+        nb.current.isDay,
+        nb.current.windSpeed,
+        ni,
+        nb.current.wxKey
+      );
       const img = new Image();
       img.src = atm.sceneSrc;
     }

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { MODEL_LIST } from '../../constants/weather';
 import type { ModelKey, WeatherBundle } from '../../types/weather';
 import { formatDateParts } from '../../utils/format';
+import { resolve40dPrecipSummary } from '../../utils/presentationLogic';
 import { BrandHeader } from '../common/BrandHeader';
 
 interface MultiSourceViewProps {
@@ -39,6 +40,7 @@ export function MultiSourceView({
 
   const baseDates = daily16.slice(0, 15).map((d) => d.date);
   const activeModels = MODEL_LIST.filter((m) => enabled[m.key] && models[m.key]?.available);
+  const precip40Summary = resolve40dPrecipSummary(daily40, stats40);
 
   // 构建 6 模型同屏 SVG 对比图
   const W = 344;
@@ -144,23 +146,23 @@ export function MultiSourceView({
               </div>
             </div>
             <div className="rounded-xl bg-[var(--bg-card-soft)] p-2.5">
-              <div className="text-[var(--ink-muted)]">主要雨期</div>
+              <div className="text-[var(--ink-muted)]">主要降水期</div>
               <div className="mt-1 font-semibold text-[var(--accent-celadon)]">
-                {stats40.longestRain ? `连雨 ${stats40.longestRain.length} 天` : '近期少雨'}
+                {precip40Summary.streakShortLabel}
               </div>
               <div className="mt-0.5 text-[12px] text-[var(--ink-muted)]">
                 {stats40.longestRain
                   ? `${formatDateParts(stats40.longestRain.startDate).md}起 · ${stats40.longestRain.totalMm}mm`
-                  : '无明显连阴雨'}
+                  : '无明显持续雨雪'}
               </div>
             </div>
             <div className="rounded-xl bg-[var(--bg-card-soft)] p-2.5">
               <div className="text-[var(--ink-muted)]">最佳晾晒</div>
               <div className="mt-1 font-semibold text-[var(--accent-jade)]">
-                {stats40.longestDry ? `连晴 ${stats40.longestDry.length} 天` : '多阵雨交替'}
+                {stats40.longestDry ? `连晴 ${stats40.longestDry.length} 天` : '雨雪频繁交替'}
               </div>
               <div className="mt-0.5 text-[12px] text-[var(--ink-muted)]">
-                {stats40.longestDry ? `${formatDateParts(stats40.longestDry.startDate).md}起干爽` : '注意随身带伞'}
+                {stats40.longestDry ? `${formatDateParts(stats40.longestDry.startDate).md}起干爽` : '注意出行防护'}
               </div>
             </div>
           </div>

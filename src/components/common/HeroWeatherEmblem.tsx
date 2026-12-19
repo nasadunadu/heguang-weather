@@ -1,8 +1,10 @@
 import { useId } from 'react';
-import { getWmoInfo } from '../../constants/weather';
+import { getWeatherInfo } from '../../constants/weather';
+import type { WxKey } from '../../types/weather';
 
 interface HeroWeatherEmblemProps {
   code: number;
+  wxKey?: WxKey;
   isDay: boolean;
   windSpeed?: number;
   size?: number;
@@ -22,12 +24,13 @@ interface HeroWeatherEmblemProps {
  */
 export function HeroWeatherEmblem({
   code,
+  wxKey,
   isDay,
   windSpeed = 0,
   size = 92,
 }: HeroWeatherEmblemProps) {
   const uid = useId().replace(/:/g, '');
-  const { kind } = getWmoInfo(code);
+  const { kind } = getWeatherInfo(code, wxKey);
   const isWindy = isDay && windSpeed >= 24 && (kind === 'sun' || kind === 'partly' || kind === 'cloud');
 
   // 1. 夜间（晴夜 / 多云夜，雨雪夜则走雨雪图腾加月色光晕）

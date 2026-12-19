@@ -156,20 +156,33 @@ public final class WidgetBitmapRenderer {
 
     /** 绘制与和光天气一致的清爽天气图标 */
     public static Bitmap renderWeatherIcon(int wmoCode, boolean isDay, boolean onDarkBg, int sizePx) {
+        return renderWeatherIcon(wmoCode, "", isDay, onDarkBg, sizePx);
+    }
+
+    public static Bitmap renderWeatherIcon(
+        int wmoCode,
+        String wxKey,
+        boolean isDay,
+        boolean onDarkBg,
+        int sizePx
+    ) {
         Bitmap bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         float s = sizePx;
 
-        boolean isThunder = wmoCode == 95 || wmoCode == 96 || wmoCode == 99;
-        boolean isSnow = (wmoCode >= 71 && wmoCode <= 77) || wmoCode == 85 || wmoCode == 86;
+        boolean isSleet = "sleet".equals(wxKey);
+        boolean isHazeOrDust =
+            "haze".equals(wxKey) || "dust".equals(wxKey) || "sandstorm".equals(wxKey);
+        boolean isThunder = "hail".equals(wxKey) || wmoCode == 95 || wmoCode == 96 || wmoCode == 99;
+        boolean isSnow = !isSleet && ((wmoCode >= 71 && wmoCode <= 77) || wmoCode == 85 || wmoCode == 86);
         boolean isRain =
-            (wmoCode >= 51 && wmoCode <= 67) || (wmoCode >= 80 && wmoCode <= 82) || isThunder;
-        boolean isFog = wmoCode == 45 || wmoCode == 48;
+            !isSleet && ((wmoCode >= 51 && wmoCode <= 67) || (wmoCode >= 80 && wmoCode <= 82) || isThunder);
+        boolean isFog = wmoCode == 45 || wmoCode == 48 || isHazeOrDust;
         boolean isCloud = wmoCode == 3;
         boolean isPartly = wmoCode == 2;
 
-        if (!isRain && !isSnow && !isFog && !isCloud && !isPartly) {
+        if (!isSleet && !isRain && !isSnow && !isFog && !isCloud && !isPartly) {
             if (isDay) {
                 // 暖金晴日
                 p.setColor(Color.parseColor("#E9A33A"));
@@ -199,17 +212,29 @@ public final class WidgetBitmapRenderer {
             return bmp;
         }
 
-        // 若多云，在云后先画太阳或新月
+        // 若多云，白天在云后画暖阳，夜间在云后画弯月（杜绝深夜多云画黄太阳圆球 P2-07）
         if (isPartly) {
-            p.setColor(isDay ? Color.parseColor("#E9A33A") : Color.parseColor("#F5D37B"));
-            c.drawCircle(s * 0.66f, s * 0.35f, s * 0.19f, p);
+            if (isDay) {
+                p.setColor(Color.parseColor("#E9A33A"));
+                c.drawCircle(s * 0.66f, s * 0.35f, s * 0.19f, p);
+            } else {
+                Bitmap moon = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+                Canvas mc = new Canvas(moon);
+                Paint mp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                mp.setColor(Color.parseColor("#F5D37B"));
+                mc.drawCircle(s * 0.65f, s * 0.35f, s * 0.19f, mp);
+                mp.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+                mc.drawCircle(s * 0.75f, s * 0.28f, s * 0.165f, mp);
+                c.drawBitmap(moon, 0, 0, null);
+                moon.recycle();
+            }
         }
 
         // 云团本体
         int cloudColor;
         if (isRain || isThunder) {
             cloudColor = onDarkBg ? Color.parseColor("#C7DFF0") : Color.parseColor("#547892");
-        } else if (isSnow) {
+        } else if (isSnow || isSleet) {
             cloudColor = onDarkBg ? Color.parseColor("#DCEBF7") : Color.parseColor("#6D8EA4");
         } else if (isCloud || isFog) {
             cloudColor = onDarkBg ? Color.parseColor("#CFDDE8") : Color.parseColor("#6D8391");
@@ -218,7 +243,7 @@ public final class WidgetBitmapRenderer {
         }
 
         p.setColor(cloudColor);
-        float cy = (isRain || isSnow || isFog) ? s * 0.45f : s * 0.58f;
+        float cy = (isSleet || isRain || isSnow || isFog) ? s * 0.45f : s * 0.58f;
         c.drawCircle(s * 0.36f, cy, s * 0.19f, p);
         c.drawCircle(s * 0.56f, cy - s * 0.06f, s * 0.22f, p);
         c.drawCircle(s * 0.72f, cy + s * 0.03f, s * 0.15f, p);
@@ -229,7 +254,15 @@ public final class WidgetBitmapRenderer {
             p
         );
 
-        if (isRain) {
+        if (isSleet) {
+            p.setColor(onDarkBg ? Color.parseColor("#77CEFF") : Color.parseColor("#2A7EA8"));
+            p.setStrokeWidth(s * 0.065f);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            c.drawLine(s * 0.35f, s * 0.69f, s * 0.30f, s * 0.85f, p);
+            c.drawLine(s * 0.71f, s * 0.69f, s * 0.66f, s * 0.85f, p);
+            p.setColor(onDarkBg ? Color.parseColor("#E6F4FF") : Color.parseColor("#4C8CAE"));
+            c.drawCircle(s * 0.52f, s * 0.81f, s * 0.055f, p);
+        } else if (isRain) {
             p.setColor(onDarkBg ? Color.parseColor("#77CEFF") : Color.parseColor("#2A7EA8"));
             p.setStrokeWidth(s * 0.065f);
             p.setStrokeCap(Paint.Cap.ROUND);

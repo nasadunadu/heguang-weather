@@ -1,14 +1,15 @@
 import { ChevronLeft, ChevronRight, Droplets } from 'lucide-react';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
-import { getWmoInfo } from '../../constants/weather';
+import { getWeatherInfo } from '../../constants/weather';
 import type { Daily40Point, WeatherStats40 } from '../../types/weather';
 import { formatDateParts } from '../../utils/format';
+import {
+  detectKeyDropCallouts,
+  isRainDay40,
+} from '../../utils/presentationLogic';
 import { WeatherIcon } from '../common/WeatherIcon';
 
-/** 统一 40 天判雨门槛（曲线雨滴、统计、日历模式三处同源） */
-export function isRainDay40(d: Daily40Point): boolean {
-  return d.tier === 'deterministic' ? d.precip >= 1.0 || d.prob >= 55 : d.prob >= 45 || d.precip >= 1.2;
-}
+export { isRainDay40 };
 
 interface Day40ChartProps {
   days: Daily40Point[];
@@ -18,70 +19,6 @@ interface Day40ChartProps {
   compact?: boolean;
   fullscreen?: boolean;
   showRainBars?: boolean;
-}
-
-interface DropCallout {
-  idx: number;
-  temp: number;
-  label: string;
-  accent: string;
-}
-
-/**
- * 自动识别 40 天温度曲线中的核心降温骤降节点与衔接低谷：
- * - 第一波从高位显著跌落时，直接标出「骤降几度 + 跌到几度」（如 降11°→11°）
- * - 第 16 天精报衔接处（或次级明显拐点）标出到达温度与降幅
- */
-function detectKeyDropCallouts(days: Daily40Point[], maxIdx: number, minIdx: number): DropCallout[] {
-  const result: DropCallout[] = [];
-  if (days.length < 16) return result;
-
-  let peakIdx = 0;
-  let peakHigh = days[0].tmax;
-  let bestDrop = 0;
-  let dropEndIdx = -1;
-
-  for (let i = 1; i < Math.min(16, days.length); i++) {
-    if (days[i].tmax > peakHigh && bestDrop < 4) {
-      peakHigh = days[i].tmax;
-      peakIdx = i;
-    }
-    const dropFromPeak = peakHigh - days[i].tmax;
-    if (dropFromPeak >= 4.5 && dropFromPeak > bestDrop) {
-      bestDrop = dropFromPeak;
-      dropEndIdx = i;
-    } else if (bestDrop >= 4.5 && days[i].tmax > days[i - 1].tmax + 0.6) {
-      break;
-    }
-  }
-
-  if (dropEndIdx > peakIdx && bestDrop >= 4.5) {
-    const dropDeg = Math.round(bestDrop);
-    const arriveTemp = Math.round(days[dropEndIdx].tmean);
-    result.push({
-      idx: dropEndIdx,
-      temp: days[dropEndIdx].tmean,
-      label: `降${dropDeg}°→${arriveTemp}°`,
-      accent: '#2B6787',
-    });
-  }
-
-  const pivotIdx = Math.min(15, days.length - 1);
-  const nearExisting = result.some((r) => Math.abs(r.idx - pivotIdx) < 4);
-  const nearExtreme = Math.abs(pivotIdx - maxIdx) < 3 || Math.abs(pivotIdx - minIdx) < 3;
-  if (!nearExisting && !nearExtreme) {
-    const prevRef = result.length ? days[result[0].idx].tmean : days[0].tmean;
-    const diff = Math.round(prevRef - days[pivotIdx].tmean);
-    const curMean = Math.round(days[pivotIdx].tmean);
-    result.push({
-      idx: pivotIdx,
-      temp: days[pivotIdx].tmean,
-      label: diff >= 4 ? `再降${diff}°·${curMean}°` : `转折 ${curMean}°`,
-      accent: '#4F6C82',
-    });
-  }
-
-  return result;
 }
 
 export function Day40Chart({
@@ -244,7 +181,7 @@ export function Day40Chart({
   const selMinY = yOf(activeDay.tmin);
 
   const fp = formatDateParts(activeDay.date);
-  const wmo = getWmoInfo(activeDay.code);
+  const wmo = getWeatherInfo(activeDay.code, activeDay.wxKey);
   const activeIsRain = isRainDay40(activeDay);
   const activeRainPos = rainIndices.indexOf(safeIdx);
 
@@ -304,7 +241,7 @@ export function Day40Chart({
           }`}
         >
           <div className="flex min-w-0 items-center gap-2">
-            <WeatherIcon code={activeDay.code} size={24} />
+            <WeatherIcon code={activeDay.code} wxKey={activeDay.wxKey} size={24} />
             <div className="min-w-0">
               <div className="flex items-baseline gap-1.5 whitespace-nowrap text-[14px] leading-[19px] font-semibold text-[var(--ink-primary)]">
                 <span className="tabular-nums">
@@ -357,7 +294,7 @@ export function Day40Chart({
             !compact && onSelectIdx ? 'cursor-ew-resize' : ''
           }`}
           role="img"
-          aria-label="未来40天温度曲线与下方降雨点阵同步联动图"
+          aria-label="未来40天温度曲线与下方降水点阵同步联动图"
         >
           <defs>
             <linearGradient id={fillGradId} x1="0" y1="0" x2="0" y2="1">
@@ -546,7 +483,7 @@ export function Day40Chart({
                 fontWeight="600"
                 fill="#357AB2"
               >
-                降雨
+                降水
               </text>
 
               {/* 淡蓝降水量微柱（背景层，辅助体现雨量轻重） */}
@@ -715,10 +652,10 @@ export function Day40Chart({
               <button
                 type="button"
                 onClick={() => jumpRainDay(1)}
-                className="min-w-[66px] px-1 text-center whitespace-nowrap tabular-nums"
+                className="min-w-[74px] px-1 text-center whitespace-nowrap tabular-nums"
                 title="点击切换下一个降水日"
               >
-                {activeRainPos >= 0 ? `雨日 ${activeRainPos + 1}/${rainIndices.length}` : `${rainIndices.length}天降水`}
+                {activeRainPos >= 0 ? `降水日 ${activeRainPos + 1}/${rainIndices.length}` : `${rainIndices.length}天降水`}
               </button>
               <button
                 type="button"
@@ -762,7 +699,7 @@ export function Day40Chart({
               </span>
             )}
           </div>
-          <span className="shrink-0 text-[11.5px]">点击雨滴或滑动</span>
+          <span className="shrink-0 text-[11.5px]">点击水滴或滑动</span>
         </div>
       )}
     </div>

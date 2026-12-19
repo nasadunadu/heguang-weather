@@ -1,6 +1,7 @@
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import type { WxKey } from '../types/weather';
 
 interface ChinaLocationResult {
   lat: number;
@@ -33,6 +34,7 @@ export interface NativeWidgetHourlyItem {
   label: string;
   temp: number;
   code: number;
+  wxKey?: WxKey;
   isDay: boolean;
 }
 
@@ -44,6 +46,7 @@ export interface NativeWidgetPayload {
   lon: number;
   temp: number;
   code: number;
+  wxKey?: WxKey;
   weatherText: string;
   isDay: boolean;
   aqi: number;

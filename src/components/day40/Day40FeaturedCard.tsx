@@ -1,4 +1,4 @@
-import { getWmoInfo, type WmoInfo } from '../../constants/weather';
+import { getWeatherInfo, type WmoInfo } from '../../constants/weather';
 import type { HistoricalDayPoint } from '../../services/historicalApi';
 import type { Daily40Point, WeatherStats40 } from '../../types/weather';
 import { formatDateParts } from '../../utils/format';
@@ -228,7 +228,8 @@ function CardMotif({ motif, color }: { motif: CardTheme['motif']; color: string 
 export function Day40FeaturedCard({ day, stats, isCooling = false, historical }: Day40FeaturedCardProps) {
   const isHist = Boolean(historical);
   const code = historical ? historical.code : day.code;
-  const wmo = getWmoInfo(code);
+  const wxKey = historical ? undefined : day.wxKey;
+  const wmo = getWeatherInfo(code, wxKey);
   const rain = !isHist && isRainDay40(day);
   const theme = resolveCardTheme(wmo.kind, rain, isHist);
 
@@ -314,7 +315,7 @@ export function Day40FeaturedCard({ day, stats, isCooling = false, historical }:
             className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-2xl border border-white/85 shadow-[0_4px_12px_-6px_rgba(32,64,84,0.2)]"
             style={{ background: theme.iconHalo }}
           >
-            <WeatherIcon code={code} size={34} />
+            <WeatherIcon code={code} wxKey={wxKey} size={34} />
           </div>
 
           <div className="min-w-0">

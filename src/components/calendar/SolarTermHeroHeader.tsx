@@ -93,7 +93,7 @@ export function SolarTermHeroHeader({
   onNextDay,
 }: SolarTermHeroHeaderProps) {
   const dayPadded = String(detail.day).padStart(2, '0');
-  const weatherShort = dayWeather ? getWmoInfo(dayWeather.code).shortText : '';
+  const weatherShort = dayWeather ? getWmoInfo(dayWeather.code, dayWeather.wxKey).shortText : '';
   const hasNav = Boolean(onPrevDay && onNextDay);
   const subtitleLead = detail.theme.artSubtitle.split('·')[0]?.trim() || '';
 

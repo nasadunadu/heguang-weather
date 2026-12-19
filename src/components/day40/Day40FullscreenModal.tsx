@@ -1,6 +1,6 @@
 import { RotateCw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { getWmoInfo } from '../../constants/weather';
+import { getWeatherInfo } from '../../constants/weather';
 import type { Daily40Point, WeatherStats40 } from '../../types/weather';
 import { formatDateParts } from '../../utils/format';
 import { WeatherIcon } from '../common/WeatherIcon';
@@ -50,7 +50,7 @@ export function Day40FullscreenModal({
   const safeIdx = Math.max(0, Math.min(days.length - 1, selectedIdx));
   const active = days[safeIdx] || days[0];
   const fp = formatDateParts(active.date);
-  const wmo = getWmoInfo(active.code);
+  const wmo = getWeatherInfo(active.code, active.wxKey);
 
   const containerStyle: React.CSSProperties = rotateLandscape
     ? {
@@ -95,7 +95,7 @@ export function Day40FullscreenModal({
 
           {/* 实时滑动跟手读数胶囊（一行呈现日期、均温、高/低、降水） */}
           <div className="flex shrink-0 items-center gap-2.5 rounded-full border border-[#dce6e9] bg-white px-3 py-1 text-[12.5px] whitespace-nowrap shadow-2xs">
-            <WeatherIcon code={active.code} size={18} />
+            <WeatherIcon code={active.code} wxKey={active.wxKey} size={18} />
             <span className="font-semibold text-[var(--ink-primary)]">
               {fp.zhDate} {fp.weekday} {wmo.shortText}
             </span>
