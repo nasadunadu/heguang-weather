@@ -176,22 +176,28 @@ test('evaluateMinutelyRainBand: 过期点过滤与少于 4 点回退原始点集
   assert.equal(fallback.activePts.length, 5);
 });
 
-test('evaluateMinutelyRainBand: 地面已落雨且雷达无回波时兜底回写当前小时', () => {
+test('evaluateMinutelyRainBand: 地面已落雨遇新鲜零回波判 residual，雷达缺失时兜底回写当前小时', () => {
   const points = makeMinutePoints([0, 0, 0, 0, 0, 0]);
-  const band = evaluateMinutelyRainBand(minutelyRain(points), 0.3, NOW_MS, 80);
-  assert.equal(band.isSurfaceRainingNow, true);
-  assert.equal(band.isSteadyLocalRain, true);
-  assert.equal(band.onsetIdx, 0);
-  assert.deepEqual(band.hourImpacts.get(0), { sumMm: 0.3, max5m: 0.12 });
+  const residual = evaluateMinutelyRainBand(minutelyRain(points), 0.3, NOW_MS, 80);
+  assert.equal(residual.isResidualPrecip, true);
+  assert.equal(residual.isHighConfidenceBand, false);
+  assert.equal(residual.stopIdx, -1);
+
+  const fallback = evaluateMinutelyRainBand(null, 0.3, NOW_MS, 80);
+  assert.equal(fallback.isSurfaceRainingNow, true);
+  assert.equal(fallback.isSteadyLocalRain, true);
+  assert.equal(fallback.onsetIdx, 0);
+  assert.deepEqual(fallback.hourImpacts.get(0), { sumMm: 0.3, max5m: 0.12 });
 });
 
-test('isHourlyRainPoint 与 isRainWmoCode: 单一判雨口径边界', () => {
+test('isHourlyRainPoint 与 isRainWmoCode: 单一全相态判降水与液态雨码边界', () => {
   assert.equal(isHourlyRainPoint(hourlyPoint({ code: 61, precip: 0, prob: 0 })), true);
   assert.equal(isHourlyRainPoint(hourlyPoint({ code: 2, precip: 0.25, prob: 0 })), true);
   assert.equal(isHourlyRainPoint(hourlyPoint({ code: 2, precip: 0.24, prob: 47 })), false);
   assert.equal(isHourlyRainPoint(hourlyPoint({ code: 2, precip: 0, prob: 48 })), true);
   assert.equal(isHourlyRainPoint(hourlyPoint({ code: 95, precip: 0, prob: 0 })), true);
-  assert.equal(isHourlyRainPoint(hourlyPoint({ code: 71, precip: 0, prob: 0 })), false);
+  assert.equal(isHourlyRainPoint(hourlyPoint({ code: 71, precip: 0, prob: 0 })), true);
+  assert.equal(isHourlyRainPoint(hourlyPoint({ code: 45, precip: 0, prob: 0 })), false);
 
   assert.equal(isRainWmoCode(50), false);
   assert.equal(isRainWmoCode(51), true);

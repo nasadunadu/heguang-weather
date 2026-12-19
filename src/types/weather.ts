@@ -1,5 +1,9 @@
 export type ModelKey = 'ecmwf' | 'aifs' | 'cma' | 'jma' | 'gfs' | 'icon';
 
+export type WxKey = 'sleet' | 'haze' | 'dust' | 'sandstorm' | 'hail';
+
+export type PrecipPhase = 'rain' | 'snow' | 'sleet' | 'freezing_rain' | 'hail' | 'none';
+
 export interface CityLocation {
   id: string;
   name: string;        // e.g., "余杭区" or "西湖区 · 断桥"
@@ -20,6 +24,7 @@ export interface CurrentWeather {
   cloudCover: number;
   precip: number;
   code: number;
+  wxKey?: WxKey;
   isDay: boolean;
   obsAnchored?: boolean;  // 是否由和风国内实况/1km 格点锚定修正
   resolutionKm?: number;  // 实况格点空间分辨率（如 1 表示 1km×1km）
@@ -50,6 +55,7 @@ export interface HourlyPoint {
   prob: number;
   precip: number;
   code: number;
+  wxKey?: WxKey;
   isDay: boolean;
   aqi: number;
   cloudCover?: number;
@@ -66,9 +72,12 @@ export interface DailyForecast {
   appMax: number;
   appMin: number;
   code: number;
+  wxKey?: WxKey;
   nightCode: number;
+  nightWxKey?: WxKey;
   precip: number;
   prob: number;
+  humidity?: number;
   windMax: number;
   windDir: number;
   uvMax: number;
@@ -91,6 +100,7 @@ export interface Daily40Point {
   precip: number;
   prob: number;
   code: number;
+  wxKey?: WxKey;
 }
 
 export interface ModelDailySeries {

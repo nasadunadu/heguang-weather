@@ -1,4 +1,4 @@
-import type { CityLocation, ModelKey } from '../types/weather';
+import type { CityLocation, ModelKey, PrecipPhase, WxKey } from '../types/weather';
 
 export const DEFAULT_SEED_ID = 'default-seed';
 
@@ -137,6 +137,130 @@ export const WMO_CODES: Record<number, WmoInfo> = {
   99: { text: '强雷雨', shortText: '强雷', kind: 'thunder', scene: 'rainy' },
 };
 
-export function getWmoInfo(code: number): WmoInfo {
+export const WX_KEY_INFO: Record<WxKey, WmoInfo> = {
+  sleet: { text: '雨夹雪', shortText: '雨夹雪', kind: 'snow', scene: 'rainy' },
+  haze: { text: '霾', shortText: '霾', kind: 'fog', scene: 'rainy' },
+  dust: { text: '扬沙', shortText: '扬沙', kind: 'fog', scene: 'rainy' },
+  sandstorm: { text: '沙尘暴', shortText: '沙尘暴', kind: 'fog', scene: 'rainy' },
+  hail: { text: '雷雨冰雹', shortText: '雷雹', kind: 'thunder', scene: 'rainy' },
+};
+
+export function getWeatherInfo(code: number, wxKey?: WxKey): WmoInfo {
+  if (wxKey && WX_KEY_INFO[wxKey]) {
+    return WX_KEY_INFO[wxKey];
+  }
   return WMO_CODES[code] ?? { text: '多云', shortText: '多云', kind: 'partly', scene: 'sunny' };
+}
+
+export function getWmoInfo(code: number, wxKey?: WxKey): WmoInfo {
+  return getWeatherInfo(code, wxKey);
+}
+
+/**
+ * 全链路唯一相态真相源：
+ * 优先级：wxKey > 上游明确天象码（雪 71..77/85..86、冻雨 66/67、冰雹 96/99、雨 51..65/80..82/95）
+ * > 仅在 code <= 3 且无 wxKey 的纯水量反推场景下结合气温判定（<=0.5°C 雪，<=2.5°C 雨夹雪，>2.5°C 雨）。
+ */
+export function getPrecipPhase(code: number, wxKey?: WxKey, tempC?: number): PrecipPhase {
+  if (wxKey === 'sleet') return 'sleet';
+  if (wxKey === 'hail') return 'hail';
+  if (wxKey === 'haze' || wxKey === 'dust' || wxKey === 'sandstorm') return 'none';
+
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+  if (code === 66 || code === 67) return 'freezing_rain';
+  if (code === 96 || code === 99) return 'hail';
+  if ((code >= 51 && code <= 65) || (code >= 80 && code <= 82) || code === 95) return 'rain';
+
+  if (code <= 3 && typeof tempC === 'number' && Number.isFinite(tempC)) {
+    if (tempC <= 0.5) return 'snow';
+    if (tempC <= 2.5) return 'sleet';
+    return 'rain';
+  }
+  return 'none';
+}
+
+export function isPrecipWmoCode(code: number, wxKey?: WxKey): boolean {
+  return getPrecipPhase(code, wxKey) !== 'none';
+}
+
+export type PrecipIntensityLevel = 'drizzle' | 'light' | 'moderate' | 'heavy';
+
+/**
+ * 同相态强度升降级：绝不跨相态将雪/雨夹雪/冻雨/冰雹改写为液态雨码。
+ */
+export function upgradePrecipCodeInPhase(
+  phase: Exclude<PrecipPhase, 'none'>,
+  intensity: PrecipIntensityLevel,
+  baseCode?: number,
+  baseWxKey?: WxKey
+): { code: number; wxKey?: WxKey } {
+  if (phase === 'sleet') {
+    return { code: 71, wxKey: 'sleet' };
+  }
+  if (phase === 'hail') {
+    return { code: baseCode === 99 ? 99 : 96, wxKey: baseWxKey === 'hail' || baseCode !== 99 ? 'hail' : undefined };
+  }
+  if (phase === 'freezing_rain') {
+    const target = intensity === 'heavy' || intensity === 'moderate' ? 67 : 66;
+    return { code: baseCode === 67 ? 67 : target };
+  }
+  if (phase === 'snow') {
+    if (baseCode === 85 || baseCode === 86) {
+      return { code: intensity === 'heavy' || baseCode === 86 ? 86 : 85 };
+    }
+    const target = intensity === 'heavy' ? 75 : intensity === 'moderate' ? 73 : 71;
+    if (baseCode && baseCode >= 71 && baseCode <= 75) {
+      return { code: Math.max(baseCode, target) };
+    }
+    if (baseCode === 77 && intensity !== 'heavy' && intensity !== 'moderate') {
+      return { code: 77 };
+    }
+    return { code: target };
+  }
+  if (baseCode && baseCode >= 95) {
+    return { code: baseCode, wxKey: baseWxKey };
+  }
+  if (baseCode && baseCode >= 80 && baseCode <= 82) {
+    const targetShower = intensity === 'heavy' ? 82 : intensity === 'moderate' ? 81 : 80;
+    return { code: Math.max(baseCode, targetShower) };
+  }
+  const targetRain =
+    intensity === 'heavy' ? 65 : intensity === 'moderate' ? 63 : intensity === 'light' ? 61 : 51;
+  if (baseCode && baseCode >= 51 && baseCode <= 65) {
+    return { code: Math.max(baseCode, targetRain) };
+  }
+  return { code: targetRain };
+}
+
+/**
+ * 相态感知降水词：保留阵雨、小雪/中雪/大雪、雨夹雪、冻雨、雷雨冰雹，仅在同相态内按强度调节。
+ */
+export function formatPhasePrecipWord(
+  code: number,
+  wxKey: WxKey | undefined,
+  intensity: 'light' | 'moderate' | 'heavy',
+  tempC?: number
+): string {
+  const rawPhase = getPrecipPhase(code, wxKey, tempC);
+  const phase = rawPhase === 'none' ? 'rain' : rawPhase;
+  if (phase === 'sleet') return '雨夹雪';
+  if (phase === 'freezing_rain') return intensity === 'heavy' || code === 67 ? '强冻雨' : '冻雨';
+  if (phase === 'hail') return '雷雨冰雹';
+  if (phase === 'snow') {
+    if (code === 85 || code === 86) return intensity === 'heavy' || code === 86 ? '强阵雪' : '阵雪';
+    const baseRank = code === 75 ? 2 : code === 73 ? 1 : 0;
+    const intRank = intensity === 'heavy' ? 2 : intensity === 'moderate' ? 1 : 0;
+    const rank = Math.max(baseRank, intRank);
+    return rank >= 2 ? '大雪' : rank === 1 ? '中雪' : '小雪';
+  }
+  if (code >= 95) return code === 99 ? '强雷阵雨' : '雷阵雨';
+  if (code >= 80 && code <= 82) {
+    if (code === 82 || intensity === 'heavy') return '强阵雨';
+    if (code === 81) return '中阵雨';
+    return '阵雨';
+  }
+  const baseRank = code === 65 ? 2 : code === 63 ? 1 : 0;
+  const intRank = intensity === 'heavy' ? 2 : intensity === 'moderate' ? 1 : 0;
+  const rank = Math.max(baseRank, intRank);
+  return rank >= 2 ? '大雨' : rank === 1 ? '中雨' : '小雨';
 }

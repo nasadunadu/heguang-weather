@@ -1,5 +1,14 @@
-import { MODEL_LIST } from '../constants/weather';
-import { detectAccurateCoolingEvents, evaluateMinutelyRainBand } from './weatherEvents';
+import {
+  getPrecipPhase,
+  isPrecipWmoCode,
+  MODEL_LIST,
+  upgradePrecipCodeInPhase,
+} from '../constants/weather';
+import {
+  detectAccurateCoolingEvents,
+  evaluateMinutelyRainBand,
+  isHourlyRainPoint,
+} from './weatherEvents';
 import type { QWeatherHourlyPoint } from './qweatherApi';
 import type {
   CoolingEvent,
@@ -10,7 +19,9 @@ import type {
   ModelCalibrationStat,
   ModelDailySeries,
   ModelKey,
+  PrecipPhase,
   WeatherStats40,
+  WxKey,
 } from '../types/weather';
 import { clamp, median, quantile, shiftYmd } from '../utils/format';
 
@@ -243,14 +254,51 @@ export function fuseDailyForecasts(
       }
     }
 
-    // 4. 图标与降水物理一致性校验
+    // 4. 图标与降水物理一致性校验（同相态升降级，严禁跨相态将雪/雨夹雪/冻雨改为液态雨）
+    const dayMean = (finalMax + finalMin) / 2;
+    const rawDayPhase = getPrecipPhase(baseDay.code, baseDay.wxKey, dayMean);
+    const activeDayPhase: Exclude<PrecipPhase, 'none'> = rawDayPhase === 'none' ? 'rain' : rawDayPhase;
     let code = baseDay.code;
-    if (finalPrecip >= 15) code = 65;
-    else if (finalPrecip >= 5) code = code >= 71 && code <= 86 ? code : 63;
-    else if (finalPrecip >= 1.0 && code <= 3) code = 61;
-    else if (finalPrecip < 0.2 && finalProb < 25 && code >= 51 && code <= 67) code = 2;
+    let wxKey = baseDay.wxKey;
+    if (finalPrecip >= 15) {
+      const up = upgradePrecipCodeInPhase(activeDayPhase, 'heavy', baseDay.code, baseDay.wxKey);
+      code = up.code;
+      wxKey = up.wxKey;
+    } else if (finalPrecip >= 5) {
+      const up = upgradePrecipCodeInPhase(activeDayPhase, 'moderate', baseDay.code, baseDay.wxKey);
+      code = up.code;
+      wxKey = up.wxKey;
+    } else if (finalPrecip >= 1.0 && code <= 3) {
+      const up = upgradePrecipCodeInPhase(activeDayPhase, 'light');
+      code = up.code;
+      wxKey = up.wxKey;
+    } else if (finalPrecip < 0.2 && finalProb < 25 && isPrecipWmoCode(code, wxKey)) {
+      code = 2;
+      wxKey = undefined;
+    }
 
-    const nightCode = finalPrecip >= 1.2 ? (finalPrecip >= 5 ? 63 : 61) : code <= 1 ? 0 : code === 2 ? 2 : 3;
+    let nightCode: number;
+    let nightWxKey: WxKey | undefined;
+    if (finalPrecip >= 1.2) {
+      const baseNightIsPrecip = isPrecipWmoCode(baseDay.nightCode, baseDay.nightWxKey);
+      const rawNightPhase = getPrecipPhase(
+        baseNightIsPrecip ? baseDay.nightCode : code,
+        baseDay.nightWxKey ?? wxKey,
+        finalMin
+      );
+      const activeNightPhase: Exclude<PrecipPhase, 'none'> = rawNightPhase === 'none' ? 'rain' : rawNightPhase;
+      const upNight = upgradePrecipCodeInPhase(
+        activeNightPhase,
+        finalPrecip >= 5 ? 'moderate' : 'light',
+        baseNightIsPrecip ? baseDay.nightCode : isPrecipWmoCode(code, wxKey) ? code : undefined,
+        baseDay.nightWxKey ?? wxKey
+      );
+      nightCode = upNight.code;
+      nightWxKey = upNight.wxKey;
+    } else {
+      nightCode = code <= 1 ? 0 : code === 2 ? 2 : 3;
+      nightWxKey = undefined;
+    }
 
     // 同步平移体感温度差值
     const maxShift = finalMax - baseDay.tmax;
@@ -265,7 +313,9 @@ export function fuseDailyForecasts(
       precip: finalPrecip,
       prob: finalProb,
       code,
+      wxKey,
       nightCode,
+      nightWxKey,
       spreadMax: fusedMax.spread,
       fusedFromCount: maxEntries.length || 1,
     };
@@ -372,7 +422,7 @@ export function fuseHourlyForecasts(
   let domesticHoursUsed = 0;
 
   // Stage A + B: 逐小时 5 模型融合 + 国内高精 24h 融合
-  let fused = baseHourly48.map((baseH, idx) => {
+  let fused: HourlyPoint[] = baseHourly48.map((baseH, idx): HourlyPoint => {
     const hourKey = baseH.time.slice(0, 13);
     const mIdx = timeIdxMap.get(hourKey);
     const decay = Math.exp(-idx / 72); // 0h=1.0, 24h=0.72, 48h=0.51
@@ -459,6 +509,7 @@ export function fuseHourlyForecasts(
     let finalWind = baseH.wind;
     let finalWindDir = baseH.windDir;
     let finalCode = baseH.code;
+    let finalWxKey = baseH.wxKey;
 
     // 融合国内高精 24h 逐小时（和风 1km 格点模型+站点+AI 融合，或旧版站点逐时）
     const dom = domByHour.get(hourKey);
@@ -495,15 +546,32 @@ export function fuseHourlyForecasts(
       }
       if (idx < 20) {
         finalCode = dom.wmoCode;
+        finalWxKey = dom.wxKey;
       }
-      // 防止和风标称「多云」掩盖已达标的融合降水信号
-      if (finalPrecip >= 2.5 && finalCode <= 3) finalCode = 63;
-      else if ((finalPrecip >= 0.25 || (finalPrecip >= 0.1 && finalProb >= 48)) && finalCode <= 3) finalCode = 51;
+      // 防止标称「多云」掩盖已达标的融合降水信号（按当前气温同相态升格）
+      if (finalCode <= 3 && (finalPrecip >= 2.5 || finalPrecip >= 0.25 || (finalPrecip >= 0.1 && finalProb >= 48))) {
+        const rawP = getPrecipPhase(2, finalWxKey, finalTemp);
+        const up = upgradePrecipCodeInPhase(
+          rawP === 'none' ? 'rain' : rawP,
+          finalPrecip >= 2.5 ? 'moderate' : 'drizzle'
+        );
+        finalCode = up.code;
+        finalWxKey = up.wxKey;
+      }
     } else {
-      // 无国内逐小时数据时，保证降水与天气图标物理一致
-      if (finalPrecip >= 2.5 && finalCode <= 3) finalCode = 63;
-      else if (finalPrecip >= 0.3 && finalCode <= 3) finalCode = 61;
-      else if (finalPrecip < 0.1 && finalProb < 25 && finalCode >= 51 && finalCode <= 67) finalCode = 2;
+      // 无国内逐小时数据时，保证降水与天气图标物理一致（按当前气温同相态升格）
+      if (finalCode <= 3 && finalPrecip >= 0.3) {
+        const rawP = getPrecipPhase(2, finalWxKey, finalTemp);
+        const up = upgradePrecipCodeInPhase(
+          rawP === 'none' ? 'rain' : rawP,
+          finalPrecip >= 2.5 ? 'moderate' : 'light'
+        );
+        finalCode = up.code;
+        finalWxKey = up.wxKey;
+      } else if (finalPrecip < 0.1 && finalProb < 25 && isPrecipWmoCode(finalCode, finalWxKey)) {
+        finalCode = 2;
+        finalWxKey = undefined;
+      }
     }
 
     const tempShift = finalTemp - baseH.temp;
@@ -517,6 +585,7 @@ export function fuseHourlyForecasts(
       precip: finalPrecip,
       prob: finalProb,
       code: finalCode,
+      wxKey: finalWxKey,
     };
   });
 
@@ -550,14 +619,14 @@ export function isRainWmoCode(code: number): boolean {
 }
 
 function isHourlyRainLike(h: HourlyPoint): boolean {
-  return isRainWmoCode(h.code) || h.precip >= 0.25 || h.prob >= 48;
+  return isHourlyRainPoint(h);
 }
 
 /**
  * 单向权威同步环（短临雷达/实况 → 24 小时逐时）：
- * - 严格保护 idx === 0（「现在」必须 100% 镜像上方主实况 `current`，绝不反向把非雨的「现在」篡改小雨）；
- * - 若当下已经落雨（isSurfaceRainingNow 且 next[0] 为雨态），同步充实「现在」的雨量与概率；
- * - 若当下未落雨但未来 1–2h 有高置信连续雨带靠近，精准按时刻映射回写到未来整点（至少 idx >= 1）。
+ * - 严格保护 idx === 0（「现在」必须 100% 镜像上方主实况 `current`，绝不反向把非降水的「现在」篡改小雨）；
+ * - 若当下已经出现降水（isSurfaceRainingNow 且 next[0] 为降水态），在同相态内同步充实「现在」的降水量与概率；
+ * - 若当下未降水但未来 1–2h 有高置信连续降水带靠近，精准按时刻在对应槽位同相态内映射回写到未来整点（至少 idx >= 1）。
  */
 export function reconcileMinutelyToHourly(
   hourly48: HourlyPoint[],
@@ -567,11 +636,19 @@ export function reconcileMinutelyToHourly(
   currentHumidity = 75
 ): HourlyPoint[] {
   if (!hourly48.length || (!minutelyRain && currentPrecip < 0.1)) return hourly48;
-  const band = evaluateMinutelyRainBand(minutelyRain, currentPrecip, nowMs, currentHumidity);
+  const band = evaluateMinutelyRainBand(
+    minutelyRain,
+    currentPrecip,
+    nowMs,
+    currentHumidity,
+    hourly48[0]?.code ?? 61,
+    hourly48[0]?.wxKey,
+    hourly48[0]?.temp
+  );
   if (!band.isHighConfidenceBand) return hourly48;
 
   const next = hourly48.map((h) => ({ ...h }));
-  const nowIsRainSlot = isRainWmoCode(next[0].code);
+  const nowIsRainSlot = isPrecipWmoCode(next[0].code, next[0].wxKey);
   const nowHourKey = next[0].time.slice(0, 13);
 
   const futureIdxByHour = new Map<string, number>();
@@ -622,14 +699,13 @@ export function reconcileMinutelyToHourly(
       addImpact(fallbackIdx, v, v);
     });
   } else {
+    // 无有效 5 分钟雷达点集（仅靠地面实况兜底）时，hOffset=0 仅对应当下首格，严禁在首格非降水时错推到 +1h
     band.hourImpacts.forEach(({ sumMm, max5m }, hOffset) => {
       const targetIdx =
         hOffset === 0
           ? band.isSurfaceRainingNow && nowIsRainSlot
             ? 0
-            : next.length > 1
-              ? 1
-              : -1
+            : -1
           : Math.min(next.length - 1, hOffset);
       addImpact(targetIdx, sumMm, max5m);
     });
@@ -647,15 +723,22 @@ export function reconcileMinutelyToHourly(
   slotImpacts.forEach(({ sumMm, max5m }, targetIdx) => {
     if (sumMm < 0.15 && max5m < 0.12) return;
     const h = next[targetIdx];
-    const radarCode = max5m >= 0.7 || sumMm >= 6 ? 65 : max5m >= 0.25 || sumMm >= 2.0 ? 63 : 61;
+    const intensity = max5m >= 0.7 || sumMm >= 6 ? 'heavy' : max5m >= 0.25 || sumMm >= 2.0 ? 'moderate' : 'light';
+    const slotPhaseRaw = getPrecipPhase(h.code, h.wxKey, h.temp);
+    const fallbackNowPhase = isPrecipWmoCode(next[0].code, next[0].wxKey)
+      ? getPrecipPhase(next[0].code, next[0].wxKey, next[0].temp)
+      : 'none';
+    const resolvedPhase: Exclude<PrecipPhase, 'none'> =
+      slotPhaseRaw !== 'none'
+        ? slotPhaseRaw
+        : fallbackNowPhase !== 'none'
+          ? fallbackNowPhase
+          : 'rain';
+    const upgraded = upgradePrecipCodeInPhase(resolvedPhase, intensity, h.code, h.wxKey);
     next[targetIdx] = {
       ...h,
-      code:
-        targetIdx === 0
-          ? Math.max(h.code, radarCode)
-          : isRainWmoCode(h.code)
-            ? Math.max(h.code, radarCode)
-            : radarCode,
+      code: upgraded.code,
+      wxKey: upgraded.wxKey ?? h.wxKey,
       precip: Math.max(h.precip, +sumMm.toFixed(1)),
       prob: Math.max(h.prob, band.isSurfaceRainingNow && targetIdx === 0 ? 95 : 85),
     };
@@ -696,19 +779,21 @@ export function reconcileDailyWithHourly(
       if (isHourlyRainLike(h)) rainCount++;
     }
     const nowSlot = nextHourly[0];
-    const nowIsDry = !nowSlot || (!isRainWmoCode(nowSlot.code) && nowSlot.precip <= 0);
-    // 今日中下午剩余整点数虽不足 16 格，但只要白天/傍晚仍有 >=6 小时覆盖、当下实况无雨且日总雨量 <1.5mm（非早间真大雨记录），允许及时收敛虚报假雨
+    const nowIsDry = !nowSlot || (!isPrecipWmoCode(nowSlot.code, nowSlot.wxKey) && nowSlot.precip <= 0);
+    // 今日中下午剩余整点数虽不足 16 格，但只要白天/傍晚仍有 >=6 小时覆盖、当下实况无降水且日总降水量 <1.5mm，允许及时收敛虚报假降水
     const hasFullCoverage =
       dIdx === 0
         ? indices.length >= 16 || (indices.length >= 6 && nowIsDry && day.precip < 1.5)
         : indices.length >= 16;
-    const dailyIsRain = isRainWmoCode(day.code);
+    const dailyIsRain = isPrecipWmoCode(day.code, day.wxKey);
 
     if (hasFullCoverage && dailyIsRain && rainCount === 0) {
       if (hSum >= 0.35 || hMaxProb >= 42) {
-        // 逐时确实存在弱降水信号（如午后 0.2~0.4mm），仅提亮未来整点（严禁篡改 idx=0「现在」）
+        // 逐时确实存在弱降水信号（如午后 0.2~0.4mm），按当日相态提亮未来整点（严禁篡改 idx=0「现在」）
         const futureIndices = indices.filter((hi) => hi > 0);
         if (futureIndices.length > 0) {
+          const dayPhaseRaw = getPrecipPhase(day.code, day.wxKey, (day.tmax + day.tmin) / 2);
+          const dayPhase: Exclude<PrecipPhase, 'none'> = dayPhaseRaw === 'none' ? 'rain' : dayPhaseRaw;
           const wetCandidates = futureIndices
             .filter((hi) => nextHourly[hi].precip >= 0.1 || nextHourly[hi].prob >= 35)
             .sort(
@@ -720,30 +805,55 @@ export function reconcileDailyWithHourly(
           const toPromote = wetCandidates.length ? wetCandidates.slice(0, 3) : [futureIndices[0]];
           for (const hi of toPromote) {
             const h = nextHourly[hi];
+            const up = upgradePrecipCodeInPhase(dayPhase, h.precip >= 1.5 ? 'light' : 'drizzle');
             nextHourly[hi] = {
               ...h,
-              code: h.precip >= 1.5 ? 61 : 51,
+              code: up.code,
+              wxKey: up.wxKey,
               prob: Math.max(h.prob, Math.min(68, Math.round(day.prob * 0.85))),
             };
           }
         }
       } else {
-        // 1km + 5模型逐时全天共识极微/无雨：收敛日预报为阴/多云，消除日/时矛盾
+        // 1km + 5模型逐时全天共识极微/无降水：收敛日预报为阴/多云，消除日/时矛盾
         const nextCode = hMaxProb >= 22 || hSum >= 0.1 ? 3 : 2;
         nextDaily[dIdx] = {
           ...day,
           code: nextCode,
+          wxKey: undefined,
           nightCode: nextCode === 3 ? 3 : 2,
+          nightWxKey: undefined,
           precip: +hSum.toFixed(1),
           prob: Math.round(clamp(0.6 * hMaxProb + 0.4 * day.prob, 0, 45)),
         };
       }
     } else if (!dailyIsRain && rainCount > 0 && (hSum >= 0.4 || hMaxProb >= 55)) {
-      const upCode = hSum >= 10 ? 63 : hSum >= 1.5 ? 61 : 51;
+      const phaseCounts = new Map<Exclude<PrecipPhase, 'none'>, number>();
+      for (const hi of indices) {
+        const h = nextHourly[hi];
+        if (!isHourlyRainLike(h)) continue;
+        const p = getPrecipPhase(h.code, h.wxKey, h.temp);
+        const eff: Exclude<PrecipPhase, 'none'> = p === 'none' ? 'rain' : p;
+        phaseCounts.set(eff, (phaseCounts.get(eff) ?? 0) + 1);
+      }
+      let dominantPhase: Exclude<PrecipPhase, 'none'> = 'rain';
+      let bestCount = -1;
+      for (const [p, cnt] of phaseCounts.entries()) {
+        if (cnt > bestCount) {
+          bestCount = cnt;
+          dominantPhase = p;
+        }
+      }
+      const intensity = hSum >= 10 ? 'moderate' : hSum >= 1.5 ? 'light' : 'drizzle';
+      const up = upgradePrecipCodeInPhase(dominantPhase, intensity);
+      const upNight = upgradePrecipCodeInPhase(dominantPhase, 'light');
+      const shouldPromoteNight = hSum >= 1.5 || dominantPhase !== 'rain';
       nextDaily[dIdx] = {
         ...day,
-        code: upCode,
-        nightCode: upCode >= 61 ? 61 : day.nightCode,
+        code: up.code,
+        wxKey: up.wxKey,
+        nightCode: shouldPromoteNight ? upNight.code : day.nightCode,
+        nightWxKey: shouldPromoteNight ? upNight.wxKey : day.nightWxKey,
         precip: Math.max(day.precip, +hSum.toFixed(1)),
         prob: Math.max(day.prob, hMaxProb),
       };
@@ -778,6 +888,7 @@ export function buildDaily40WithAnchoring(
       precip: d.precip,
       prob: d.prob,
       code: d.code,
+      wxKey: d.wxKey,
     });
   }
 
@@ -860,20 +971,31 @@ export function buildDaily40WithAnchoring(
       const precip = precVals.length ? +quantile(precVals, 0.5).toFixed(1) : 0;
       const wetCount = precVals.filter((v) => v >= 0.8).length;
       const prob = precVals.length >= 3 ? Math.round((wetCount / precVals.length) * 100) : precip >= 1 ? 58 : 22;
-      const code = precip >= 6 ? 63 : precip >= 1.2 || prob >= 48 ? 61 : prob >= 30 ? 3 : 2;
+      const safeTmax = Math.max(tmax, tmin + 1);
+      const tmean = +((safeTmax + tmin) / 2).toFixed(1);
+      let code = prob >= 30 ? 3 : 2;
+      let wxKey: WxKey | undefined;
+      if (precip >= 6 || precip >= 1.2 || prob >= 48) {
+        const sPhaseRaw = getPrecipPhase(2, undefined, tmean);
+        const sPhase: Exclude<PrecipPhase, 'none'> = sPhaseRaw === 'none' ? 'rain' : sPhaseRaw;
+        const up = upgradePrecipCodeInPhase(sPhase, precip >= 6 ? 'moderate' : 'light');
+        code = up.code;
+        wxKey = up.wxKey;
+      }
 
       result.push({
         date: dt,
         dayIndex: result.length + 1,
         tier: 'seasonal',
-        tmax: Math.max(tmax, tmin + 1),
+        tmax: safeTmax,
         tmin,
-        tmean: +((tmax + tmin) / 2).toFixed(1),
+        tmean,
         p10,
         p90,
         precip,
         prob,
         code,
+        wxKey,
       });
     }
   }

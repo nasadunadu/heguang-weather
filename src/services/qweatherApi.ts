@@ -1,4 +1,4 @@
-import type { AirQuality, MinutelyRainData, WeatherAlert } from '../types/weather';
+import type { AirQuality, MinutelyRainData, WeatherAlert, WxKey } from '../types/weather';
 import { computeCnAqi } from '../utils/format';
 import { fetchAppApiJson } from './nativeBridge';
 
@@ -13,6 +13,8 @@ export interface QWeatherObs {
   cloud: number | null;
   precip: number;
   wmoCode: number;
+  wxKey?: WxKey;
+  icon?: number;
   text: string;
   obsTime: string;
   resolutionKm?: number;
@@ -27,6 +29,8 @@ export interface QWeatherHourlyPoint {
   precip: number;
   prob: number;
   wmoCode: number;
+  wxKey?: WxKey;
+  icon?: number;
   text: string;
 }
 
@@ -35,7 +39,11 @@ export interface QWeatherDailyPoint {
   tmax: number;
   tmin: number;
   code: number;
+  wxKey?: WxKey;
   nightCode: number;
+  nightWxKey?: WxKey;
+  iconDay?: number;
+  iconNight?: number;
   precip: number;
   prob: number;
   windMax: number;

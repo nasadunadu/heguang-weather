@@ -679,7 +679,7 @@ export function loadQwCacheSnapshotSync(filePath = getQwCacheFilePath()) {
         })
         .slice(-spec.maxEntries);
       for (const [k, rec] of valid) {
-        spec.map.set(k, { ts: rec.ts, val: rec.val });
+        spec.map.set(k, { ts: rec.ts, val: normalizeSnapshotCacheValue(spec.name, rec.val) });
         restored += 1;
       }
     }
@@ -1302,22 +1302,115 @@ async function queryAmapSearch(q) {
 }
 
 // ==================== 和风天气国内实况 / 24h / 1km雷达 / 预警 / 国控AQI ====================
+const LEGACY_WMO_CODE_SET = new Set([
+  0, 1, 2, 3, 45, 48, 51, 53, 55, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99,
+]);
+
+function clampToLegacyWmo(codeRaw) {
+  const n = Number(codeRaw);
+  return Number.isFinite(n) && LEGACY_WMO_CODE_SET.has(n) ? n : 2;
+}
+
 export function qweatherIconToWmo(iconRaw) {
   const icon = Number(iconRaw);
   if (icon === 100 || icon === 150) return 0; // 晴
   if (icon === 101 || icon === 102 || icon === 103 || icon === 151 || icon === 152 || icon === 153) return 2; // 多云
   if (icon === 104) return 3; // 阴
   if (icon === 300 || icon === 301 || icon === 350 || icon === 351) return 80; // 阵雨
-  if (icon === 302 || icon === 303 || icon === 304) return 95; // 雷阵雨
-  if (icon === 305 || icon === 309 || icon === 399) return 61; // 小雨/毛毛雨
+  if (icon === 304) return 96; // 雷阵雨伴冰雹（老表准确码）
+  if (icon === 302 || icon === 303) return 95; // 雷阵雨
+  if (icon === 309) return 51; // 毛毛雨（老表准确码）
+  if (icon === 305 || icon === 399) return 61; // 小雨
   if (icon === 306 || icon === 314) return 63; // 中雨
-  if (icon === 307 || icon === 308 || (icon >= 310 && icon <= 318)) return 65; // 大暴雨
   if (icon === 313) return 66; // 冻雨
-  if (icon === 400 || icon === 404 || icon === 405 || icon === 406 || icon === 407 || icon === 456 || icon === 457 || icon === 499) return 71; // 小雪/雨夹雪
+  if (icon === 307 || icon === 308 || (icon >= 310 && icon <= 318)) return 65; // 大暴雨
+  if (icon === 407 || icon === 457) return 85; // 阵雪（老表准确码）
+  if (icon === 400 || icon === 404 || icon === 405 || icon === 406 || icon === 456 || icon === 499) return 71; // 小雪/雨夹雪兼容码
   if (icon === 401 || icon === 408) return 73; // 中雪
   if (icon === 402 || icon === 403 || icon === 409 || icon === 410) return 75; // 大暴雪
-  if (icon >= 500 && icon <= 515) return 45; // 雾/霾/沙尘
+  if (icon >= 500 && icon <= 515) return 45; // 雾/霾/沙尘兼容码
   return 2;
+}
+
+export function qweatherConditionWxKey(iconRaw, textRaw = '') {
+  const icon = Number(iconRaw);
+  if (icon === 404 || icon === 405 || icon === 406 || icon === 456) return 'sleet';
+  if (icon === 304) return 'hail';
+  if (icon === 502 || icon === 511 || icon === 512 || icon === 513) return 'haze';
+  if (icon === 503 || icon === 504) return 'dust';
+  if (icon === 507 || icon === 508) return 'sandstorm';
+
+  const text = typeof textRaw === 'string' ? textRaw.trim() : '';
+  if (!text) return undefined;
+  if (text.includes('雨夹雪') || text.includes('雨雪')) return 'sleet';
+  if (text.includes('冰雹')) return 'hail';
+  if (text.includes('沙尘暴')) return 'sandstorm';
+  if (text.includes('浮尘') || text.includes('扬沙') || text === '沙尘') return 'dust';
+  if (text.includes('霾')) return 'haze';
+  return undefined;
+}
+
+function normalizeCachedObs(obs) {
+  if (!obs || typeof obs !== 'object') return obs;
+  const wmoCode =
+    Number.isFinite(Number(obs.icon)) && Number(obs.icon) > 0
+      ? qweatherIconToWmo(obs.icon)
+      : clampToLegacyWmo(obs.wmoCode);
+  const wxKey = obs.wxKey || qweatherConditionWxKey(obs.icon, obs.text);
+  return wxKey ? { ...obs, wmoCode, wxKey } : { ...obs, wmoCode };
+}
+
+function normalizeCachedHourlyList(list) {
+  if (!Array.isArray(list)) return list;
+  return list.map((h) => {
+    if (!h || typeof h !== 'object') return h;
+    const wmoCode =
+      Number.isFinite(Number(h.icon)) && Number(h.icon) > 0
+        ? qweatherIconToWmo(h.icon)
+        : clampToLegacyWmo(h.wmoCode);
+    const wxKey = h.wxKey || qweatherConditionWxKey(h.icon, h.text);
+    return wxKey ? { ...h, wmoCode, wxKey } : { ...h, wmoCode };
+  });
+}
+
+function normalizeCachedDailyList(list) {
+  if (!Array.isArray(list)) return list;
+  return list.map((d) => {
+    if (!d || typeof d !== 'object') return d;
+    const code =
+      Number.isFinite(Number(d.iconDay)) && Number(d.iconDay) > 0
+        ? qweatherIconToWmo(d.iconDay)
+        : clampToLegacyWmo(d.code);
+    const nightCode =
+      Number.isFinite(Number(d.iconNight)) && Number(d.iconNight) > 0
+        ? qweatherIconToWmo(d.iconNight)
+        : clampToLegacyWmo(d.nightCode);
+    const wxKey = d.wxKey || qweatherConditionWxKey(d.iconDay, d.textDay);
+    const nightWxKey = d.nightWxKey || qweatherConditionWxKey(d.iconNight, d.textNight);
+    return {
+      ...d,
+      code,
+      nightCode,
+      ...(wxKey ? { wxKey } : {}),
+      ...(nightWxKey ? { nightWxKey } : {}),
+    };
+  });
+}
+
+function normalizeSnapshotCacheValue(specName, val) {
+  if (!val) return val;
+  if (specName === 'obs') return normalizeCachedObs(val);
+  if (specName === 'hourly') return normalizeCachedHourlyList(val);
+  if (specName === 'daily') return normalizeCachedDailyList(val);
+  if (specName === 'caiyun' && typeof val === 'object') {
+    return {
+      ...val,
+      obs: normalizeCachedObs(val.obs),
+      hourly24: normalizeCachedHourlyList(val.hourly24),
+      daily15: normalizeCachedDailyList(val.daily15),
+    };
+  }
+  return val;
 }
 
 async function fetchQWeatherJson(path) {
@@ -1419,6 +1512,9 @@ export function parseQwV1Current(json) {
   const windDirRaw = Number(json.wind?.direction?.degree);
   const pressureRaw = Number(json.pressure?.value);
   const precipRaw = Number(json.precipitation?.amount?.value);
+  const iconNum = Number(json.condition?.code);
+  const text = typeof json.condition?.text === 'string' ? json.condition.text : '';
+  const wxKey = qweatherConditionWxKey(json.condition?.code, text);
   return {
     temp,
     apparent,
@@ -1430,7 +1526,9 @@ export function parseQwV1Current(json) {
     cloud: toPercent(json.cloudCover),
     precip: Number.isFinite(precipRaw) ? +Math.max(0, precipRaw).toFixed(2) : 0,
     wmoCode: qweatherIconToWmo(json.condition?.code),
-    text: typeof json.condition?.text === 'string' ? json.condition.text : '',
+    ...(Number.isFinite(iconNum) && iconNum > 0 ? { icon: iconNum } : {}),
+    ...(wxKey ? { wxKey } : {}),
+    text,
     obsTime: typeof json.validTime === 'string' ? json.validTime : '',
     resolutionKm: 1,
   };
@@ -1450,6 +1548,9 @@ export function parseQwV1Hourly(json) {
       : 0;
     const precipVal = Number(h?.precipitation?.amount?.value);
     const windDirRaw = Number(h?.wind?.direction?.degree);
+    const iconNum = Number(h?.condition?.code);
+    const text = typeof h?.condition?.text === 'string' ? h.condition.text : '';
+    const wxKey = qweatherConditionWxKey(h?.condition?.code, text);
     out.push({
       time: h.forecastTime.slice(0, 16), // YYYY-MM-DDTHH:00
       temp: +tempVal.toFixed(1),
@@ -1459,7 +1560,9 @@ export function parseQwV1Hourly(json) {
       precip: Number.isFinite(precipVal) ? +Math.max(0, precipVal).toFixed(2) : 0,
       prob,
       wmoCode: qweatherIconToWmo(h?.condition?.code),
-      text: typeof h?.condition?.text === 'string' ? h.condition.text : '',
+      ...(Number.isFinite(iconNum) && iconNum > 0 ? { icon: iconNum } : {}),
+      ...(wxKey ? { wxKey } : {}),
+      text,
     });
   }
   return out;
@@ -1470,6 +1573,9 @@ function parseQwV7Current(json) {
   const n = json.now;
   const temp = Number(n.temp);
   if (!Number.isFinite(temp)) return null;
+  const iconNum = Number(n.icon);
+  const text = typeof n.text === 'string' ? n.text : '';
+  const wxKey = qweatherConditionWxKey(n.icon, text);
   return {
     temp,
     apparent: Number.isFinite(Number(n.feelsLike)) ? Number(n.feelsLike) : temp,
@@ -1481,7 +1587,9 @@ function parseQwV7Current(json) {
     cloud: Number.isFinite(Number(n.cloud)) ? Number(n.cloud) : null,
     precip: Number.isFinite(Number(n.precip)) ? Number(n.precip) : 0,
     wmoCode: qweatherIconToWmo(n.icon),
-    text: typeof n.text === 'string' ? n.text : '',
+    ...(Number.isFinite(iconNum) && iconNum > 0 ? { icon: iconNum } : {}),
+    ...(wxKey ? { wxKey } : {}),
+    text,
     obsTime: typeof n.obsTime === 'string' ? n.obsTime : '',
     resolutionKm: 10,
   };
@@ -1493,6 +1601,9 @@ function parseQwV7Hourly(json) {
   for (const h of json.hourly) {
     const temp = Number(h.temp);
     if (!Number.isFinite(temp) || typeof h.fxTime !== 'string') continue;
+    const iconNum = Number(h.icon);
+    const text = typeof h.text === 'string' ? h.text : '';
+    const wxKey = qweatherConditionWxKey(h.icon, text);
     out.push({
       time: h.fxTime.slice(0, 16),
       temp,
@@ -1502,7 +1613,9 @@ function parseQwV7Hourly(json) {
       precip: Number.isFinite(Number(h.precip)) ? Number(h.precip) : 0,
       prob: Number.isFinite(Number(h.pop)) ? Number(h.pop) : 0,
       wmoCode: qweatherIconToWmo(h.icon),
-      text: typeof h.text === 'string' ? h.text : '',
+      ...(Number.isFinite(iconNum) && iconNum > 0 ? { icon: iconNum } : {}),
+      ...(wxKey ? { wxKey } : {}),
+      text,
     });
   }
   return out;
@@ -1516,14 +1629,21 @@ function parseQwV7Daily(json) {
     const tmax = Number(d.tempMax);
     const tmin = Number(d.tempMin);
     if (!date || !Number.isFinite(tmax) || !Number.isFinite(tmin)) continue;
+    const iconDayNum = Number(d.iconDay);
+    const iconNightRaw = d.iconNight || d.iconDay;
+    const iconNightNum = Number(iconNightRaw);
+    const textDay = typeof d.textDay === 'string' ? d.textDay : '';
+    const textNight = typeof d.textNight === 'string' ? d.textNight : textDay;
     const code = qweatherIconToWmo(d.iconDay);
-    const nightCode = qweatherIconToWmo(d.iconNight || d.iconDay);
+    const nightCode = qweatherIconToWmo(iconNightRaw);
+    const wxKey = qweatherConditionWxKey(d.iconDay, textDay);
+    const nightWxKey = qweatherConditionWxKey(iconNightRaw, textNight);
     const precip = Number.isFinite(Number(d.precip)) ? +Math.max(0, Number(d.precip)).toFixed(1) : 0;
     const windMax = Number.isFinite(Number(d.windSpeedDay)) ? +Number(d.windSpeedDay).toFixed(1) : 8;
     const windDir = Number.isFinite(Number(d.wind360Day)) ? Math.round(Number(d.wind360Day)) : 90;
     const uvMax = Number.isFinite(Number(d.uvIndex)) ? +Number(d.uvIndex).toFixed(1) : 4;
     const humidity = Number.isFinite(Number(d.humidity)) ? Math.round(Number(d.humidity)) : 60;
-    const isRainCode = (code >= 51 && code <= 67) || (code >= 80 && code <= 99);
+    const isRainCode = (code >= 51 && code <= 77) || (code >= 80 && code <= 99);
     const prob =
       precip >= 10 ? 85 : precip >= 3 ? 72 : precip >= 0.5 ? 58 : precip >= 0.1 ? 42 : isRainCode ? 45 : 12;
     out.push({
@@ -1532,6 +1652,12 @@ function parseQwV7Daily(json) {
       tmin: +tmin.toFixed(1),
       code,
       nightCode,
+      ...(Number.isFinite(iconDayNum) && iconDayNum > 0 ? { iconDay: iconDayNum } : {}),
+      ...(Number.isFinite(iconNightNum) && iconNightNum > 0 ? { iconNight: iconNightNum } : {}),
+      ...(textDay ? { textDay } : {}),
+      ...(textNight ? { textNight } : {}),
+      ...(wxKey ? { wxKey } : {}),
+      ...(nightWxKey ? { nightWxKey } : {}),
       precip,
       prob,
       windMax,
@@ -1626,16 +1752,16 @@ const CAIYUN_SKYCON_MAP = {
   PARTLY_CLOUDY_DAY: { wmo: 2, text: '多云' },
   PARTLY_CLOUDY_NIGHT: { wmo: 2, text: '多云' },
   CLOUDY: { wmo: 3, text: '阴' },
-  LIGHT_HAZE: { wmo: 45, text: '轻度雾霾' },
-  MODERATE_HAZE: { wmo: 45, text: '中度雾霾' },
-  HEAVY_HAZE: { wmo: 45, text: '重度雾霾' },
+  LIGHT_HAZE: { wmo: 45, text: '轻度雾霾', wxKey: 'haze' },
+  MODERATE_HAZE: { wmo: 45, text: '中度雾霾', wxKey: 'haze' },
+  HEAVY_HAZE: { wmo: 45, text: '重度雾霾', wxKey: 'haze' },
   FOG: { wmo: 45, text: '雾' },
-  DUST: { wmo: 45, text: '浮尘' },
-  SAND: { wmo: 45, text: '沙尘' },
+  DUST: { wmo: 45, text: '浮尘', wxKey: 'dust' },
+  SAND: { wmo: 45, text: '沙尘', wxKey: 'sandstorm' },
   LIGHT_RAIN: { wmo: 61, text: '小雨' },
   MODERATE_RAIN: { wmo: 63, text: '中雨' },
   HEAVY_RAIN: { wmo: 65, text: '大雨' },
-  STORM_RAIN: { wmo: 65, text: '暴雨' },
+  STORM_RAIN: { wmo: 82, text: '暴雨' },
   LIGHT_SNOW: { wmo: 71, text: '小雪' },
   MODERATE_SNOW: { wmo: 73, text: '中雪' },
   HEAVY_SNOW: { wmo: 75, text: '大雪' },
@@ -1693,6 +1819,7 @@ export function parseCaiyunWeather(json) {
       cloud: toPercent(rt.cloudrate),
       precip,
       wmoCode: sky.wmo,
+      ...(sky.wxKey ? { wxKey: sky.wxKey } : {}),
       text: sky.text,
       obsTime,
       resolutionKm: 1,
@@ -1731,6 +1858,7 @@ export function parseCaiyunWeather(json) {
         precip: Number.isFinite(precipRaw) ? +Math.max(0, precipRaw).toFixed(2) : 0,
         prob: Number.isFinite(probRaw) ? Math.round(Math.max(0, Math.min(100, probRaw))) : 0,
         wmoCode: sky.wmo,
+        ...(sky.wxKey ? { wxKey: sky.wxKey } : {}),
         text: sky.text,
       });
     }
@@ -1760,7 +1888,7 @@ export function parseCaiyunWeather(json) {
       const avgRate = Number(dPrecips[i]?.avg);
       const precip = Number.isFinite(avgRate) ? +Math.max(0, avgRate * 24).toFixed(1) : 0;
       const probRaw = Number(dPrecips[i]?.probability);
-      const isRainCode = (daySky.wmo >= 51 && daySky.wmo <= 67) || (daySky.wmo >= 80 && daySky.wmo <= 99);
+      const isRainCode = (daySky.wmo >= 51 && daySky.wmo <= 77) || (daySky.wmo >= 80 && daySky.wmo <= 99);
       const prob = Number.isFinite(probRaw)
         ? Math.round(Math.max(0, Math.min(100, probRaw)))
         : precip >= 10
@@ -1784,6 +1912,8 @@ export function parseCaiyunWeather(json) {
         tmin: +tmin.toFixed(1),
         code: daySky.wmo,
         nightCode: nightSky.wmo,
+        ...(daySky.wxKey ? { wxKey: daySky.wxKey } : {}),
+        ...(nightSky.wxKey ? { nightWxKey: nightSky.wxKey } : {}),
         precip,
         prob,
         windMax: Number.isFinite(windSpeedRaw) ? +Math.max(0, windSpeedRaw).toFixed(1) : 8,

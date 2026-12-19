@@ -1,4 +1,9 @@
-import { MODEL_LIST } from '../constants/weather';
+import {
+  getPrecipPhase,
+  isPrecipWmoCode,
+  MODEL_LIST,
+  upgradePrecipCodeInPhase,
+} from '../constants/weather';
 import type {
   AirQuality,
   CityLocation,
@@ -7,9 +12,11 @@ import type {
   HourlyPoint,
   ModelDailySeries,
   ModelKey,
+  PrecipPhase,
   SourceHealthItem,
   UserSettings,
   WeatherBundle,
+  WxKey,
 } from '../types/weather';
 import { clamp, computeCnAqi, getTodayYmdInTz, shiftYmd } from '../utils/format';
 import { coordBucket, getCache, getStaleCache, setCache } from './cache';
@@ -18,7 +25,6 @@ import {
   analyzeDaily40,
   buildDaily40WithAnchoring,
   fuseHourlyForecasts,
-  isRainWmoCode,
   reconcileDailyWithHourly,
   reconcileMinutelyToHourly,
 } from './fusionEngine';
@@ -154,14 +160,16 @@ export function resolveSurfaceWeatherCode(
   humidity: number,
   cloud: number,
   minutely: WeatherBundle['minutelyRain'],
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  wxKey?: WxKey,
+  tempC?: number
 ): number {
-  const band = evaluateMinutelyRainBand(minutely, precip, nowMs, humidity);
+  const band = evaluateMinutelyRainBand(minutely, precip, nowMs, humidity, code, wxKey, tempC);
   const p0 = band.activePts[0]?.p.precip ?? 0;
   const p1 = band.activePts[1]?.p.precip ?? 0;
-  const isRainCode = isRainWmoCode(code);
+  const isPrecipCode = isPrecipWmoCode(code, wxKey);
 
-  if (isRainCode) {
+  if (isPrecipCode) {
     const isDryAirVirga = precip <= 0 && humidity < 65 && p0 < 0.05 && p1 < 0.05;
     if (isDryAirVirga) {
       return cloud >= 75 ? 3 : cloud >= 40 ? 2 : 1;
@@ -170,9 +178,10 @@ export function resolveSurfaceWeatherCode(
   }
 
   if (band.isSurfaceRainingNow) {
-    if (precip >= 8 || p0 >= 0.7) return 65;
-    if (precip >= 2.5 || p0 >= 0.25) return 63;
-    return 61;
+    const rawPhase = getPrecipPhase(code <= 3 ? code : 2, wxKey, tempC);
+    const phase: Exclude<PrecipPhase, 'none'> = rawPhase === 'none' ? 'rain' : rawPhase;
+    const intensity = precip >= 8 || p0 >= 0.7 ? 'heavy' : precip >= 2.5 || p0 >= 0.25 ? 'moderate' : 'light';
+    return upgradePrecipCodeInPhase(phase, intensity, code, wxKey).code;
   }
 
   return code;
@@ -180,18 +189,20 @@ export function resolveSurfaceWeatherCode(
 
 /**
  * 构造 24h 预报独立首点「现在」：100% 镜像上方主实况 `current`，
- * 不再借壳吞掉下一个整点，也不残留下一小时的 precip/prob 导致「无雨图标却亮有雨」。
+ * 全相态保留雨/雪/雨夹雪/冻雨/冰雹降水信号；在零回波 residual 余雨态下压平高置信概率避免误触临期蓝框。
  */
 export function buildNowHourlyPoint(
   current: Pick<
     CurrentWeather,
-    'temp' | 'apparent' | 'humidity' | 'windSpeed' | 'windDir' | 'precip' | 'code' | 'isDay'
+    'temp' | 'apparent' | 'humidity' | 'windSpeed' | 'windDir' | 'precip' | 'code' | 'wxKey' | 'isDay'
   >,
   aqiValue: number,
-  currentHourIso: string
+  currentHourIso: string,
+  isResidualPrecip = false
 ): HourlyPoint {
-  const rainNow = isRainWmoCode(current.code);
+  const precipNow = isPrecipWmoCode(current.code, current.wxKey);
   const safeHourIso = currentHourIso.length >= 13 ? currentHourIso.slice(0, 13) : getChinaNowParts().hourIso;
+  const prob = !precipNow ? 0 : isResidualPrecip ? 55 : current.precip >= 0.1 ? 85 : 65;
   return {
     time: `${safeHourIso}:00`,
     hourLabel: '现在',
@@ -201,12 +212,33 @@ export function buildNowHourlyPoint(
     humidity: current.humidity,
     wind: current.windSpeed,
     windDir: current.windDir,
-    prob: rainNow ? (current.precip >= 0.1 ? 85 : 65) : 0,
-    precip: rainNow ? Math.max(0, current.precip) : 0,
+    prob,
+    precip: precipNow ? Math.max(0, current.precip) : 0,
     code: current.code,
+    wxKey: current.wxKey,
     isDay: current.isDay,
     aqi: aqiValue,
   };
+}
+
+/**
+ * 今日高低温与体感边界保底封顶：确保实况温度/体感超出预报 [tmin, tmax] / [appMin, appMax] 时同屏不倒挂。
+ */
+export function clampTodayTempBounds(
+  daily16: DailyForecast[],
+  currentTemp: number,
+  currentApparent?: number
+): void {
+  const today = daily16[0];
+  if (!today) return;
+  if (Number.isFinite(currentTemp)) {
+    if (currentTemp > today.tmax) today.tmax = currentTemp;
+    if (currentTemp < today.tmin) today.tmin = currentTemp;
+  }
+  if (typeof currentApparent === 'number' && Number.isFinite(currentApparent)) {
+    if (currentApparent > today.appMax) today.appMax = currentApparent;
+    if (currentApparent < today.appMin) today.appMin = currentApparent;
+  }
 }
 
 /**
@@ -308,9 +340,12 @@ function buildChinaDirectBundle(
     appMax: d.tmax,
     appMin: d.tmin,
     code: d.code,
+    wxKey: d.wxKey,
     nightCode: d.nightCode,
+    nightWxKey: d.nightWxKey,
     precip: d.precip,
     prob: d.prob,
+    humidity: typeof d.humidity === 'number' && Number.isFinite(d.humidity) ? Math.round(d.humidity) : undefined,
     windMax: d.windMax,
     windDir: d.windDir,
     uvMax: d.uvMax,
@@ -358,6 +393,7 @@ function buildChinaDirectBundle(
   let currentCloud = baseSkeleton?.current.cloudCover ?? (rawDaily15[0].code <= 1 ? 15 : rawDaily15[0].code === 2 ? 50 : 85);
   let currentPrecip = firstH?.precip ?? 0;
   let currentCode = firstH?.wmoCode ?? rawDaily15[0].code;
+  let currentWxKey: WxKey | undefined = firstH?.wxKey ?? rawDaily15[0].wxKey;
 
   if (qw.obs) {
     currentTemp = +qw.obs.temp.toFixed(1);
@@ -369,12 +405,16 @@ function buildChinaDirectBundle(
     if (qw.obs.pressure != null) currentPressure = +qw.obs.pressure.toFixed(1);
     if (qw.obs.cloud != null) currentCloud = Math.round(qw.obs.cloud);
     currentPrecip = +qw.obs.precip.toFixed(1);
+    currentWxKey = qw.obs.wxKey;
     currentCode = resolveSurfaceWeatherCode(
       qw.obs.wmoCode,
       currentPrecip,
       currentHumidity,
       currentCloud,
-      qw.minutely
+      qw.minutely,
+      Date.now(),
+      currentWxKey,
+      currentTemp
     );
   } else if (qw.obsTemp != null) {
     currentTemp = +qw.obsTemp.toFixed(1);
@@ -383,7 +423,10 @@ function buildChinaDirectBundle(
       currentPrecip,
       currentHumidity,
       currentCloud,
-      qw.minutely
+      qw.minutely,
+      Date.now(),
+      currentWxKey,
+      currentTemp
     );
   } else {
     currentCode = resolveSurfaceWeatherCode(
@@ -391,8 +434,23 @@ function buildChinaDirectBundle(
       currentPrecip,
       currentHumidity,
       currentCloud,
-      qw.minutely
+      qw.minutely,
+      Date.now(),
+      currentWxKey,
+      currentTemp
     );
+  }
+  if (currentCode <= 3 && (currentWxKey === 'sleet' || currentWxKey === 'hail')) {
+    currentWxKey = undefined;
+  }
+  if (
+    currentCode === 71 &&
+    !currentWxKey &&
+    currentTemp > 0.5 &&
+    currentTemp <= 2.5 &&
+    !((qw.obs?.wmoCode ?? 0) >= 71 || (firstH?.wmoCode ?? 0) >= 71)
+  ) {
+    currentWxKey = 'sleet';
   }
 
   const currentObj: CurrentWeather = {
@@ -406,6 +464,7 @@ function buildChinaDirectBundle(
     cloudCover: currentCloud,
     precip: currentPrecip,
     code: currentCode,
+    wxKey: currentWxKey,
     isDay: isDayNow,
     obsAnchored: true,
     resolutionKm,
@@ -432,6 +491,7 @@ function buildChinaDirectBundle(
         prob: h.prob,
         precip: h.precip,
         code: h.wmoCode,
+        wxKey: h.wxKey,
         isDay: hhmm >= rise && hhmm < set,
         aqi: aqi.cnAqi,
       };
@@ -455,21 +515,28 @@ function buildChinaDirectBundle(
     qw.obs?.windDir ?? null,
     resolutionKm
   );
-  const nowPoint = buildNowHourlyPoint(currentObj, aqi.cnAqi, nowHourIso);
+  const nowMsDirect = Date.now();
+  const nowBandDirect = evaluateMinutelyRainBand(
+    qw.minutely,
+    currentPrecip,
+    nowMsDirect,
+    currentHumidity,
+    currentObj.code,
+    currentObj.wxKey,
+    currentObj.temp
+  );
+  const nowPoint = buildNowHourlyPoint(currentObj, aqi.cnAqi, nowHourIso, nowBandDirect.isResidualPrecip);
   const hourlyWithNow = [nowPoint, ...fusedFuture.hourly48];
   const hourlyWithRadar = reconcileMinutelyToHourly(
     hourlyWithNow,
     qw.minutely,
     currentPrecip,
-    Date.now(),
+    nowMsDirect,
     currentHumidity
   );
   const synced = reconcileDailyWithHourly(rawDaily15, hourlyWithRadar);
   const daily16 = synced.daily16;
-  if (daily16[0]) {
-    if (currentTemp > daily16[0].tmax) daily16[0].tmax = currentTemp;
-    if (currentTemp < daily16[0].tmin) daily16[0].tmin = currentTemp;
-  }
+  clampTodayTempBounds(daily16, currentTemp, currentApparent);
 
   const expectedYesterday = getPreviousDateStr(daily16[0]?.date || todayDate);
   const validYesterday =
@@ -648,19 +715,56 @@ export async function loadWeatherBundle(
     };
 
   const dObj = fj.daily;
+  const hTimesForDaily: string[] = fj.hourly?.time || [];
+  const hHumForDaily: (number | null)[] = fj.hourly?.relative_humidity_2m || [];
+  const dailyMeanHumByDate = new Map<string, number>();
+  if (hTimesForDaily.length > 0 && hHumForDaily.length > 0) {
+    const sums = new Map<string, { s: number; c: number }>();
+    for (let hi = 0; hi < hTimesForDaily.length; hi++) {
+      const dtKey = String(hTimesForDaily[hi] || '').slice(0, 10);
+      const hv = hHumForDaily[hi];
+      if (!dtKey || typeof hv !== 'number' || !Number.isFinite(hv)) continue;
+      const rec = sums.get(dtKey) ?? { s: 0, c: 0 };
+      rec.s += hv;
+      rec.c += 1;
+      sums.set(dtKey, rec);
+    }
+    sums.forEach((rec, dtKey) => {
+      if (rec.c > 0) dailyMeanHumByDate.set(dtKey, Math.round(rec.s / rec.c));
+    });
+  }
+
   const allDaily: DailyForecast[] = dObj.time.map((date: string, i: number) => {
     const code = dObj.weather_code?.[i] ?? 2;
+    const tmax = +(dObj.temperature_2m_max?.[i] ?? 0).toFixed(1);
+    const tmin = +(dObj.temperature_2m_min?.[i] ?? 0).toFixed(1);
     const precip = +(dObj.precipitation_sum?.[i] ?? 0).toFixed(1);
+    let nightCode = code <= 1 ? 0 : code === 2 ? 2 : isPrecipWmoCode(code) ? code : 3;
+    let nightWxKey: WxKey | undefined;
+    if (precip >= 1) {
+      const basePrecip = isPrecipWmoCode(code);
+      const nPhaseRaw = getPrecipPhase(basePrecip ? code : 2, undefined, tmin);
+      const nPhase: Exclude<PrecipPhase, 'none'> = nPhaseRaw === 'none' ? 'rain' : nPhaseRaw;
+      const upNight = upgradePrecipCodeInPhase(
+        nPhase,
+        precip >= 5 ? 'moderate' : 'light',
+        basePrecip ? code : undefined
+      );
+      nightCode = upNight.code;
+      nightWxKey = upNight.wxKey;
+    }
     return {
       date,
-      tmax: +(dObj.temperature_2m_max?.[i] ?? 0).toFixed(1),
-      tmin: +(dObj.temperature_2m_min?.[i] ?? 0).toFixed(1),
-      appMax: +(dObj.apparent_temperature_max?.[i] ?? dObj.temperature_2m_max?.[i] ?? 0).toFixed(1),
-      appMin: +(dObj.apparent_temperature_min?.[i] ?? dObj.temperature_2m_min?.[i] ?? 0).toFixed(1),
+      tmax,
+      tmin,
+      appMax: +(dObj.apparent_temperature_max?.[i] ?? tmax).toFixed(1),
+      appMin: +(dObj.apparent_temperature_min?.[i] ?? tmin).toFixed(1),
       code,
-      nightCode: precip >= 1 ? 61 : code <= 1 ? 0 : 2,
+      nightCode,
+      nightWxKey,
       precip,
       prob: Math.round(dObj.precipitation_probability_max?.[i] ?? 0),
+      humidity: dailyMeanHumByDate.get(date),
       windMax: +(dObj.wind_speed_10m_max?.[i] ?? 0).toFixed(1),
       windDir: dObj.wind_direction_10m_dominant?.[i] ?? 90,
       uvMax: +(dObj.uv_index_max?.[i] ?? 0).toFixed(1),
@@ -726,6 +830,7 @@ export async function loadWeatherBundle(
   let currentCloud = Math.round(fj.current?.cloud_cover ?? 0);
   let currentPrecip = +(fj.current?.precipitation ?? 0).toFixed(1);
   let currentCode = fj.current?.weather_code ?? 0;
+  let currentWxKey: WxKey | undefined;
   let obsAnchored = false;
   let resolutionKm: number | undefined;
 
@@ -740,12 +845,16 @@ export async function loadWeatherBundle(
     if (qw.obs.pressure != null) currentPressure = +qw.obs.pressure.toFixed(1);
     if (qw.obs.cloud != null) currentCloud = Math.round(qw.obs.cloud);
     currentPrecip = +qw.obs.precip.toFixed(1);
+    currentWxKey = qw.obs.wxKey;
     currentCode = resolveSurfaceWeatherCode(
       qw.obs.wmoCode,
       currentPrecip,
       currentHumidity,
       currentCloud,
-      qw.minutely
+      qw.minutely,
+      Date.now(),
+      currentWxKey,
+      currentTemp
     );
     obsAnchored = true;
   } else {
@@ -754,8 +863,14 @@ export async function loadWeatherBundle(
       currentPrecip,
       currentHumidity,
       currentCloud,
-      qw?.minutely ?? null
+      qw?.minutely ?? null,
+      Date.now(),
+      undefined,
+      currentTemp
     );
+  }
+  if (currentCode <= 3 && (currentWxKey === 'sleet' || currentWxKey === 'hail')) {
+    currentWxKey = undefined;
   }
 
   const fallbackCurrent: CurrentWeather = {
@@ -769,6 +884,7 @@ export async function loadWeatherBundle(
     cloudCover: currentCloud,
     precip: currentPrecip,
     code: currentCode,
+    wxKey: currentWxKey,
     isDay: (fj.current?.is_day ?? 1) === 1,
     obsAnchored,
     resolutionKm,
@@ -790,18 +906,29 @@ export async function loadWeatherBundle(
     futureHourly = fusedH.hourly48;
   }
 
-  const nowPoint = buildNowHourlyPoint(fallbackCurrent, aqi.cnAqi, nowIso);
+  const nowMsFb = Date.now();
+  const nowBandFb = evaluateMinutelyRainBand(
+    qw?.minutely ?? null,
+    currentPrecip,
+    nowMsFb,
+    currentHumidity,
+    fallbackCurrent.code,
+    fallbackCurrent.wxKey,
+    fallbackCurrent.temp
+  );
+  const nowPoint = buildNowHourlyPoint(fallbackCurrent, aqi.cnAqi, nowIso, nowBandFb.isResidualPrecip);
   let hourly48: HourlyPoint[] = [nowPoint, ...futureHourly];
   hourly48 = reconcileMinutelyToHourly(
     hourly48,
     qw?.minutely ?? null,
     currentPrecip,
-    Date.now(),
+    nowMsFb,
     currentHumidity
   );
   const syncedFallback = reconcileDailyWithHourly(daily16, hourly48);
   daily16 = syncedFallback.daily16;
   hourly48 = syncedFallback.hourly48;
+  clampTodayTempBounds(daily16, currentTemp, currentApparent);
 
   const expectedYesterdayFb = getPreviousDateStr(daily16[0]?.date || '');
   const validYesterdayFb =

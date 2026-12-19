@@ -1,4 +1,5 @@
-import { getWmoInfo } from './weather';
+import type { WxKey } from '../types/weather';
+import { getPrecipPhase, getWeatherInfo } from './weather';
 
 export type AtmosphereKind =
   | 'sunny'
@@ -113,28 +114,62 @@ function pickVariant<T>(pool: T[], cityIndex: number): { item: T; idx: number } 
  * - 强制按城市序号 cityIndex 错开分配（前 10 个城市即使全为晴天也 100% 一城一景、色温构图绝不重复）
  * - 晴(10景) / 阴多云(4景) / 雨(4景) / 雪(3景) / 大风(3景) / 雾(3景) / 夜空(3景) 全量细化
  */
+export function resolveAtmosphere(code: number, isDay: boolean, wxKey?: WxKey): AtmosphereTheme;
 export function resolveAtmosphere(
   code: number,
   isDay: boolean,
-  windSpeed = 0,
-  cityIndex = 0
+  windSpeed?: number,
+  cityIndex?: number,
+  wxKey?: WxKey
+): AtmosphereTheme;
+export function resolveAtmosphere(
+  code: number,
+  isDay: boolean,
+  windSpeedOrWxKey: number | WxKey = 0,
+  cityIndex = 0,
+  explicitWxKey?: WxKey
 ): AtmosphereTheme {
   const base = import.meta.env.BASE_URL || './';
-  const info = getWmoInfo(code);
+  const wxKey = typeof windSpeedOrWxKey === 'string' ? windSpeedOrWxKey : explicitWxKey;
+  const windSpeed = typeof windSpeedOrWxKey === 'number' ? windSpeedOrWxKey : 0;
+  const info = getWeatherInfo(code, wxKey);
+  const phase = getPrecipPhase(code, wxKey);
+  const isSleet = phase === 'sleet';
+  const isSnow = phase === 'snow' || info.kind === 'snow';
+  const isFreezingRain = phase === 'freezing_rain';
+  const isHail = phase === 'hail';
   const isRain =
-    info.kind === 'drizzle' || info.kind === 'rain' || info.kind === 'heavy-rain' || info.kind === 'thunder';
-  const isSnow = info.kind === 'snow';
+    !isSleet &&
+    !isSnow &&
+    (isFreezingRain ||
+      isHail ||
+      info.kind === 'drizzle' ||
+      info.kind === 'rain' ||
+      info.kind === 'heavy-rain' ||
+      info.kind === 'thunder');
   const isFog = info.kind === 'fog';
   const isOvercast = info.kind === 'cloud';
   const isCloudy = info.kind === 'partly';
-  const isWindy = windSpeed >= 24 && !isRain && !isSnow;
+  const isWindy = windSpeed >= 24 && !isRain && !isSnow && !isSleet;
+
+  const fogLabel =
+    wxKey === 'sandstorm'
+      ? '沙尘'
+      : wxKey === 'dust'
+        ? '浮尘'
+        : wxKey === 'haze'
+          ? '雾霾'
+          : code === 48
+            ? '冻雾'
+            : '轻雾';
 
   if (!isDay) {
     const { item: file, idx } = pickVariant(NIGHT_FILES, cityIndex);
     if (isRain) {
+      const nightRainLabel = isHail ? '雷雹' : isFreezingRain ? '冻雨' : info.kind === 'thunder' ? '雷雨' : '夜雨';
       return {
         kind: 'night-rain',
-        label: '夜雨',
+        label: nightRainLabel,
         sceneSrc: `${base}scenes/${file}`,
         variantIndex: idx,
         isDarkText: false,
@@ -144,9 +179,16 @@ export function resolveAtmosphere(
         solidBackdrop: '#142438',
       };
     }
+    const nightLabel = isSleet
+      ? '雨雪'
+      : isSnow
+        ? '雪夜'
+        : wxKey === 'sandstorm' || wxKey === 'dust' || wxKey === 'haze'
+          ? fogLabel
+          : '星夜';
     return {
       kind: 'night',
-      label: isSnow ? '雪夜' : '星夜',
+      label: nightLabel,
       sceneSrc: `${base}scenes/${file}`,
       variantIndex: idx,
       isDarkText: false,
@@ -157,26 +199,11 @@ export function resolveAtmosphere(
     };
   }
 
-  if (isRain) {
-    const { item: file, idx } = pickVariant(RAINY_FILES, cityIndex);
-    return {
-      kind: 'rainy',
-      label: info.kind === 'thunder' ? '雷雨' : '雨幕',
-      sceneSrc: `${base}scenes/${file}`,
-      variantIndex: idx,
-      isDarkText: false,
-      skyGradient: BOTTOM_ONLY_FADE,
-      imageFilter: 'saturate(0.88) brightness(0.78) contrast(1.06)',
-      bottomFadeColor: '#F5F2EB',
-      solidBackdrop: '#2e4e63',
-    };
-  }
-
-  if (isSnow) {
+  if (isSleet || isSnow) {
     const { item: file, idx } = pickVariant(SNOWY_FILES, cityIndex);
     return {
       kind: 'snowy',
-      label: '飞雪',
+      label: isSleet ? '雨雪' : '飞雪',
       sceneSrc: `${base}scenes/${file}`,
       variantIndex: idx,
       isDarkText: true,
@@ -187,11 +214,27 @@ export function resolveAtmosphere(
     };
   }
 
+  if (isRain) {
+    const { item: file, idx } = pickVariant(RAINY_FILES, cityIndex);
+    const dayRainLabel = isHail ? '雷雹' : isFreezingRain ? '冻雨' : info.kind === 'thunder' ? '雷雨' : '雨幕';
+    return {
+      kind: 'rainy',
+      label: dayRainLabel,
+      sceneSrc: `${base}scenes/${file}`,
+      variantIndex: idx,
+      isDarkText: false,
+      skyGradient: BOTTOM_ONLY_FADE,
+      imageFilter: 'saturate(0.88) brightness(0.78) contrast(1.06)',
+      bottomFadeColor: '#F5F2EB',
+      solidBackdrop: '#2e4e63',
+    };
+  }
+
   if (isFog) {
     const { item: file, idx } = pickVariant(FOGGY_FILES, cityIndex);
     return {
       kind: 'foggy',
-      label: '轻雾',
+      label: fogLabel,
       sceneSrc: `${base}scenes/${file}`,
       variantIndex: idx,
       isDarkText: true,

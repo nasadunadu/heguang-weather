@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TSC_BIN = path.join(ROOT, 'node_modules', 'typescript', 'lib', 'tsc.js');
 const TS_ENTRIES = [
+  'src/constants/weather.ts',
+  'src/constants/atmosphere.ts',
   'src/services/weatherEvents.ts',
   'src/services/fusionEngine.ts',
   'src/services/weatherApi.ts',
@@ -28,6 +30,7 @@ const TEST_FILES = [
   'tests/server-proxy.test.mjs',
   'tests/calendar-solar-terms.test.mjs',
   'tests/runtime-rigor-fixes.test.mjs',
+  'tests/display-logic-contracts.test.mjs',
 ];
 
 if (!fs.existsSync(TSC_BIN)) {

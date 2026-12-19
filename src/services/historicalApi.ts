@@ -1,3 +1,5 @@
+import { getPrecipPhase, upgradePrecipCodeInPhase } from '../constants/weather';
+
 export interface HistoricalDayPoint {
   /** 对应今年的日历日期（如 2027-01-10） */
   targetDate: string;
@@ -67,7 +69,12 @@ export async function fetchLastYearPeriod(
       const tmin = Number(d.temperature_2m_min?.[i] ?? 2);
       const tmean = Number(d.temperature_2m_mean?.[i] ?? (tmax + tmin) / 2);
       const precip = Number(d.precipitation_sum?.[i] ?? 0);
-      const code = Number(d.weather_code?.[i] ?? (precip >= 1 ? 61 : 2));
+      const fallbackHistCode = (() => {
+        if (precip < 1) return 2;
+        const p = getPrecipPhase(2, undefined, tmean);
+        return upgradePrecipCodeInPhase(p === 'none' ? 'rain' : p, precip >= 5 ? 'moderate' : 'light').code;
+      })();
+      const code = Number(d.weather_code?.[i] ?? fallbackHistCode);
       out[tDate] = {
         targetDate: tDate,
         sourceDate: sDate,
