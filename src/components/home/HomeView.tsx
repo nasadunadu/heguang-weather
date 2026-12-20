@@ -257,9 +257,12 @@ export const HomeView = memo(function HomeView({
   const sceneShiftStyle: CSSProperties =
     surface.artShiftY > 0
       ? ({
-          '--art-fill': surface.artFillHex,
+          backgroundColor: surface.artFillHex,
+          backgroundImage: `url(${atm.sceneSrc})`,
+          backgroundSize: 'cover',
+          backgroundPosition: `center ${surface.artShiftY}px`,
+          backgroundRepeat: 'no-repeat',
           '--art-fill-rgb': surface.artFillRgb,
-          '--scene-url': `url(${atm.sceneSrc})`,
           filter: surface.imageFilter,
         } as CSSProperties)
       : {

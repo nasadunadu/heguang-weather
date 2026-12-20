@@ -309,35 +309,33 @@
   filter: drop-shadow(0 1px 3px rgba(6, 10, 13, 0.45));
 }
 
-/* night-01 / night-03 画心下移 60px + 48px 宽 17 段 smootherstep 余弦羽化托底 */
-.hero-scene[data-art-shift] {
-  background-color: var(--art-fill);
-  background-image:
-    linear-gradient(
-      180deg,
-      rgb(var(--art-fill-rgb)) 0px,
-      rgba(var(--art-fill-rgb), 1) 60px,
-      rgba(var(--art-fill-rgb), 0.9978) 63px,
-      rgba(var(--art-fill-rgb), 0.9839) 66px,
-      rgba(var(--art-fill-rgb), 0.9512) 69px,
-      rgba(var(--art-fill-rgb), 0.8965) 72px,
-      rgba(var(--art-fill-rgb), 0.82) 75px,
-      rgba(var(--art-fill-rgb), 0.7248) 78px,
-      rgba(var(--art-fill-rgb), 0.616) 81px,
-      rgba(var(--art-fill-rgb), 0.5) 84px,
-      rgba(var(--art-fill-rgb), 0.384) 87px,
-      rgba(var(--art-fill-rgb), 0.2752) 90px,
-      rgba(var(--art-fill-rgb), 0.18) 93px,
-      rgba(var(--art-fill-rgb), 0.1035) 96px,
-      rgba(var(--art-fill-rgb), 0.0488) 99px,
-      rgba(var(--art-fill-rgb), 0.0161) 102px,
-      rgba(var(--art-fill-rgb), 0.0022) 105px,
-      rgba(var(--art-fill-rgb), 0) 108px
-    ),
-    var(--scene-url);
-  background-size: 100% 100%, cover;
-  background-position: 0 0, center 60px;
-  background-repeat: no-repeat;
+/* night-01 / night-03 画心下移 60px + 48px 宽 17 段 smootherstep 余弦羽化托底（独立伪元素，避免 CSS 变量 url() 被打包路径重写） */
+.hero-scene[data-art-shift]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgb(var(--art-fill-rgb)) 0px,
+    rgba(var(--art-fill-rgb), 1) 60px,
+    rgba(var(--art-fill-rgb), 0.9978) 63px,
+    rgba(var(--art-fill-rgb), 0.9839) 66px,
+    rgba(var(--art-fill-rgb), 0.9512) 69px,
+    rgba(var(--art-fill-rgb), 0.8965) 72px,
+    rgba(var(--art-fill-rgb), 0.82) 75px,
+    rgba(var(--art-fill-rgb), 0.7248) 78px,
+    rgba(var(--art-fill-rgb), 0.616) 81px,
+    rgba(var(--art-fill-rgb), 0.5) 84px,
+    rgba(var(--art-fill-rgb), 0.384) 87px,
+    rgba(var(--art-fill-rgb), 0.2752) 90px,
+    rgba(var(--art-fill-rgb), 0.18) 93px,
+    rgba(var(--art-fill-rgb), 0.1035) 96px,
+    rgba(var(--art-fill-rgb), 0.0488) 99px,
+    rgba(var(--art-fill-rgb), 0.0161) 102px,
+    rgba(var(--art-fill-rgb), 0.0022) 105px,
+    rgba(var(--art-fill-rgb), 0) 108px
+  );
 }
 
 /* 4.5% 宣纸微噪点防 8bit 渐变色带，全高覆盖首屏（含 night-01/03 托底带） */

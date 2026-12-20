@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 /**
- * 和光天气 · 玄砚秘色全站暗夜模式零依赖 Headless Chrome CDP 端到端验收门禁（E1–E6）
- * - 零外部 npm 依赖：Node 原生 http 静态服务 + mock 气象接口 + 本机 Chrome --headless=new 原生 WebSocket CDP
+ * 和光天气 · 玄砚秘色全站暗夜模式零依赖 Headless Chrome CDP 端到端验收门禁（E1–E7）
+ * - 零外部新增依赖：Node 原生 http 静态服务 + mock 气象接口 + 本机 Chrome --headless=new 原生 WebSocket CDP
  * - 零物理删除命令：临时目录与高清截图均落在 os.tmpdir() 新建随机后缀子目录并保留供盲测抽检
+ * - 严格防假通过：每次关弹窗强断言 dialog[open] 与 [role="dialog"][aria-modal="true"] 归零，
+ *   每次主视图扫屏与截图前强断言目标 Tab 特征 DOM 可见且视口中心 elementFromPoint 命中主视图
  * - 覆盖 E1(冷启 Zero-FOUC)、E2(老用户迁移)、E3(system 动态翻转)、E4(设置三宫格)、
- *        E5(全视图遍历与零纯白块扫描 + 零横向溢出)、E6(场景与节气零双日月 DOM 实证)
+ *        E5(深色全视图与六大弹窗真暴露扫描 + 零纯白漏网块 + 零横向溢出)、
+ *        E6(晴昼/晴夜与秋分/冬至非空过节气天气胶囊零双日月 DOM 实证)、
+ *        E7(浅色宣纸宋瓷五屏回归实渲染与零退化核验)
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -14,6 +18,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Solar } from 'lunar-javascript';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_DIR = path.join(ROOT, 'dist');
@@ -53,6 +58,25 @@ function getBjIsoHour(tsMs) {
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}:00`;
 }
 
+function findSolarTermDateParts(year, termName) {
+  for (let month = 1; month <= 12; month += 1) {
+    const daysInMonth = new Date(year, month, 0).getDate();
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const lunar = Solar.fromYmd(year, month, day).getLunar();
+      if (lunar.getJieQi() === termName) {
+        return {
+          year,
+          month,
+          day,
+          dateKey: `${year}-${pad2(month)}-${pad2(day)}`,
+          noonUtcMs: Date.UTC(year, month - 1, day, 4, 0, 0),
+        };
+      }
+    }
+  }
+  throw new Error(`Could not resolve solar term date for ${termName}`);
+}
+
 function findChromeBinary() {
   for (const bin of CHROME_CANDIDATES) {
     if (bin && fs.existsSync(bin)) return bin;
@@ -60,8 +84,8 @@ function findChromeBinary() {
   throw new Error('Google Chrome binary not found for verify:dark-e2e');
 }
 
-function buildMockQWeatherPayload(scenario = 'rainy_day') {
-  const now = Date.now();
+function buildMockQWeatherPayload(scenario = 'rainy_day', baseNowMs = Date.now()) {
+  const now = baseNowMs;
   const isNight = scenario === 'clear_night';
   const isClear = scenario === 'clear_day' || scenario === 'clear_night';
   const sunrise = isNight ? `${pad2(23)}:${pad2(59)}` : `${pad2(0)}:${pad2(0)}`;
@@ -161,8 +185,8 @@ function buildMockQWeatherPayload(scenario = 'rainy_day') {
   };
 }
 
-function buildMockOpenMeteoResponse(urlStr) {
-  const now = Date.now();
+function buildMockOpenMeteoResponse(urlStr, baseNowMs = Date.now()) {
+  const now = baseNowMs;
   const u = new URL(urlStr);
   if (u.hostname.includes('marine-api')) {
     const hours = Array.from({ length: 72 }, (_, idx) => getBjIsoHour(now + idx * 3600 * 1000));
@@ -234,6 +258,10 @@ function buildMockOpenMeteoResponse(urlStr) {
 
 function createStaticAndApiServer() {
   let scenario = 'rainy_day';
+  let mockNowMs = null;
+
+  const getNowMs = () => (mockNowMs === null ? Date.now() : mockNowMs);
+
   const server = http.createServer((req, res) => {
     const u = new URL(req.url || '/', 'http://127.0.0.1');
     const pathname = decodeURIComponent(u.pathname);
@@ -243,7 +271,7 @@ function createStaticAndApiServer() {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store',
       });
-      res.end(JSON.stringify(buildMockQWeatherPayload(scenario)));
+      res.end(JSON.stringify(buildMockQWeatherPayload(scenario, getNowMs())));
       return;
     }
     if (pathname === '/api/regeo') {
@@ -294,6 +322,10 @@ function createStaticAndApiServer() {
     setScenario(next) {
       scenario = next;
     },
+    setClockNowMs(ms) {
+      mockNowMs = ms;
+    },
+    getClockNowMs: getNowMs,
   };
 }
 
@@ -456,6 +488,115 @@ async function saveScreenshot(cdp, outDir, name) {
   return filePath;
 }
 
+/** 严格断言关闭当前打开的所有模态框/抽屉（绝不静默吞错） */
+async function closeOpenDialogsAndAssert(cdp, contextLabel) {
+  const before = await cdp.eval(`({
+    nativeOpen: document.querySelectorAll('dialog[open]').length,
+    roleOpen: document.querySelectorAll('[role="dialog"][aria-modal="true"]').length,
+  })`);
+  assert.ok(
+    before.nativeOpen > 0 || before.roleOpen > 0,
+    `[${contextLabel}] Expected an open dialog/drawer before closing, got ${JSON.stringify(before)}`
+  );
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const state = await cdp.eval(`(() => {
+      const nativeDialogs = [...document.querySelectorAll('dialog[open]')];
+      const roleDialogs = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')];
+      const topLayer = nativeDialogs[nativeDialogs.length - 1] || roleDialogs[roleDialogs.length - 1];
+      if (!topLayer) return { done: true };
+      const closeBtn = topLayer.querySelector(
+        'button[aria-label="关闭窗口"], button[aria-label="关闭城市列表"], button[aria-label="退出全屏"], button[aria-label="关闭壁纸预览"], button[aria-label="关闭"], button[aria-label="返回"]'
+      );
+      if (!closeBtn) {
+        return {
+          done: false,
+          error: 'No close button found in open modal: ' + (topLayer.getAttribute('aria-label') || topLayer.className),
+        };
+      }
+      closeBtn.click();
+      return { done: false, clickedLabel: closeBtn.getAttribute('aria-label') };
+    })()`);
+
+    if (state.error) {
+      throw new Error(`[${contextLabel}] ${state.error}`);
+    }
+    if (state.done) break;
+    await sleep(260);
+  }
+
+  const after = await cdp.eval(`({
+    nativeOpen: document.querySelectorAll('dialog[open]').length,
+    roleOpen: document.querySelectorAll('[role="dialog"][aria-modal="true"]').length,
+  })`);
+  assert.equal(
+    after.nativeOpen,
+    0,
+    `[${contextLabel}] dialog[open] must be 0 after closing, still ${after.nativeOpen}`
+  );
+  assert.equal(
+    after.roleOpen,
+    0,
+    `[${contextLabel}] [role="dialog"][aria-modal="true"] must be 0 after closing, still ${after.roleOpen}`
+  );
+}
+
+/** 硬断言主视图真实无遮挡且目标特征 DOM 渲染在视口中心 */
+async function assertMainViewUnobstructed(cdp, label, signatureExpr) {
+  const probe = await cdp.eval(`(() => {
+    const nativeOpen = document.querySelectorAll('dialog[open]').length;
+    const roleOpen = document.querySelectorAll('[role="dialog"][aria-modal="true"]').length;
+    const hit = document.elementFromPoint(195, 260);
+    const hitInModal = Boolean(hit && hit.closest('dialog, [role="dialog"][aria-modal="true"]'));
+    const sigOk = Boolean(${signatureExpr});
+    return {
+      nativeOpen,
+      roleOpen,
+      hitTag: hit ? hit.tagName : null,
+      hitInModal,
+      sigOk,
+    };
+  })()`);
+  assert.equal(probe.nativeOpen, 0, `[${label}] dialog[open] must be 0 before capturing main view`);
+  assert.equal(probe.roleOpen, 0, `[${label}] role=dialog modal must be 0 before capturing main view`);
+  assert.equal(probe.hitInModal, false, `[${label}] viewport center (195,260) is obstructed by a modal layer`);
+  assert.equal(probe.sigOk, true, `[${label}] expected main view signature DOM not visible: ${JSON.stringify(probe)}`);
+}
+
+async function assertModalOpened(cdp, label, expectedTitleSubstring) {
+  const probe = await cdp.eval(`(() => {
+    const nativeDialogs = [...document.querySelectorAll('dialog[open]')];
+    const roleDialogs = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')];
+    const target = nativeDialogs[nativeDialogs.length - 1] || roleDialogs[roleDialogs.length - 1];
+    if (!target) return { open: false, text: '', aria: '' };
+    return {
+      open: true,
+      aria: target.getAttribute('aria-label') || '',
+      text: (target.textContent || '').slice(0, 300),
+    };
+  })()`);
+  assert.equal(probe.open, true, `[${label}] expected modal/drawer to be open`);
+  if (expectedTitleSubstring) {
+    assert.ok(
+      probe.aria.includes(expectedTitleSubstring) || probe.text.includes(expectedTitleSubstring),
+      `[${label}] modal text/aria missing "${expectedTitleSubstring}", got aria="${probe.aria}" text="${probe.text.slice(0, 80)}"`
+    );
+  }
+}
+
+async function clickTabAndWait(cdp, tabLabel) {
+  const clicked = await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('nav[aria-label="主视图切换"] button')].find((b) =>
+      (b.textContent || '').includes(${JSON.stringify(tabLabel)})
+    );
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert.equal(clicked, true, `Failed to locate bottom nav button "${tabLabel}"`);
+  await sleep(420);
+}
+
 async function scanWhiteLeaksAndOverflow(cdp, screenLabel) {
   return cdp.eval(`(() => {
     const overflow = Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth));
@@ -487,6 +628,10 @@ async function main() {
   assert.ok(fs.existsSync(path.join(DIST_DIR, 'index.html')), 'dist/index.html missing — run npm run build first');
   const chromeBin = findChromeBinary();
 
+  const currentYear = new Date().getFullYear();
+  const qiufenTerm = findSolarTermDateParts(currentYear, '秋分');
+  const dongzhiTerm = findSolarTermDateParts(currentYear, '冬至');
+
   const runSuffix = crypto.randomBytes(4).toString('hex');
   const runRoot = path.join(os.tmpdir(), `heguang-dark-e2e-${runSuffix}`);
   const screenshotDir = path.join(runRoot, 'screenshots');
@@ -494,7 +639,7 @@ async function main() {
   fs.mkdirSync(screenshotDir, { recursive: true });
   fs.mkdirSync(profileDir, { recursive: true });
 
-  const { server, setScenario } = createStaticAndApiServer();
+  const { server, setScenario, setClockNowMs, getClockNowMs } = createStaticAndApiServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   const baseUrl = `http://127.0.0.1:${port}/`;
@@ -526,7 +671,7 @@ async function main() {
     });
     cdp.on('Fetch.requestPaused', async (params) => {
       try {
-        const mockPayload = buildMockOpenMeteoResponse(params.request.url);
+        const mockPayload = buildMockOpenMeteoResponse(params.request.url, getClockNowMs());
         await cdp.send('Fetch.fulfillRequest', {
           requestId: params.requestId,
           responseCode: 200,
@@ -550,24 +695,46 @@ async function main() {
       pageErrors.push(d?.exception?.description || d?.text || 'Unhandled page exception');
     });
 
+    // 注入首帧探针 + 可选 URL 时钟偏移（仅供 E6/E7 精准对齐秋分/冬至正日实测天气胶囊）
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        (() => {
+          const clockMsParam = new URLSearchParams(location.search).get('clock_ms');
+          if (clockMsParam) {
+            const fixedNow = Number(clockMsParam);
+            if (Number.isFinite(fixedNow)) {
+              const RealDate = Date;
+              const offset = fixedNow - RealDate.now();
+              class ShiftedDate extends RealDate {
+                constructor(...args) {
+                  if (args.length === 0) super(RealDate.now() + offset);
+                  else super(...args);
+                }
+                static now() {
+                  return RealDate.now() + offset;
+                }
+              }
+              window.Date = ShiftedDate;
+            }
+          }
+          window.__firstFrameProbe = null;
+          document.addEventListener('DOMContentLoaded', () => {
+            const cs = getComputedStyle(document.documentElement);
+            window.__firstFrameProbe = {
+              theme: document.documentElement.dataset.theme,
+              colorScheme: document.documentElement.style.colorScheme,
+              bg: cs.backgroundColor,
+            };
+          });
+        })();
+      `,
+    });
+
     // ==================== E1: 系统 prefers-color-scheme: dark 冷启 Zero-FOUC ====================
     await cdp.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-color-scheme', value: 'dark' }],
     });
-    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `
-        window.__firstFrameProbe = null;
-        document.addEventListener('DOMContentLoaded', () => {
-          const cs = getComputedStyle(document.documentElement);
-          window.__firstFrameProbe = {
-            theme: document.documentElement.dataset.theme,
-            colorScheme: document.documentElement.style.colorScheme,
-            bg: cs.backgroundColor,
-          };
-        });
-      `,
-    });
-    await cdp.send('Page.navigate', { url: baseUrl });
+    await reloadAndWait(cdp, baseUrl);
     await waitForSelector(cdp, 'nav[aria-label="主视图切换"]');
     await sleep(600);
 
@@ -631,51 +798,56 @@ async function main() {
     assert.notEqual(e3Light.meta, e3Dark.meta, 'E3: meta[name="theme-color"] must flip between light and dark');
     console.log('[E3] PASS — Dynamic media flip:', JSON.stringify({ light: e3Light, dark: e3Dark }));
 
-    // ==================== E4: 设置页三宫格切换 light -> dark -> system ====================
-    await cdp.eval(`document.querySelector('button[aria-label="设置"]')?.click()`);
+    // ==================== E4: 设置页三宫格切换 light -> dark -> system + 严格关窗断言 ====================
+    const openedSettings = await cdp.eval(`(() => {
+      const btn = document.querySelector('button[aria-label="设置"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`);
+    assert.equal(openedSettings, true, 'E4: settings trigger button must exist');
     await waitForSelector(cdp, '[data-theme-option="light"]');
+    await assertModalOpened(cdp, 'E4-settings', '界面皮肤');
     await sleep(250);
     await saveScreenshot(cdp, screenshotDir, '06-settings-dark');
 
-    await cdp.eval(`document.querySelector('[data-theme-option="light"]')?.click()`);
+    await cdp.eval(`document.querySelector('[data-theme-option="light"]').click()`);
     await sleep(300);
     const e4Light = await cdp.eval(`({
       theme: document.documentElement.dataset.theme,
-      checked: document.querySelector('[data-theme-option="light"]')?.getAttribute('aria-checked'),
+      checked: document.querySelector('[data-theme-option="light"]').getAttribute('aria-checked'),
       mode: JSON.parse(localStorage.getItem('hgtc_settings_v1') || '{}').themeMode,
     })`);
     assert.equal(e4Light.theme, 'xuanzhi');
     assert.equal(e4Light.checked, 'true');
     assert.equal(e4Light.mode, 'light');
 
-    await cdp.eval(`document.querySelector('[data-theme-option="dark"]')?.click()`);
+    await cdp.eval(`document.querySelector('[data-theme-option="dark"]').click()`);
     await sleep(300);
     const e4Dark = await cdp.eval(`({
       theme: document.documentElement.dataset.theme,
-      checked: document.querySelector('[data-theme-option="dark"]')?.getAttribute('aria-checked'),
+      checked: document.querySelector('[data-theme-option="dark"]').getAttribute('aria-checked'),
       mode: JSON.parse(localStorage.getItem('hgtc_settings_v1') || '{}').themeMode,
     })`);
     assert.equal(e4Dark.theme, 'xuanmi');
     assert.equal(e4Dark.checked, 'true');
     assert.equal(e4Dark.mode, 'dark');
 
-    await cdp.eval(`document.querySelector('[data-theme-option="system"]')?.click()`);
+    await cdp.eval(`document.querySelector('[data-theme-option="system"]').click()`);
     await sleep(300);
     const e4System = await cdp.eval(`({
       theme: document.documentElement.dataset.theme,
-      checked: document.querySelector('[data-theme-option="system"]')?.getAttribute('aria-checked'),
+      checked: document.querySelector('[data-theme-option="system"]').getAttribute('aria-checked'),
       mode: JSON.parse(localStorage.getItem('hgtc_settings_v1') || '{}').themeMode,
     })`);
     assert.equal(e4System.theme, 'xuanmi');
     assert.equal(e4System.checked, 'true');
     assert.equal(e4System.mode, 'system');
 
-    // 关闭设置弹窗
-    await cdp.eval(`document.querySelector('dialog[open] button[aria-label="关闭"]')?.click()`);
-    await sleep(260);
-    console.log('[E4] PASS — Settings 3-card radio cycle verified');
+    await closeOpenDialogsAndAssert(cdp, 'E4-settings-close');
+    console.log('[E4] PASS — Settings 3-card radio cycle & strict dialog close verified');
 
-    // ==================== E5: 深色全视图遍历、零纯白漏网块与零横向溢出 + 高清截图 ====================
+    // ==================== E5: 深色全视图与弹窗真暴露遍历、零纯白漏网块与零横向溢出 ====================
     const scans = [];
     const assertCleanScan = (scan) => {
       scans.push(scan);
@@ -688,65 +860,104 @@ async function main() {
     };
 
     // 1. 今日首页（顶部 + 滚动吸顶）
-    await sleep(350);
+    await assertMainViewUnobstructed(
+      cdp,
+      'home-top',
+      `Boolean(document.querySelector('button[aria-label="打开城市列表抽屉"]'))`
+    );
+    await sleep(300);
     await saveScreenshot(cdp, screenshotDir, '01-home-top-dark');
     assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'home-top'));
 
-    await cdp.eval(`window.scrollTo(0, 560)`);
-    await sleep(320);
+    await cdp.eval(`(() => {
+      const scroller = document.querySelector('.overflow-y-auto') || document.scrollingElement;
+      if (scroller) scroller.scrollTop = 640;
+      window.scrollTo(0, 640);
+    })()`);
+    await sleep(350);
+    await assertMainViewUnobstructed(
+      cdp,
+      'home-scrolled',
+      `Boolean(document.querySelector('button[aria-label="打开城市列表抽屉"]'))`
+    );
     await saveScreenshot(cdp, screenshotDir, '02-home-scrolled-dark');
     assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'home-scrolled'));
-    await cdp.eval(`window.scrollTo(0, 0)`);
-    await sleep(200);
+    await cdp.eval(`(() => {
+      const scroller = document.querySelector('.overflow-y-auto') || document.scrollingElement;
+      if (scroller) scroller.scrollTop = 0;
+      window.scrollTo(0, 0);
+    })()`);
+    await sleep(220);
 
     // 1b. 打开城市抽屉
-    await cdp.eval(`document.querySelector('button[aria-label="打开城市列表抽屉"]')?.click()`);
+    await cdp.eval(`document.querySelector('button[aria-label="打开城市列表抽屉"]').click()`);
     await sleep(320);
+    await assertModalOpened(cdp, 'city-drawer', '城市列表');
     await saveScreenshot(cdp, screenshotDir, '07-city-drawer-dark');
     assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'city-drawer'));
-    await cdp.eval(`document.querySelector('dialog[open] button[aria-label="关闭"]')?.click()`);
-    await sleep(260);
+    await closeOpenDialogsAndAssert(cdp, 'city-drawer-close');
 
-    // 1c. 打开分享卡片弹窗（注意排除明信片导出预览图本身，仅审壳层）
-    await cdp.eval(`document.querySelector('button[aria-label="生成天气分享卡片"]')?.click()`);
+    // 1c. 打开分享卡片弹窗（仅审壳层，明信片预览图按契约保留宣纸）
+    await cdp.eval(`document.querySelector('button[aria-label="生成天气分享卡片"]').click()`);
     await sleep(350);
+    await assertModalOpened(cdp, 'share-modal', '分享');
     await saveScreenshot(cdp, screenshotDir, '08-share-modal-dark');
     assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'share-modal'));
-    await cdp.eval(`document.querySelector('dialog[open] button[aria-label="关闭"]')?.click()`);
-    await sleep(260);
+    await closeOpenDialogsAndAssert(cdp, 'share-modal-close');
 
     // 1d. 打开 24h 逐时详情弹窗
-    await cdp.eval(`(() => {
+    const openedHourly = await cdp.eval(`(() => {
       const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('详情'));
-      if (btn) btn.click();
+      if (!btn) return false;
+      btn.click();
+      return true;
     })()`);
+    assert.equal(openedHourly, true, 'E5: expected hourly detail trigger button');
     await sleep(320);
+    await assertModalOpened(cdp, 'hourly-detail-modal', '逐时');
     assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'hourly-detail-modal'));
-    await cdp.eval(`document.querySelector('dialog[open] button[aria-label="关闭"]')?.click()`);
-    await sleep(240);
+    await closeOpenDialogsAndAssert(cdp, 'hourly-detail-close');
 
-    // 2. 15天 Tab（曲线 + 列表）
-    await cdp.eval(`(() => {
-      const btn = [...document.querySelectorAll('nav[aria-label="主视图切换"] button')].find((b) => (b.textContent || '').includes('15天'));
-      btn?.click();
+    // 1e. 打开观景志弹窗（朝晚霞与潮汐）
+    const openedScenic = await cdp.eval(`(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('详报'));
+      if (!btn) return false;
+      btn.click();
+      return true;
     })()`);
-    await sleep(400);
+    assert.equal(openedScenic, true, 'E5: expected Scenic detail trigger button');
+    await sleep(340);
+    await assertModalOpened(cdp, 'scenic-modal', '观景志');
+    assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'scenic-modal'));
+    await closeOpenDialogsAndAssert(cdp, 'scenic-modal-close');
+
+    // 2. 15天 Tab（折线 + 柱状）
+    await clickTabAndWait(cdp, '15天');
+    await assertMainViewUnobstructed(
+      cdp,
+      'day15-view',
+      `document.body.innerText.includes('未来 15 天') || document.body.innerText.includes('15天')`
+    );
     await saveScreenshot(cdp, screenshotDir, '03-day15-dark');
     assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'day15-view'));
 
-    await cdp.eval(`(() => {
-      const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === '列表');
-      btn?.click();
+    const switchedBar = await cdp.eval(`(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === '柱状');
+      if (!btn) return false;
+      btn.click();
+      return true;
     })()`);
+    assert.equal(switchedBar, true, 'E5: expected Day15 bar-chart toggle button');
     await sleep(260);
-    assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'day15-list'));
+    assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'day15-bar'));
 
     // 3. 40天 Tab（图表 + 单日卡 + 全屏横看）
-    await cdp.eval(`(() => {
-      const btn = [...document.querySelectorAll('nav[aria-label="主视图切换"] button')].find((b) => (b.textContent || '').includes('40天'));
-      btn?.click();
-    })()`);
-    await sleep(450);
+    await clickTabAndWait(cdp, '40天');
+    await assertMainViewUnobstructed(
+      cdp,
+      'day40-view',
+      `document.body.innerText.includes('40天') || document.body.innerText.includes('趋势')`
+    );
     await saveScreenshot(cdp, screenshotDir, '04-day40-dark');
     assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'day40-view'));
 
@@ -756,77 +967,81 @@ async function main() {
       btn.click();
       return true;
     })()`);
-    if (openedFullscreen) {
-      await sleep(300);
-      assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'day40-fullscreen'));
-      await cdp.eval(`document.querySelector('button[aria-label="退出全屏"]')?.click()`);
-      await sleep(240);
-    }
+    assert.equal(openedFullscreen, true, 'E5: expected Day40 fullscreen button');
+    await sleep(320);
+    await assertModalOpened(cdp, 'day40-fullscreen', '40天');
+    assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'day40-fullscreen'));
+    await closeOpenDialogsAndAssert(cdp, 'day40-fullscreen-close');
 
     // 4. 日历 Tab（节气头 + 黄历 + 月历 + 灵符）
-    await cdp.eval(`(() => {
-      const btn = [...document.querySelectorAll('nav[aria-label="主视图切换"] button')].find((b) => (b.textContent || '').includes('日历'));
-      btn?.click();
-    })()`);
-    await sleep(450);
+    await clickTabAndWait(cdp, '日历');
+    await assertMainViewUnobstructed(
+      cdp,
+      'calendar-view',
+      `document.body.innerText.includes('月历') && document.body.innerText.includes('单日')`
+    );
     await saveScreenshot(cdp, screenshotDir, '05-calendar-dark');
     assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'calendar-view'));
 
-    // 向下滚动展示黄历 + 月历 + 灵符
-    await cdp.eval(`window.scrollTo(0, 620)`);
-    await sleep(300);
+    await cdp.eval(`(() => {
+      const scroller = document.querySelector('.overflow-y-auto') || document.scrollingElement;
+      if (scroller) scroller.scrollTop = 620;
+      window.scrollTo(0, 620);
+    })()`);
+    await sleep(320);
+    await assertMainViewUnobstructed(
+      cdp,
+      'calendar-lower',
+      `document.body.innerText.includes('月历') && document.body.innerText.includes('单日')`
+    );
     await saveScreenshot(cdp, screenshotDir, '09-calendar-lower-dark');
     assertCleanScan(await scanWhiteLeaksAndOverflow(cdp, 'calendar-lower'));
-    await cdp.eval(`window.scrollTo(0, 0)`);
 
-    console.log(`[E5] PASS — Scanned ${scans.length} dark screens/modals with 0 pure-white leaks and 0px overflow`);
+    console.log(`[E5] PASS — Scanned ${scans.length} truly unobstructed dark screens/modals with 0 pure-white leaks and 0px overflow`);
 
-    // ==================== E6: 原画含日月场景 + 秋分/冬至节气零双日月 DOM 实证 ====================
-    // 6a. 在日历页通过快捷月盘跳至 9 月 / 12 月并点选「秋分」「冬至」正日，检查节气头天气胶囊无 <svg>
-    async function navigateCalendarToSolarTerm(targetMonth, termName) {
+    // ==================== E6: 晴昼/晴夜 + 秋分/冬至非空过天气胶囊零双日月 DOM 实证 ====================
+    async function verifySolarTermHeaderNonVacuous(termSpec, expectedSlug, screenshotName) {
+      setScenario('clear_day');
+      setClockNowMs(termSpec.noonUtcMs);
       await cdp.eval(`(() => {
-        const pickerBtn = [...document.querySelectorAll('header button')].find((b) => /年.*月/.test(b.textContent || ''));
-        pickerBtn?.click();
+        for (const k of Object.keys(localStorage)) {
+          if (k.startsWith('wgfy_cache_v1_')) localStorage.removeItem(k);
+        }
       })()`);
-      await sleep(180);
-      await cdp.eval(`(() => {
-        const monthBtn = [...document.querySelectorAll('header button')].find((b) => (b.textContent || '').trim() === ${JSON.stringify(`${targetMonth}月`)});
-        monthBtn?.click();
-      })()`);
-      await sleep(220);
-      await cdp.eval(`(() => {
-        const dayBtn = [...document.querySelectorAll('button')].find(
-          (b) => (b.textContent || '').includes(${JSON.stringify(termName)}) && !b.className.includes('opacity-35')
-        );
-        dayBtn?.click();
-      })()`);
-      await sleep(280);
-      return cdp.eval(`(() => {
+      await reloadAndWait(cdp, `${baseUrl}?clock_ms=${termSpec.noonUtcMs}`);
+      await waitForSelector(cdp, 'nav[aria-label="主视图切换"]');
+      await sleep(500);
+      await clickTabAndWait(cdp, '日历');
+      await assertMainViewUnobstructed(
+        cdp,
+        `e6-${expectedSlug}`,
+        `Boolean(document.querySelector('[data-solar-term-slug]'))`
+      );
+      const probe = await cdp.eval(`(() => {
         const header = document.querySelector('[data-solar-term-slug]');
         const pill = document.querySelector('[data-solar-term-weather-pill="true"]');
         return {
           slug: header?.getAttribute('data-solar-term-slug') || null,
-          pillHasSvg: pill ? pill.querySelectorAll('svg').length : 0,
+          pillExists: Boolean(pill),
+          pillText: pill ? (pill.textContent || '').trim() : '',
+          pillSvgCount: pill ? pill.querySelectorAll('svg').length : -1,
         };
       })()`);
+      assert.equal(probe.slug, expectedSlug, `E6: expected ${expectedSlug}, got ${JSON.stringify(probe)}`);
+      assert.equal(probe.pillExists, true, `E6 [${expectedSlug}]: weather pill MUST render (no vacuous truth)`);
+      assert.ok(probe.pillText.length > 0, `E6 [${expectedSlug}]: weather pill text must be non-empty`);
+      assert.equal(probe.pillSvgCount, 0, `E6 [${expectedSlug}]: weather pill must hide icon SVG`);
+      if (screenshotName) {
+        await saveScreenshot(cdp, screenshotDir, screenshotName);
+      }
+      return probe;
     }
 
-    const qiufen = await navigateCalendarToSolarTerm(9, '秋分');
-    assert.equal(qiufen.slug, '16-qiufen', `E6: expected 16-qiufen header, got ${JSON.stringify(qiufen)}`);
-    assert.equal(qiufen.pillHasSvg, 0, 'E6: 16-qiufen weather pill must hide icon SVG to avoid dual celestial');
-    await saveScreenshot(cdp, screenshotDir, '10-calendar-qiufen-dark');
+    const qiufen = await verifySolarTermHeaderNonVacuous(qiufenTerm, '16-qiufen', '10-calendar-qiufen-dark');
+    const dongzhi = await verifySolarTermHeaderNonVacuous(dongzhiTerm, '22-dongzhi', null);
 
-    const dongzhi = await navigateCalendarToSolarTerm(12, '冬至');
-    assert.equal(dongzhi.slug, '22-dongzhi', `E6: expected 22-dongzhi header, got ${JSON.stringify(dongzhi)}`);
-    assert.equal(dongzhi.pillHasSvg, 0, 'E6: 22-dongzhi weather pill must hide icon SVG to avoid dual celestial');
-
-    // 6b. 切回首页并实测晴日 (sunny-01.jpg) 与晴夜 (night-01.jpg) 零双日月圆盘
-    await cdp.eval(`(() => {
-      const btn = [...document.querySelectorAll('nav[aria-label="主视图切换"] button')].find((b) => (b.textContent || '').includes('今日'));
-      btn?.click();
-    })()`);
-    await sleep(240);
-
+    // 恢复真实时钟，实测首页晴日 (sunny-01.jpg) 与晴夜 (night-01.jpg) 零双日月圆盘
+    setClockNowMs(null);
     for (const sceneMode of ['clear_day', 'clear_night']) {
       setScenario(sceneMode);
       await cdp.eval(`(() => {
@@ -837,26 +1052,145 @@ async function main() {
       await reloadAndWait(cdp, `${baseUrl}?scene=${sceneMode}`);
       await waitForSelector(cdp, 'nav[aria-label="主视图切换"]');
       await sleep(550);
+      await assertMainViewUnobstructed(
+        cdp,
+        `e6-${sceneMode}`,
+        `Boolean(document.querySelector('button[aria-label="打开城市列表抽屉"]'))`
+      );
 
       const probe = await cdp.eval(`(() => {
         const discs = document.querySelectorAll('[data-emblem-disc-count="1"]').length;
-        const artShift = document.querySelector('[data-art-shift="true"]') !== null;
-        return { discs, artShift };
+        const heroScene = document.querySelector('.hero-scene');
+        const artShift = heroScene?.getAttribute('data-art-shift') === 'true';
+        const bgImage = heroScene ? getComputedStyle(heroScene).backgroundImage : '';
+        return { discs, artShift, bgImage };
       })()`);
       assert.equal(probe.discs, 0, `E6 [${sceneMode}]: celestial scene must render 0 emblem disc SVGs`);
       if (sceneMode === 'clear_night') {
         assert.equal(probe.artShift, true, 'E6 [clear_night]: night-01 must activate data-art-shift="true"');
+        assert.ok(
+          probe.bgImage.includes('/scenes/night-01.jpg') && !probe.bgImage.includes('/assets/scenes/'),
+          `E6 [clear_night]: night-01.jpg must resolve to /scenes/night-01.jpg, got ${probe.bgImage}`
+        );
         await saveScreenshot(cdp, screenshotDir, '11-home-night01-dark');
       } else {
+        assert.ok(
+          probe.bgImage.includes('/scenes/sunny-01.jpg') && !probe.bgImage.includes('/assets/scenes/'),
+          `E6 [clear_day]: sunny-01.jpg must resolve to /scenes/sunny-01.jpg, got ${probe.bgImage}`
+        );
         await saveScreenshot(cdp, screenshotDir, '12-home-sunny01-dark');
       }
     }
+    console.log(
+      '[E6] PASS — Zero dual celestial verified (non-vacuous):',
+      JSON.stringify({ qiufen: qiufen.pillText, dongzhi: dongzhi.pillText })
+    );
+
+    // ==================== E7: 浅色模式（宣纸宋瓷）五屏回归实渲染与零退化核验 ====================
+    await cdp.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-color-scheme', value: 'light' }],
+    });
+    setScenario('clear_day');
+    setClockNowMs(null);
+    await cdp.eval(`(() => {
+      const s = JSON.parse(localStorage.getItem('hgtc_settings_v1') || '{}');
+      localStorage.setItem('hgtc_settings_v1', JSON.stringify({ ...s, theme: 'xuanzhi', themeMode: 'light' }));
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith('wgfy_cache_v1_')) localStorage.removeItem(k);
+      }
+    })()`);
+    await reloadAndWait(cdp, `${baseUrl}?light_e7=sunny`);
+    await waitForSelector(cdp, 'nav[aria-label="主视图切换"]');
+    await sleep(550);
+
+    await assertMainViewUnobstructed(
+      cdp,
+      'e7-light-home-sunny',
+      `document.documentElement.dataset.theme === 'xuanzhi'`
+    );
+    const lightSunnyProbe = await cdp.eval(`({
+      theme: document.documentElement.dataset.theme,
+      discs: document.querySelectorAll('[data-emblem-disc-count="1"]').length,
+      overflow: Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth)),
+    })`);
+    assert.equal(lightSunnyProbe.theme, 'xuanzhi');
+    assert.equal(lightSunnyProbe.discs, 0);
+    assert.equal(lightSunnyProbe.overflow, 0);
+    await saveScreenshot(cdp, screenshotDir, '13-light-home-sunny01');
+
+    // 浅色 night-01 星夜单月 + 60px 下移羽化
+    setScenario('clear_night');
+    await cdp.eval(`(() => {
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith('wgfy_cache_v1_')) localStorage.removeItem(k);
+      }
+    })()`);
+    await reloadAndWait(cdp, `${baseUrl}?light_e7=night01`);
+    await waitForSelector(cdp, 'nav[aria-label="主视图切换"]');
+    await sleep(550);
+    await assertMainViewUnobstructed(
+      cdp,
+      'e7-light-home-night01',
+      `document.documentElement.dataset.theme === 'xuanzhi'`
+    );
+    const lightNightProbe = await cdp.eval(`({
+      theme: document.documentElement.dataset.theme,
+      discs: document.querySelectorAll('[data-emblem-disc-count="1"]').length,
+      artShift: document.querySelector('[data-art-shift="true"]') !== null,
+      overflow: Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth)),
+    })`);
+    assert.equal(lightNightProbe.theme, 'xuanzhi');
+    assert.equal(lightNightProbe.discs, 0);
+    assert.equal(lightNightProbe.artShift, true);
+    assert.equal(lightNightProbe.overflow, 0);
+    await saveScreenshot(cdp, screenshotDir, '14-light-home-night01');
+
+    // 浅色 15天
+    await clickTabAndWait(cdp, '15天');
+    await assertMainViewUnobstructed(
+      cdp,
+      'e7-light-day15',
+      `document.documentElement.dataset.theme === 'xuanzhi' && (document.body.innerText.includes('未来 15 天') || document.body.innerText.includes('15天'))`
+    );
+    assert.equal(
+      await cdp.eval(`Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth))`),
+      0
+    );
+    await saveScreenshot(cdp, screenshotDir, '15-light-day15');
+
+    // 浅色 40天
+    await clickTabAndWait(cdp, '40天');
+    await assertMainViewUnobstructed(
+      cdp,
+      'e7-light-day40',
+      `document.documentElement.dataset.theme === 'xuanzhi' && (document.body.innerText.includes('40天') || document.body.innerText.includes('趋势'))`
+    );
+    assert.equal(
+      await cdp.eval(`Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth))`),
+      0
+    );
+    await saveScreenshot(cdp, screenshotDir, '16-light-day40');
+
+    // 浅色 日历（冬至正日 + 非空过天气胶囊无图标）
+    const lightDongzhi = await verifySolarTermHeaderNonVacuous(
+      dongzhiTerm,
+      '22-dongzhi',
+      '17-light-calendar-dongzhi'
+    );
+    assert.equal(await cdp.eval(`document.documentElement.dataset.theme`), 'xuanzhi');
+    assert.equal(
+      await cdp.eval(`Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth))`),
+      0
+    );
+    console.log(
+      '[E7] PASS — Light mode (xuanzhi) 5-screen regression verified:',
+      JSON.stringify({ dongzhiPill: lightDongzhi.pillText })
+    );
 
     assert.equal(consoleErrors.length, 0, `Unexpected console.error: ${JSON.stringify(consoleErrors)}`);
     assert.equal(pageErrors.length, 0, `Unexpected pageerror: ${JSON.stringify(pageErrors)}`);
 
-    console.log('[E6] PASS — Zero dual celestial verified on sunny-01, night-01, 16-qiufen, 22-dongzhi');
-    console.log(`[verify:dark-e2e] PASS — All E1-E6 gates passed | screenshots: ${screenshotDir}`);
+    console.log(`[verify:dark-e2e] PASS — All E1-E7 gates passed | screenshots: ${screenshotDir}`);
   } finally {
     if (cdp) cdp.close();
     if (chromeProc && !chromeProc.killed) {
