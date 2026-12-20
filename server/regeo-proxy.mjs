@@ -65,22 +65,23 @@ const BOT_UA_RE =
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const SEARCH_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const QW_OBS_TTL_MS = 3 * 60 * 1000;                    // 1km 实况（0.01°）：3 分钟（对齐上游实况刷新节奏，敏锐跟进变温变天）
+const QW_OBS_TTL_MS = 3 * 60 * 1000;                    // 1km 实况（0.01°）：3 分钟（对齐上游实况刷新物理极限）
 const QW_MANUAL_FRESH_FLOOR_MS = 30 * 1000;             // 手动刷新实况/雷达软冷底线：30 秒（下拉即刻穿透）
-const QW_MIN_ACTIVE_TTL_MS = 5 * 60 * 1000;             // 1km 雷达短临（阴雨/多云潜在降雨态）：5 分钟（对齐雷达原生 5 分钟扫描周期）
-const QW_MIN_ECO_TTL_MS = 12 * 60 * 1000;               // 1km 雷达短临（晴朗态）：12 分钟（常态全天候实拉真雷达；仅 1400 节流态启用晴干省额跳过）
-const QW_HOURLY_TTL_MS = 15 * 60 * 1000;                // 1km 24h 逐时（0.01°）：15 分钟（回归原生 1km 街道级格点）
-const QW_HOURLY_MANUAL_FRESH_FLOOR_MS = 2 * 60 * 1000;  // 手动刷新 24h 逐时软冷底线：2 分钟
-const QW_DAILY_TTL_MS = 3 * 60 * 60 * 1000;             // 15 天日预报（0.15° ≈ 16km）：3 小时（及时跟进早/中/晚气象台订正，且跨零点硬失效）
-const QW_DAILY_MANUAL_FRESH_FLOOR_MS = 5 * 60 * 1000;   // 手动刷新 15 天日预报软冷底线：5 分钟
+const QW_MIN_ACTIVE_TTL_MS = 3 * 60 * 1000;             // 1km 雷达短临（阴雨/多云潜在降雨态）：3 分钟（与 3m 实况同频消除相位滞后）
+const QW_MIN_ECO_TTL_MS = 6 * 60 * 1000;                // 1km 雷达短临（晴朗态）：6 分钟（常态全天候实拉真雷达；仅 1400 节流态启用晴干省额跳过）
+const QW_MIN_FIRST_RAIN_BREAK_AGE_MS = 3 * 60 * 1000;   // 初雨联动破锁：实况突发降水且晴天零回波雷达缓存超 3 分钟时自动作废重拉
+const QW_HOURLY_TTL_MS = 10 * 60 * 1000;                // 1km 24h 逐时（0.01°）：10 分钟（及时同步整点/半点逐时订正）
+const QW_HOURLY_MANUAL_FRESH_FLOOR_MS = 60 * 1000;      // 手动刷新 24h 逐时软冷底线：60 秒
+const QW_DAILY_TTL_MS = 2 * 60 * 60 * 1000;             // 15 天日预报（0.15° ≈ 16km）：2 小时（及时跟进早/中/晚气象台订正，且跨零点硬失效）
+const QW_DAILY_MANUAL_FRESH_FLOOR_MS = 3 * 60 * 1000;   // 手动刷新 15 天日预报软冷底线：3 分钟
 const QW_DAILY_ROLLOVER_RETRY_MS = 5 * 60 * 1000;       // 零点上游暂未翻日时的短退避窗口：5 分钟（避免雪崩且对外已剔除昨日）
-const QW_ALERT_ACTIVE_TTL_MS = 5 * 60 * 1000;           // 官方预警（0.05° ≈ 5.5km · 当前有预警）：5 分钟
-const QW_ALERT_WET_TTL_MS = 8 * 60 * 1000;              // 官方预警（0.05° ≈ 5.5km · 阴雨态）：8 分钟
-const QW_ALERT_ECO_TTL_MS = 10 * 60 * 1000;             // 官方预警（0.05° ≈ 5.5km · 晴朗态）：10 分钟
-const QW_ALERT_MANUAL_FRESH_FLOOR_MS = 2 * 60 * 1000;   // 手动刷新官方预警软冷底线：2 分钟
-const QW_ALERT_HARD_TTL_MS = QW_ALERT_ECO_TTL_MS * 2;   // 官方预警硬过期上限：20 分钟（与快照保鲜对齐）
-const QW_AQI_TTL_MS = 45 * 60 * 1000;                   // 国控 AQI（0.20° ≈ 22km）：45 分钟
-const QW_AQI_MANUAL_FRESH_FLOOR_MS = 5 * 60 * 1000;     // 手动刷新国控 AQI 软冷底线：5 分钟
+const QW_ALERT_ACTIVE_TTL_MS = 3 * 60 * 1000;           // 官方预警（0.05° ≈ 5.5km · 当前有预警）：3 分钟
+const QW_ALERT_WET_TTL_MS = 4 * 60 * 1000;              // 官方预警（0.05° ≈ 5.5km · 阴雨态）：4 分钟
+const QW_ALERT_ECO_TTL_MS = 6 * 60 * 1000;              // 官方预警（0.05° ≈ 5.5km · 晴朗态）：6 分钟
+const QW_ALERT_MANUAL_FRESH_FLOOR_MS = 60 * 1000;       // 手动刷新官方预警软冷底线：60 秒
+const QW_ALERT_HARD_TTL_MS = 20 * 60 * 1000;            // 官方预警硬过期上限：20 分钟（保留上游故障旧有效预警兜底窗口）
+const QW_AQI_TTL_MS = 30 * 60 * 1000;                   // 国控 AQI（0.20° ≈ 22km）：30 分钟
+const QW_AQI_MANUAL_FRESH_FLOOR_MS = 3 * 60 * 1000;     // 手动刷新国控 AQI 软冷底线：3 分钟
 const QW_CACHE_FLUSH_INTERVAL_MS = 60 * 1000;  // 网格缓存快照节流落盘周期：60 秒
 const QW_DAILY_THROTTLE_LIMIT = parsePositiveInt(process.env.QW_DAILY_THROTTLE_LIMIT, 1400, 10, 500000);
 const QW_DAILY_HARD_LIMIT = parsePositiveInt(process.env.QW_DAILY_HARD_LIMIT, 1550, 20, 500000);
@@ -1687,6 +1688,34 @@ function shouldUseActiveRadar(obs, hourly24, prevMinutely) {
 }
 
 /**
+ * 初雨破旧零回波雷达联动判定（常态非 throttle 下生效）：
+ * 当最新 obs 已呈现实质降水（precip > 0 或雨/雪/雷/冰雹天象），而命中的 minutely 缓存
+ * 为无回波零降水晴天缓存且年龄已超 3 分钟（180_000ms）时，自动作废该旧零回波缓存并联动重拉 1km 雷达，
+ * 根除突发太阳雨初生期「实况已下雨 + 6m 旧空雷达未到期」误判 residual 余雨的窗口。
+ */
+export function shouldBreakStaleDryMinutelyOnFirstRain({
+  obs,
+  minutely,
+  minutelyTs,
+  nowMs = Date.now(),
+  quotaMode = 'normal',
+}) {
+  if (quotaMode === 'throttle') return false;
+  if (!obs || !minutely || minutely.ecoSkipped) return false;
+  const obsPrecipitating =
+    Number(obs.precip) > 0 ||
+    (typeof obs.wmoCode === 'number' && obs.wmoCode >= 51) ||
+    obs.wxKey === 'sleet' ||
+    obs.wxKey === 'hail';
+  if (!obsPrecipitating) return false;
+  if (!Array.isArray(minutely.points)) return false;
+  const hasAnyEcho = minutely.points.some((p) => Number(p?.precip || 0) > 0);
+  if (hasAnyEcho) return false;
+  if (!Number.isFinite(minutelyTs)) return false;
+  return nowMs - minutelyTs > QW_MIN_FIRST_RAIN_BREAK_AGE_MS;
+}
+
+/**
  * 晴天按需跳过 1km 5 分钟雷达首拉（常态 `normal` 关闭，仅在 1400 节流态 `throttle` 启用护航）：
  * - 常态（`quotaMode === 'normal'`，即 `0 ~ 1399` 次）：全天候真实请求 `/v7/minutely/5m`，零漏报捕捉局地太阳雨/突发强对流；
  * - 节流态（`quotaMode === 'throttle'`）：仅在非手动刷新且全部 6 项晴干指标同时满足时跳过 `/v7/minutely/5m`。
@@ -2175,16 +2204,28 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
     qwAlertCache.delete(key5km);
   }
 
-  // 若节流态命中晴天合成 ecoSkipped 雷达，但当前实况/逐时已不再满足 6 项晴干条件，禁止走全缓存快路径，必须穿透补拉真雷达！
+  // 节流态晴天 ecoSkipped 雷达转阴雨破锁 + 常态初雨 >3m 旧零回波雷达联动破锁
   const ecoMinutelyInvalid = Boolean(
     cachedMinutely?.ecoSkipped &&
       !shouldSkipSunnyMinutely(cachedObs, cachedHourly, null, Boolean(fresh), quota.mode)
+  );
+  const cachedFirstRainInvalid = Boolean(
+    cachedObs &&
+      cachedMinutely &&
+      shouldBreakStaleDryMinutelyOnFirstRain({
+        obs: cachedObs,
+        minutely: cachedMinutely,
+        minutelyTs: rawMinRec?.ts,
+        nowMs: nowAlertMs,
+        quotaMode: quota.mode,
+      })
   );
 
   if (
     cachedObs &&
     cachedMinutely &&
     !ecoMinutelyInvalid &&
+    !cachedFirstRainInvalid &&
     cachedHourly &&
     cachedDaily &&
     cachedAlerts !== null &&
@@ -2382,7 +2423,7 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
       );
     }
 
-    // 3b. 16km 市辖区级 15 天日预报（3 小时共享缓存 + 跨零点硬失效，优先 /v7/weather/15d，失败回退 /v7/weather/7d）
+    // 3b. 16km 市辖区级 15 天日预报（2 小时共享缓存 + 跨零点硬失效，优先 /v7/weather/15d，失败回退 /v7/weather/7d）
     if (!daily15) {
       reqs.push(
         (async () => {
@@ -2401,7 +2442,7 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
       );
     }
 
-    // 4. 5.5km 街道/区县级官方突发预警（0.05°；动态 TTL：有预警 5m / 阴雨 8m / 晴朗 10m；仅上游正常响应落缓存，失败回退未硬过期旧有效预警且绝不写空数组负缓存）
+    // 4. 5.5km 街道/区县级官方突发预警（0.05°；动态 TTL：有预警 3m / 阴雨 4m / 晴朗 6m；仅上游正常响应落缓存，失败回退未硬过期旧有效预警且绝不写空数组负缓存）
     if (alerts === null) {
       reqs.push(
         fetchQWeatherJson(`/weatheralert/v1/current/${lat5Str}/${lon5Str}`)
@@ -2428,7 +2469,7 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
       );
     }
 
-    // 5. 22km 市辖区级国控 AQI（90 分钟缓存）
+    // 5. 22km 市辖区级国控 AQI（30 分钟缓存）
     if (aqi === null) {
       reqs.push(
         fetchQWeatherJson(`/airquality/v1/current/${lat20Str}/${lon20Str}`)
@@ -2473,10 +2514,25 @@ async function queryQWeatherBundle(lat, lon, fresh = false) {
       return { available: false };
     }
 
-    // 延迟雷达裁决 & 突发变天破锁（仅节流态 throttle 才允许启用晴天 ecoSkipped 合成零回波）：
-    // - 若先前命中旧的晴天合成 ecoSkipped 缓存，但当前非节流态或本轮刚拉回的新实况/新逐时已转阴雨或手动刷新，立即作废假零回波并实拉 1km 雷达！
-    // - 若节流态延迟裁决，6 项晴干条件全满足才合成零回波，否则立刻实拉 1km 雷达。
+    // 延迟雷达裁决 & 突发变天破锁：
+    // 1. 若先前命中节流态晴天合成 ecoSkipped 缓存，但当前非节流态或新实况/新逐时已转阴雨或手刷，立即作废并实拉 1km 雷达；
+    // 2. 常态下若本轮新实况已呈现实质降水，而命中的旧雷达为超 3m 零回波晴天缓存，立即作废旧零回波并联动重拉 1km 雷达；
+    // 3. 若节流态延迟裁决，6 项晴干条件全满足才合成零回波，否则立刻实拉 1km 雷达。
     if (minutely?.ecoSkipped && !shouldSkipSunnyMinutely(obs, hourly24, null, Boolean(fresh), quota.mode)) {
+      minutely = null;
+      await fetchMinutelyNow();
+    } else if (
+      cachedMinutely &&
+      minutely === cachedMinutely &&
+      shouldBreakStaleDryMinutelyOnFirstRain({
+        obs,
+        minutely,
+        minutelyTs: rawMinRec?.ts,
+        nowMs: Date.now(),
+        quotaMode: quota.mode,
+      })
+    ) {
+      qwMinutelyCache.delete(key1km);
       minutely = null;
       await fetchMinutelyNow();
     } else if (deferredMinutely && !minutely) {

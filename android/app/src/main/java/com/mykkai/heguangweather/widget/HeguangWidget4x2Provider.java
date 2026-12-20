@@ -22,10 +22,10 @@ public class HeguangWidget4x2Provider extends AppWidgetProvider {
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
         if (intent != null && WidgetUpdater.ACTION_WIDGET_REFRESH.equals(intent.getAction())) {
-            // 2 分钟软节流防连点，先重绘缓存再走后台缓存刷新
+            // 2 分钟防连点锁放行后触发带 fresh=1 的主动即时刷新，先重绘本地快照
             WidgetUpdater.updateAllWidgets(context);
-            if (WidgetStore.allowManualRefresh(context, 120_000L)) {
-                WidgetRefreshWorker.enqueueImmediateRefresh(context);
+            if (WidgetStore.tryAcquireManualRefresh(context, 120_000L)) {
+                WidgetRefreshWorker.enqueueImmediateRefresh(context, true);
             }
         }
     }

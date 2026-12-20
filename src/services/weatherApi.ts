@@ -19,6 +19,7 @@ import type {
   WxKey,
 } from '../types/weather';
 import { clamp, computeCnAqi, getTodayYmdInTz, shiftYmd } from '../utils/format';
+import { CLIENT_TTL_MAIN_MS } from '../utils/refreshPolicy';
 import { coordBucket, getCache, getStaleCache, setCache } from './cache';
 import { buildFallbackBundle } from './fallbackSnapshot';
 import {
@@ -31,7 +32,7 @@ import {
 import { fetchQWeatherOverlay, type QWeatherOverlay } from './qweatherApi';
 import { evaluateMinutelyRainBand } from './weatherEvents';
 
-const TTL_MAIN = 5 * 60 * 1000;       // 5 分钟：对齐服务端 5–6 分钟高频实况/雷达，重开即拉最新
+const TTL_MAIN = CLIENT_TTL_MAIN_MS;  // 3 分钟：对齐服务端 3 分钟 1km 实况/活跃雷达，多城切屏与重开即拉最新
 const TTL_LONG = 3 * 60 * 60 * 1000;  // 3 小时：16–40 天延展趋势（后置静默拉取，跨日或手动强刷自动穿透）
 
 export interface LoadWeatherOptions {

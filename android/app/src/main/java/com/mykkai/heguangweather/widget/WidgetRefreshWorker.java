@@ -3,6 +3,7 @@ package com.mykkai.heguangweather.widget;
 import android.content.Context;
 import androidx.annotation.NonNull;
 import androidx.work.Constraints;
+import androidx.work.Data;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
@@ -27,14 +28,15 @@ import org.json.JSONObject;
 
 /**
  * 桌面小组件后台静默刷新 Worker：
- * - 周期 60 分钟，仅在存在活跃小组件且联网、电量充足时执行；全部移除即取消
+ * - 周期 30 分钟（UPDATE 覆盖存量周期任务），仅在存在活跃小组件且联网、电量充足时执行；全部移除即取消
  * - 请求 /api/qweather 时显式携带标准移动浏览器 UA + X-Requested-With + Referer，
- *   合规通过服务端反爬校验，不传 fresh=1，最大化复用服务端 10-30 分钟空间网格缓存
+ *   周期任务严禁附带 fresh=1，最大化复用服务端空间网格缓存；仅 4×2 主动手刷通过 manual_fresh=true 追加 &fresh=1
  */
 public class WidgetRefreshWorker extends Worker {
 
     private static final String PERIODIC_WORK_NAME = "heguang_widget_periodic_refresh";
     private static final String ONETIME_WORK_NAME = "heguang_widget_manual_refresh";
+    private static final String KEY_MANUAL_FRESH = "manual_fresh";
     private static final String API_ORIGIN = "https://weather.mykkai.com";
     private static final String SAFE_MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135 Mobile Safari/537.36 HeguangWeather/1.3";
@@ -48,19 +50,27 @@ public class WidgetRefreshWorker extends Worker {
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(true)
             .build();
-        PeriodicWorkRequest req = new PeriodicWorkRequest.Builder(WidgetRefreshWorker.class, 60, TimeUnit.MINUTES)
+        PeriodicWorkRequest req = new PeriodicWorkRequest.Builder(WidgetRefreshWorker.class, 30, TimeUnit.MINUTES)
             .setConstraints(constraints)
             .build();
         WorkManager.getInstance(context.getApplicationContext())
-            .enqueueUniquePeriodicWork(PERIODIC_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, req);
+            .enqueueUniquePeriodicWork(PERIODIC_WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, req);
     }
 
     public static void enqueueImmediateRefresh(Context context) {
+        enqueueImmediateRefresh(context, false);
+    }
+
+    public static void enqueueImmediateRefresh(Context context, boolean manualFresh) {
         Constraints constraints = new Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build();
+        Data input = new Data.Builder()
+            .putBoolean(KEY_MANUAL_FRESH, manualFresh)
+            .build();
         OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(WidgetRefreshWorker.class)
             .setConstraints(constraints)
+            .setInputData(input)
             .build();
         WorkManager.getInstance(context.getApplicationContext())
             .enqueueUniqueWork(ONETIME_WORK_NAME, ExistingWorkPolicy.REPLACE, req);
@@ -87,12 +97,14 @@ public class WidgetRefreshWorker extends Worker {
 
         HttpURLConnection conn = null;
         try {
+            boolean manualFresh = getInputData().getBoolean(KEY_MANUAL_FRESH, false);
             String endpoint = String.format(
                 Locale.US,
-                "%s/api/qweather?lat=%.4f&lon=%.4f",
+                "%s/api/qweather?lat=%.4f&lon=%.4f%s",
                 API_ORIGIN,
                 prev.lat,
-                prev.lon
+                prev.lon,
+                manualFresh ? "&fresh=1" : ""
             );
             conn = (HttpURLConnection) new URL(endpoint).openConnection();
             conn.setRequestMethod("GET");

@@ -277,16 +277,16 @@ test('底层 API UV 去重聚合: 同 IP+UA 只计 1 开发设备，按平台分
       obs: { gridDeg: 0.01, ttlMin: 3, manualFreshFloorSec: 30 },
       minutely: {
         gridDeg: 0.01,
-        activeTtlMin: 5,
-        ecoTtlMin: 12,
+        activeTtlMin: 3,
+        ecoTtlMin: 6,
         manualFreshFloorSec: 30,
         ecoSkipEnabled: false,
         ecoSkipMode: 'throttle_only',
       },
-      hourly: { gridDeg: 0.01, ttlMin: 15, manualFreshFloorSec: 120 },
-      daily: { gridDeg: 0.15, ttlMin: 180, manualFreshFloorSec: 300 },
-      alert: { gridDeg: 0.05, activeTtlMin: 5, wetTtlMin: 8, ecoTtlMin: 10, manualFreshFloorSec: 120 },
-      aqi: { gridDeg: 0.2, ttlMin: 45, manualFreshFloorSec: 300 },
+      hourly: { gridDeg: 0.01, ttlMin: 10, manualFreshFloorSec: 60 },
+      daily: { gridDeg: 0.15, ttlMin: 120, manualFreshFloorSec: 180 },
+      alert: { gridDeg: 0.05, activeTtlMin: 3, wetTtlMin: 4, ecoTtlMin: 6, manualFreshFloorSec: 60 },
+      aqi: { gridDeg: 0.2, ttlMin: 30, manualFreshFloorSec: 180 },
     });
     assert.equal(typeof health.json.qwCacheSizes.hourly1km, 'number');
     assert.equal(typeof health.json.qwCacheSizes.alert5km, 'number');

@@ -25,6 +25,13 @@ import {
 } from '../services/weatherApi';
 import type { CityLocation, DataTheme, ResolvedTheme, ThemeMode, UserSettings, WeatherBundle } from '../types/weather';
 import {
+  CLIENT_IDLE_SLEEP_MS,
+  CLIENT_NON_FORCE_LOCK_MS,
+  CLIENT_RESUME_COOLDOWN_MS,
+  CLIENT_RESUME_NEIGHBOR_DELAY_MS,
+  resolveForegroundPollIntervalMs,
+} from '../utils/refreshPolicy';
+import {
   migrateSettingsThemeMode,
   normalizeThemeMode,
   resolveDataTheme,
@@ -526,7 +533,7 @@ export function useAppState() {
       if (
         !force &&
         existingReady?.isLive &&
-        Date.now() - existingReady.updatedAt < 60_000 &&
+        Date.now() - existingReady.updatedAt < CLIENT_NON_FORCE_LOCK_MS &&
         isBundleAlignedToToday(existingReady)
       ) {
         return;
@@ -535,6 +542,10 @@ export function useAppState() {
       const key = `${city.id}:${city.lat.toFixed(3)},${city.lon.toFixed(3)}`;
       const existingFlight = inflightMapRef.current.get(key);
       if (existingFlight) {
+        // 正在进行用户手刷时，绝不被非手动静默轮询或后台自动请求打断或覆盖
+        if (existingFlight.manual && !manual) {
+          return;
+        }
         // 用户主动点刷新（manual=true）绝不被正在跑的非手动自动请求吞掉，确保带 fresh=1 穿透服务端缓存
         const upgradeToManual = manual && !existingFlight.manual;
         if (
@@ -781,7 +792,12 @@ export function useAppState() {
     [activeCity, ensureExtended40Days, fetchCityBundle]
   );
 
-  /** 打开城市抽屉或后台唤醒时，静默刷新所有超过 5 分钟未同步的关注城市，彻底消灭抽屉列表展示数天前旧温度 */
+  const lastInteractionRef = useRef<number>(Date.now());
+  const pollSleepingRef = useRef<boolean>(false);
+  const scheduleForegroundPollRef = useRef<(() => void) | null>(null);
+  const lastResumeDispatchByIdRef = useRef<Record<string, number>>({});
+
+  /** 打开城市抽屉或后台唤醒时，静默刷新所有超过 3 分钟未同步的关注城市，彻底消灭抽屉列表展示旧温度 */
   const refreshSavedCitiesIfStale = useCallback(() => {
     for (const c of cities.slice(0, 8)) {
       if (!isBundleFresh(bundlesRef.current[c.id])) {
@@ -790,17 +806,70 @@ export function useAppState() {
     }
   }, [cities, fetchCityBundle]);
 
-  // 前台恢复自动同步最新天气（按当前城市独立计算 45s 节流，绝不被刚切换的上一座城市误拦）
+  // 轻量交互活跃度追踪：仅在 passive 交互事件中节流更新时间戳，连续 2 小时无交互休眠后再次交互自动恢复前台轮询
   useEffect(() => {
+    const onUserActivity = () => {
+      const now = Date.now();
+      if (!pollSleepingRef.current && now - lastInteractionRef.current < 10_000) return;
+      lastInteractionRef.current = now;
+      if (pollSleepingRef.current) {
+        pollSleepingRef.current = false;
+        scheduleForegroundPollRef.current?.();
+      }
+    };
+    const opts: AddEventListenerOptions = { passive: true };
+    window.addEventListener('pointerdown', onUserActivity, opts);
+    window.addEventListener('keydown', onUserActivity, opts);
+    window.addEventListener('touchstart', onUserActivity, opts);
+    window.addEventListener('wheel', onUserActivity, opts);
+    return () => {
+      window.removeEventListener('pointerdown', onUserActivity);
+      window.removeEventListener('keydown', onUserActivity);
+      window.removeEventListener('touchstart', onUserActivity);
+      window.removeEventListener('wheel', onUserActivity);
+    };
+  }, []);
+
+  // 前台恢复自动同步最新天气（按当前城市独立计算 30s 冷却 + window.focus 补齐 + 1.5s 静默预热过期邻城，2.5s 单飞合并防双发）
+  useEffect(() => {
+    let resumeNbTimer: number | null = null;
     const syncOnResume = () => {
       if (document.visibilityState !== 'visible') return;
       const now = Date.now();
+      lastInteractionRef.current = now;
+      if (pollSleepingRef.current) {
+        pollSleepingRef.current = false;
+        scheduleForegroundPollRef.current?.();
+      }
       const activeBundle = bundlesRef.current[activeCity.id];
       const dayRolledOver = Boolean(activeBundle && !isBundleAlignedToToday(activeBundle));
       const cityLastSync = lastWeatherSyncByIdRef.current[activeCity.id] || 0;
-      if (dayRolledOver || now - cityLastSync >= 45 * 1000) {
+      const lastResumeDispatch = lastResumeDispatchByIdRef.current[activeCity.id] || 0;
+      // visibilitychange 与 window.focus 可能在毫秒级连续触发，共用 2.5s 单飞防双发窗口
+      if (now - lastResumeDispatch >= 2500 && (dayRolledOver || now - cityLastSync >= CLIENT_RESUME_COOLDOWN_MS)) {
+        lastResumeDispatchByIdRef.current[activeCity.id] = now;
         void fetchCityBundle(activeCity, true, true);
       }
+
+      if (cities.length > 1) {
+        if (resumeNbTimer !== null) window.clearTimeout(resumeNbTimer);
+        const idx = cities.findIndex((c) => c.id === activeCity.id);
+        const neighborCities = [idx - 1, idx + 1]
+          .filter((i) => i >= 0 && i < cities.length && i !== idx)
+          .map((i) => cities[i]);
+        if (neighborCities.length > 0) {
+          resumeNbTimer = window.setTimeout(() => {
+            resumeNbTimer = null;
+            if (document.visibilityState !== 'visible') return;
+            for (const nb of neighborCities) {
+              if (!isBundleFresh(bundlesRef.current[nb.id])) {
+                void fetchCityBundle(nb, true, true);
+              }
+            }
+          }, CLIENT_RESUME_NEIGHBOR_DELAY_MS);
+        }
+      }
+
       const lastGps = Math.max(lastGpsSyncAtRef.current, readLastGpsSyncAt());
       const shouldRelocate =
         now - lastGps >= 90 * 1000 &&
@@ -817,11 +886,117 @@ export function useAppState() {
     };
     document.addEventListener('visibilitychange', syncOnResume);
     window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('focus', syncOnResume);
     return () => {
+      if (resumeNbTimer !== null) window.clearTimeout(resumeNbTimer);
       document.removeEventListener('visibilitychange', syncOnResume);
       window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('focus', syncOnResume);
     };
   }, [activeCity, cities, fetchCityBundle, locateCurrentPosition]);
+
+  // 前台可见态自适应静默轮询（雨雪/回波/预警态 3m、晴好常态 10m、hidden 立即停表、连续 2h 无交互自动休眠，不带 fresh=1）
+  useEffect(() => {
+    let pollTimer: number | null = null;
+    let disposed = false;
+
+    const clearPollTimer = () => {
+      if (pollTimer !== null) {
+        window.clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+    };
+
+    const scheduleNext = () => {
+      clearPollTimer();
+      if (disposed) return;
+      const nowMs = Date.now();
+      const visible = document.visibilityState === 'visible';
+      const currentBundle = bundlesRef.current[activeCity.id];
+      const intervalMs = resolveForegroundPollIntervalMs({
+        visible,
+        nowMs,
+        lastInteractionMs: lastInteractionRef.current,
+        bundle: currentBundle,
+      });
+      if (intervalMs === null) {
+        if (visible && currentBundle && nowMs - lastInteractionRef.current >= CLIENT_IDLE_SLEEP_MS) {
+          pollSleepingRef.current = true;
+        }
+        return;
+      }
+      pollSleepingRef.current = false;
+      const lastSync = Math.max(
+        lastWeatherSyncByIdRef.current[activeCity.id] || 0,
+        currentBundle?.updatedAt || 0
+      );
+      const elapsed = Math.max(0, nowMs - lastSync);
+      const waitMs = elapsed >= intervalMs ? 1000 : Math.max(1000, intervalMs - elapsed);
+
+      pollTimer = window.setTimeout(async () => {
+        pollTimer = null;
+        if (disposed) return;
+        const fireNow = Date.now();
+        const latestBundle = bundlesRef.current[activeCity.id];
+        const targetInterval = resolveForegroundPollIntervalMs({
+          visible: document.visibilityState === 'visible',
+          nowMs: fireNow,
+          lastInteractionMs: lastInteractionRef.current,
+          bundle: latestBundle,
+        });
+        if (targetInterval === null) {
+          if (
+            document.visibilityState === 'visible' &&
+            latestBundle &&
+            fireNow - lastInteractionRef.current >= CLIENT_IDLE_SLEEP_MS
+          ) {
+            pollSleepingRef.current = true;
+          }
+          return;
+        }
+        const latestSync = Math.max(
+          lastWeatherSyncByIdRef.current[activeCity.id] || 0,
+          latestBundle?.updatedAt || 0
+        );
+        if (fireNow - latestSync >= targetInterval - 1000) {
+          await fetchCityBundle(activeCity, true, true);
+        }
+        if (!disposed) {
+          scheduleNext();
+        }
+      }, waitMs);
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        clearPollTimer();
+      } else {
+        lastInteractionRef.current = Date.now();
+        pollSleepingRef.current = false;
+        scheduleNext();
+      }
+    };
+
+    scheduleForegroundPollRef.current = scheduleNext;
+    scheduleNext();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      disposed = true;
+      clearPollTimer();
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (scheduleForegroundPollRef.current === scheduleNext) {
+        scheduleForegroundPollRef.current = null;
+      }
+    };
+  }, [
+    activeCity,
+    bundle?.updatedAt,
+    bundle?.current?.code,
+    bundle?.current?.precip,
+    bundle?.alerts?.length,
+    bundle?.minutelyRain,
+    fetchCityBundle,
+  ]);
 
   // 1. 当前城市立即走国内极速通道；首屏就绪空闲 1.8s 后再后台静默补齐 16–40 天；3.5s 后静默预热相邻城
   useEffect(() => {

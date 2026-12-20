@@ -658,7 +658,7 @@ export default function App() {
                 canGoBack={canGoBack}
                 loading={loading}
                 onBack={goBack}
-                onOpenCities={() => setCitiesOpen(true)}
+                onOpenCities={handleOpenCities}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onRefresh={() => refreshWeather(true)}
                 onGoScenic={handleGoScenic}
@@ -672,7 +672,7 @@ export default function App() {
                 loading={loading}
                 resolvedTheme={resolvedTheme}
                 onBack={goBack}
-                onOpenCities={() => setCitiesOpen(true)}
+                onOpenCities={handleOpenCities}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onRefresh={() => refreshWeather(true)}
               />

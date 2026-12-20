@@ -75,7 +75,7 @@ public final class WidgetStore {
         return sp.getString(KEY_SNAPSHOT_JSON, "");
     }
 
-    public static boolean allowManualRefresh(Context context, long minIntervalMs) {
+    public static boolean tryAcquireManualRefresh(Context context, long minIntervalMs) {
         SharedPreferences sp = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         long last = sp.getLong(KEY_LAST_MANUAL_REFRESH, 0L);
@@ -84,6 +84,10 @@ public final class WidgetStore {
         }
         sp.edit().putLong(KEY_LAST_MANUAL_REFRESH, now).apply();
         return true;
+    }
+
+    public static boolean allowManualRefresh(Context context, long minIntervalMs) {
+        return tryAcquireManualRefresh(context, minIntervalMs);
     }
 
     public static WeatherSnapshot loadSnapshot(Context context) {

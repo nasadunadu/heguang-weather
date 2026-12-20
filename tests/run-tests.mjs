@@ -23,6 +23,7 @@ const TS_ENTRIES = [
   'src/services/qweatherApi.ts',
   'src/utils/cityDrawerTemp.ts',
   'src/utils/presentationLogic.ts',
+  'src/utils/refreshPolicy.ts',
   'src/utils/themeState.ts',
   'src/data/solarTermsCatalog.ts',
   'src/types/lunar-javascript.d.ts',
@@ -35,6 +36,7 @@ const TEST_FILES = [
   'tests/runtime-rigor-fixes.test.mjs',
   'tests/display-logic-contracts.test.mjs',
   'tests/dark-mode-contracts.test.mjs',
+  'tests/refresh-cadence.test.mjs',
 ];
 
 if (!fs.existsSync(TSC_BIN)) {
