@@ -25,65 +25,65 @@ function resolveAlertTone(alert: WeatherAlert): AlertVisualTone {
   if (raw.includes('red') || raw.includes('红') || raw.includes('extreme')) {
     return {
       badgeText: '红色预警',
-      borderLeft: 'border-l-[#C9362B]',
-      cardBorder: 'border-[#F0BDB8]',
-      cardBg: 'bg-[#FDF4F3]',
-      iconColor: 'text-[#C9362B]',
-      badgeBg: 'bg-[#C9362B]',
-      badgeColor: 'text-white',
-      pillBg: 'bg-[#FCE5E3]',
-      pillColor: 'text-[#A6251C]',
+      borderLeft: 'border-l-[#C9362B] dark:border-l-[#F27E74]',
+      cardBorder: 'border-[#F0BDB8] dark:border-[#F27E74]/34',
+      cardBg: 'bg-[#FDF4F3] dark:bg-[#2B282D]',
+      iconColor: 'text-[#C9362B] dark:text-[#F27E74]',
+      badgeBg: 'bg-[#C9362B] dark:bg-[#C2382C]',
+      badgeColor: 'text-[#FFF2EE]',
+      pillBg: 'bg-[#FCE5E3] dark:bg-[#3D2F33]',
+      pillColor: 'text-[#A6251C] dark:text-[#F27E74]',
     };
   }
   if (raw.includes('orange') || raw.includes('橙') || raw.includes('severe')) {
     return {
       badgeText: '橙色预警',
-      borderLeft: 'border-l-[#D96A1F]',
-      cardBorder: 'border-[#F2CBB0]',
-      cardBg: 'bg-[#FEF7F1]',
-      iconColor: 'text-[#D96A1F]',
-      badgeBg: 'bg-[#D96A1F]',
-      badgeColor: 'text-white',
-      pillBg: 'bg-[#FDEBD9]',
-      pillColor: 'text-[#A64C10]',
+      borderLeft: 'border-l-[#D96A1F] dark:border-l-[#F59F60]',
+      cardBorder: 'border-[#F2CBB0] dark:border-[#F59F60]/34',
+      cardBg: 'bg-[#FEF7F1] dark:bg-[#2B2B2B]',
+      iconColor: 'text-[#D96A1F] dark:text-[#F59F60]',
+      badgeBg: 'bg-[#D96A1F] dark:bg-[#A8501A]',
+      badgeColor: 'text-[#FFF4EA]',
+      pillBg: 'bg-[#FDEBD9] dark:bg-[#3D3530]',
+      pillColor: 'text-[#A64C10] dark:text-[#F59F60]',
     };
   }
   if (raw.includes('yellow') || raw.includes('黄') || raw.includes('moderate')) {
     return {
       badgeText: '黄色预警',
-      borderLeft: 'border-l-[#C98A14]',
-      cardBorder: 'border-[#EDD89E]',
-      cardBg: 'bg-[#FEFBF0]',
-      iconColor: 'text-[#C2810D]',
-      badgeBg: 'bg-[#C98A14]',
-      badgeColor: 'text-white',
-      pillBg: 'bg-[#FBF0CF]',
-      pillColor: 'text-[#8C5A05]',
+      borderLeft: 'border-l-[#C98A14] dark:border-l-[#ECC35A]',
+      cardBorder: 'border-[#EDD89E] dark:border-[#ECC35A]/34',
+      cardBg: 'bg-[#FEFBF0] dark:bg-[#2B2F2A]',
+      iconColor: 'text-[#C2810D] dark:text-[#ECC35A]',
+      badgeBg: 'bg-[#C98A14] dark:bg-[#E0B23E]',
+      badgeColor: 'text-white dark:text-[#1C1505]',
+      pillBg: 'bg-[#FBF0CF] dark:bg-[#3C3C2F]',
+      pillColor: 'text-[#8C5A05] dark:text-[#ECC35A]',
     };
   }
   if (raw.includes('blue') || raw.includes('蓝') || raw.includes('minor')) {
     return {
       badgeText: '蓝色预警',
-      borderLeft: 'border-l-[#1D74B8]',
-      cardBorder: 'border-[#BBD9EE]',
-      cardBg: 'bg-[#F3F9FD]',
-      iconColor: 'text-[#1D74B8]',
-      badgeBg: 'bg-[#1D74B8]',
-      badgeColor: 'text-white',
-      pillBg: 'bg-[#E1F0FB]',
-      pillColor: 'text-[#13558A]',
+      borderLeft: 'border-l-[#1D74B8] dark:border-l-[#70B9ED]',
+      cardBorder: 'border-[#BBD9EE] dark:border-[#70B9ED]/34',
+      cardBg: 'bg-[#F3F9FD] dark:bg-[#1E2E39]',
+      iconColor: 'text-[#1D74B8] dark:text-[#70B9ED]',
+      badgeBg: 'bg-[#1D74B8] dark:bg-[#2A6FB0]',
+      badgeColor: 'text-[#F2F8FF]',
+      pillBg: 'bg-[#E1F0FB] dark:bg-[#253A49]',
+      pillColor: 'text-[#13558A] dark:text-[#70B9ED]',
     };
   }
   return {
     badgeText: '气象预警',
     borderLeft: 'border-l-[var(--accent-terracotta)]',
-    cardBorder: 'border-[#E8D0C5]',
-    cardBg: 'bg-[#FBF6F3]',
+    cardBorder: 'border-[#E8D0C5] dark:border-[#E4976E]/34',
+    cardBg: 'bg-[#FBF6F3] dark:bg-[#2B2929]',
     iconColor: 'text-[var(--accent-terracotta)]',
-    badgeBg: 'bg-[var(--accent-terracotta)]',
-    badgeColor: 'text-white',
-    pillBg: 'bg-[#F6E6DE]',
-    pillColor: 'text-[#8F4324]',
+    badgeBg: 'bg-[var(--accent-terracotta)] dark:bg-[#A8501A]',
+    badgeColor: 'text-[#FFF4EA]',
+    pillBg: 'bg-[#F6E6DE] dark:bg-[#363131]',
+    pillColor: 'text-[#8F4324] dark:text-[#E4976E]',
   };
 }
 

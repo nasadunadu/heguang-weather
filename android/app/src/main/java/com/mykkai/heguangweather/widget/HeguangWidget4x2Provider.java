@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 
 /**
  * 和光天气 · 4×2 水墨逐时桌面小组件 Provider
@@ -27,6 +28,18 @@ public class HeguangWidget4x2Provider extends AppWidgetProvider {
                 WidgetRefreshWorker.enqueueImmediateRefresh(context);
             }
         }
+    }
+
+    @Override
+    public void onAppWidgetOptionsChanged(
+        Context context,
+        AppWidgetManager appWidgetManager,
+        int appWidgetId,
+        Bundle newOptions
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
+        WidgetStore.WeatherSnapshot snap = WidgetStore.loadSnapshot(context);
+        WidgetUpdater.update4x2(context, appWidgetManager, new int[] { appWidgetId }, snap);
     }
 
     @Override

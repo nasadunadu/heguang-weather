@@ -2,6 +2,7 @@ const CACHE_NAME = 'hgtc-shell-v58';
 const PRECACHE_URLS = [
   './',
   './index.html',
+  './theme-init.js',
   './manifest.webmanifest',
   './apple-touch-icon.png',
   './icon-192.png',

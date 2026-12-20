@@ -152,10 +152,13 @@ function verifyBuildAndVersionArtifacts() {
   const distDir = path.join(ROOT, 'dist');
   const distIndexPath = path.join(distDir, 'index.html');
   const distSwPath = path.join(distDir, 'sw.js');
+  const distThemeInitPath = path.join(distDir, 'theme-init.js');
   const distManifestPath = path.join(distDir, 'manifest.webmanifest');
   const distVerJsonPath = path.join(distDir, 'version.json');
   assert.ok(fs.existsSync(distIndexPath), 'dist/index.html must exist');
   assert.ok(fs.existsSync(distSwPath), 'dist/sw.js must exist');
+  assert.ok(fs.existsSync(distThemeInitPath), 'dist/theme-init.js must exist');
+  assert.ok(fs.statSync(distThemeInitPath).size > 0, 'dist/theme-init.js must be non-empty');
   assert.ok(fs.existsSync(distManifestPath), 'dist/manifest.webmanifest must exist');
   assert.ok(fs.existsSync(distVerJsonPath), 'dist/version.json must exist');
 
@@ -169,8 +172,21 @@ function verifyBuildAndVersionArtifacts() {
 
   const distSw = fs.readFileSync(distSwPath, 'utf8');
   assert.ok(distSw.includes(`'${swCache}'`), 'dist/sw.js must embed active CACHE_NAME');
+  assert.ok(distSw.includes("'./theme-init.js'"), 'dist/sw.js PRECACHE_URLS must include ./theme-init.js');
 
   const distHtml = fs.readFileSync(distIndexPath, 'utf8');
+  assert.ok(
+    /<script\s+src="\.\/theme-init\.js"\s*><\/script>/.test(distHtml),
+    'dist/index.html must load ./theme-init.js synchronously before stylesheets'
+  );
+  const inlineScripts = [...distHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter(
+    (m) => m[2].trim().length > 0
+  );
+  assert.equal(
+    inlineScripts.length,
+    0,
+    'dist/index.html must contain zero inline <script> blocks to comply with script-src self CSP'
+  );
   const assetRefs = [...distHtml.matchAll(/(?:src|href)="\.?\/(assets\/[^"]+)"/g)].map((m) => m[1]);
   assert.ok(assetRefs.length >= 2, 'dist/index.html must reference built JS and CSS assets');
 

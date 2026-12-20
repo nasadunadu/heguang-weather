@@ -2,6 +2,7 @@ package com.mykkai.heguangweather;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,6 +18,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.mykkai.heguangweather.widget.WidgetUpdater;
 import org.json.JSONObject;
 
 /**
@@ -33,6 +35,7 @@ public class MainActivity extends BridgeActivity {
 
     private int lastTopInsetDp = 36;
     private int lastBottomInsetDp = 0;
+    private int lastUiModeNight = Configuration.UI_MODE_NIGHT_UNDEFINED;
     private String pendingWidgetCityId = null;
     private Object screenCaptureCallback = null;
 
@@ -42,6 +45,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(ShareBridgePlugin.class);
         registerPlugin(WidgetSyncPlugin.class);
+        registerPlugin(HeguangSystemBarsPlugin.class);
         super.onCreate(savedInstanceState);
 
         configureEdgeToEdgeWindow();
@@ -49,6 +53,28 @@ public class MainActivity extends BridgeActivity {
         configureWebView();
         installInsetsBridge();
         captureWidgetIntent(getIntent());
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (newConfig == null) return;
+        int nightMask = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        if (nightMask != lastUiModeNight) {
+            lastUiModeNight = nightMask;
+            boolean isNightMode = nightMask == Configuration.UI_MODE_NIGHT_YES;
+            Window window = getWindow();
+            if (window != null) {
+                WindowInsetsControllerCompat controller =
+                    WindowCompat.getInsetsController(window, window.getDecorView());
+                if (controller != null) {
+                    controller.setAppearanceLightNavigationBars(!isNightMode);
+                }
+            }
+            try {
+                WidgetUpdater.updateAllWidgets(this);
+            } catch (Exception ignored) {}
+        }
     }
 
     @Override
@@ -151,10 +177,14 @@ public class MainActivity extends BridgeActivity {
             window.setAttributes(lp);
         }
 
+        int nightMask = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        lastUiModeNight = nightMask;
+        boolean isNightMode = nightMask == Configuration.UI_MODE_NIGHT_YES;
+
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
         if (controller != null) {
             controller.setAppearanceLightStatusBars(false);
-            controller.setAppearanceLightNavigationBars(true);
+            controller.setAppearanceLightNavigationBars(!isNightMode);
         }
     }
 
@@ -191,6 +221,16 @@ public class MainActivity extends BridgeActivity {
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         settings.setSupportZoom(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            settings.setAlgorithmicDarkeningAllowed(false);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            disableLegacyForceDark(settings);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void disableLegacyForceDark(WebSettings settings) {
+        settings.setForceDark(WebSettings.FORCE_DARK_OFF);
     }
 
     private void installInsetsBridge() {

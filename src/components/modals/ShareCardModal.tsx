@@ -258,7 +258,7 @@ export function ShareCardModal({
           <div
             role="tablist"
             aria-label="分享卡片样式"
-            className="inline-flex rounded-full border border-[var(--border-hairline)] bg-[#efeae0]/85 p-[3px]"
+            className="inline-flex rounded-full border border-[var(--border-hairline)] bg-[var(--seg-track)] p-[3px]"
           >
             <button
               type="button"
@@ -267,7 +267,7 @@ export function ShareCardModal({
               onClick={() => setOverrideVariant('calendar')}
               className={`rounded-full px-4 py-1 text-[13px] font-semibold transition ${
                 isCalendar
-                  ? 'bg-white text-[var(--ink-primary)] shadow-xs'
+                  ? 'bg-[var(--seg-thumb)] text-[var(--ink-primary)] shadow-xs'
                   : 'text-[var(--ink-muted)]'
               }`}
             >
@@ -280,7 +280,7 @@ export function ShareCardModal({
               onClick={() => setOverrideVariant('weather')}
               className={`rounded-full px-4 py-1 text-[13px] font-semibold transition ${
                 !isCalendar
-                  ? 'bg-white text-[var(--ink-primary)] shadow-xs'
+                  ? 'bg-[var(--seg-thumb)] text-[var(--ink-primary)] shadow-xs'
                   : 'text-[var(--ink-muted)]'
               }`}
             >
@@ -340,12 +340,12 @@ export function ShareCardModal({
             </span>
             <span
               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                privacyDistrictOnly ? 'bg-[var(--accent-celadon)]' : 'bg-[#d0cac0]'
+                privacyDistrictOnly ? 'bg-[var(--accent-celadon-solid)]' : 'bg-[#d0cac0] dark:bg-[var(--border-strong)]'
               }`}
               aria-hidden="true"
             >
               <span
-                className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                className={`inline-block h-5 w-5 rounded-full bg-[#FAF8F2] shadow-xs transition-transform ${
                   privacyDistrictOnly ? 'translate-x-5.5' : 'translate-x-0.5'
                 }`}
               />
@@ -375,7 +375,7 @@ export function ShareCardModal({
             type="button"
             disabled={!card || busyAction !== null}
             onClick={() => void handleShare()}
-            className="flex items-center justify-center gap-1.5 rounded-2xl bg-[var(--accent-celadon)] px-4 py-3 text-[15px] font-semibold text-white shadow-sm transition active:scale-[0.98] disabled:opacity-50"
+            className="flex items-center justify-center gap-1.5 rounded-2xl bg-[var(--accent-celadon-solid)] px-4 py-3 text-[15px] font-semibold text-[#F2EDE3] shadow-sm transition active:scale-[0.98] disabled:opacity-50"
           >
             {busyAction === 'share' ? (
               <Loader2 className="h-4.5 w-4.5 animate-spin" aria-hidden="true" />

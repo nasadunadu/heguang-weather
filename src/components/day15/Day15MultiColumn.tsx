@@ -109,7 +109,7 @@ export function Day15MultiColumn({
             return (
               <div key={`bg-${col.item.date}`} style={{ width: `${colW}px` }} className="relative h-full">
                 {isSel && (
-                  <div className="absolute inset-x-0.5 inset-y-0 rounded-2xl border border-[#d7e5e9] bg-[var(--bg-card-tint)]/85 shadow-[0_6px_18px_-10px_rgba(36,91,122,0.22)]" />
+                  <div className="absolute inset-x-0.5 inset-y-0 rounded-2xl border border-[#d7e5e9] bg-[var(--bg-card-tint)]/85 shadow-[0_6px_18px_-10px_rgba(36,91,122,0.22)] dark:border-[#76B8C7]/45 dark:bg-[var(--bg-card-tint)]" />
                 )}
               </div>
             );
@@ -174,14 +174,14 @@ export function Day15MultiColumn({
               <path
                 d={highPath}
                 fill="none"
-                stroke="#DE8A4B"
+                stroke="var(--temp-high)"
                 strokeWidth="2"
                 strokeLinecap="round"
               />
               <path
                 d={lowPath}
                 fill="none"
-                stroke="#3C87A8"
+                stroke="var(--temp-low)"
                 strokeWidth="2"
                 strokeLinecap="round"
               />
@@ -298,10 +298,16 @@ export function Day15MultiColumn({
             const aqiTag = aqiTagFromValue(col.item.aqiEstimate);
             const pillStyle =
               aqiTag.colorKey === 'jade'
-                ? 'bg-[#4f9a79] text-white'
+                ? 'bg-[#4f9a79] text-white dark:bg-[#243B3A] dark:text-[#75D2A8] dark:border dark:border-[#365B52]'
                 : aqiTag.colorKey === 'ochre'
-                  ? 'bg-[#d8a748] text-white'
-                  : 'bg-[#cf7249] text-white';
+                  ? 'bg-[#d8a748] text-white dark:bg-[#363830] dark:text-[#E4C068] dark:border dark:border-[#5B553C]'
+                  : aqiTag.colorKey === 'amber'
+                    ? 'bg-[#cf7249] text-white dark:bg-[#38322F] dark:text-[#EF9D63] dark:border dark:border-[#5F493A]'
+                    : aqiTag.colorKey === 'rose'
+                      ? 'bg-[#b54938] text-white dark:bg-[#382D31] dark:text-[#EF7A6E] dark:border dark:border-[#5F3D3E]'
+                      : aqiTag.colorKey === 'purple'
+                        ? 'bg-[#7e4c92] text-white dark:bg-[#333142] dark:text-[#CE93DC] dark:border dark:border-[#544663]'
+                        : 'bg-[#7a2e3e] text-white dark:bg-[#4B222F] dark:text-[#EA95A1] dark:border dark:border-[#5D464F]';
 
             return (
               <button
@@ -315,7 +321,7 @@ export function Day15MultiColumn({
               >
                 <div className="flex h-[20px] items-center justify-center">
                   {showRain ? (
-                    <span className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[#2d7ea4]">
+                    <span className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[#2d7ea4] dark:text-[var(--precip)]">
                       {isSnowCol ? (
                         <Snowflake className="h-3.5 w-3.5" aria-hidden="true" />
                       ) : (

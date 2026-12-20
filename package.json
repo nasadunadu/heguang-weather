@@ -33,6 +33,8 @@
     "test": "node tests/run-tests.mjs",
     "verify:release": "npm run check:version && npm run typecheck && npm run build && npm test && node --check server/regeo-proxy.mjs && npm run check:secrets",
     "verify:runtime": "node scripts/verify-runtime.mjs",
+    "verify:dark-e2e": "node scripts/verify-dark-e2e.mjs",
+    "verify:android": "cd android && ./gradlew compileDebugJavaWithJavac assembleDebug",
     "cap:sync": "npm run build && npx cap sync android",
     "android:debug": "npm run cap:sync && cd android && ./gradlew assembleDebug",
     "android:release": "npm run cap:sync && cd android && ./gradlew assembleRelease"

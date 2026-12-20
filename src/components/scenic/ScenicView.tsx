@@ -48,15 +48,15 @@ function heroSkyGradient(tier: SunGlowTier, kind: SunEventKind): string {
 function tierChipCls(tier: SunGlowTier): string {
   switch (tier) {
     case 'firecloud':
-      return 'bg-[#fae3dc] text-[#b93b1d]';
+      return 'bg-[#fae3dc] text-[#b93b1d] dark:bg-[#3D2F33] dark:text-[#F27E74]';
     case 'glow':
-      return 'bg-[#f8eadf] text-[#b55522]';
+      return 'bg-[#f8eadf] text-[#b55522] dark:bg-[#363131] dark:text-[#E4976E]';
     case 'clear':
-      return 'bg-[#f4ebd8] text-[#8a6525]';
+      return 'bg-[#f4ebd8] text-[#8a6525] dark:bg-[#35362F] dark:text-[#DDB261]';
     case 'cloudy':
-      return 'bg-[#eaeef0] text-[#5c6f7c]';
+      return 'bg-[#eaeef0] text-[#5c6f7c] dark:bg-[#24333D] dark:text-[#B2BEC4]';
     default:
-      return 'bg-[#eceae4] text-[#7c8992]';
+      return 'bg-[#eceae4] text-[#7c8992] dark:bg-[#1C2730] dark:text-[#8A9AA3]';
   }
 }
 
@@ -187,7 +187,7 @@ export function ScenicView({
           <section className="paper-card overflow-hidden rounded-[24px]">
             {/* 顶部日期 + 朝霞/晚霞切换栏 */}
             <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-2.5">
-              <div className="inline-flex rounded-xl bg-[var(--bg-card-soft)] p-0.5 text-[12px]">
+              <div className="inline-flex rounded-xl bg-[var(--seg-track)] p-0.5 text-[12px]">
                 {sunGlow.days3.map((d) => (
                   <button
                     key={d.date}
@@ -195,7 +195,7 @@ export function ScenicView({
                     onClick={() => setSelectedDayIdx(d.dayIndex)}
                     className={`rounded-lg px-2.5 py-1 font-medium transition ${
                       selectedDayIdx === d.dayIndex
-                        ? 'bg-white text-[var(--ink-primary)] shadow-xs'
+                        ? 'bg-[var(--seg-thumb)] text-[var(--ink-primary)] shadow-xs'
                         : 'text-[var(--ink-muted)]'
                     }`}
                   >
@@ -204,13 +204,13 @@ export function ScenicView({
                 ))}
               </div>
 
-              <div className="inline-flex rounded-xl bg-[var(--bg-card-soft)] p-0.5 text-[12px]">
+              <div className="inline-flex rounded-xl bg-[var(--seg-track)] p-0.5 text-[12px]">
                 <button
                   type="button"
                   onClick={() => setSelectedKind('sunrise')}
                   className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition ${
                     selectedKind === 'sunrise'
-                      ? 'bg-white text-[#B5691D] shadow-xs'
+                      ? 'bg-[var(--seg-thumb)] text-[#B5691D] shadow-xs dark:text-[var(--accent-ochre)]'
                       : 'text-[var(--ink-muted)]'
                   }`}
                 >
@@ -222,7 +222,7 @@ export function ScenicView({
                   onClick={() => setSelectedKind('sunset')}
                   className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition ${
                     selectedKind === 'sunset'
-                      ? 'bg-white text-[#C4552B] shadow-xs'
+                      ? 'bg-[var(--seg-thumb)] text-[#C4552B] shadow-xs dark:text-[var(--accent-terracotta)]'
                       : 'text-[var(--ink-muted)]'
                   }`}
                 >
@@ -269,7 +269,7 @@ export function ScenicView({
                       {activeEvent.score}
                     </span>
                     <div className="flex flex-col">
-                      <span className="inline-flex w-fit items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[11.5px] font-semibold backdrop-blur-xs">
+                      <span className="inline-flex w-fit items-center rounded-full bg-[#FFF9F2]/20 px-2.5 py-0.5 text-[11.5px] font-semibold backdrop-blur-xs">
                         {activeEvent.tierLabel}
                       </span>
                       <span className="mt-1 text-[11px] text-white/75">霞光综合质量 / 100</span>
@@ -294,7 +294,7 @@ export function ScenicView({
                   <span className="text-white/85">晚霞 / 朝霞色彩鲜艳度</span>
                   <strong className="tabular-nums text-[#FFE5B8]">{activeEvent.vividness}%</strong>
                 </div>
-                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-white/20">
+                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#FFF9F2]/20">
                   <motion.div
                     key={`${activeEvent.id}-vivid`}
                     initial={{ width: 0 }}
@@ -337,20 +337,20 @@ export function ScenicView({
                 <div className="grid grid-cols-3 gap-2">
                   {activeEvent.kind === 'sunrise' ? (
                     <>
-                      <div className="rounded-xl bg-[#ebf0f6] px-2.5 py-2 text-center">
-                        <div className="text-[10.5px] font-medium text-[#355980]">蓝调时刻</div>
+                      <div className="rounded-xl bg-[#ebf0f6] px-2.5 py-2 text-center dark:bg-[#192836]">
+                        <div className="text-[10.5px] font-medium text-[#355980] dark:text-[#74B4CF]">蓝调时刻</div>
                         <div className="mt-0.5 text-[12px] font-bold tabular-nums text-[var(--ink-primary)]">
                           {activeEvent.blueHour}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-[#f9ece4] px-2.5 py-2 text-center ring-1 ring-[#e8c4ae]">
-                        <div className="text-[10.5px] font-semibold text-[#b84c23]">最佳朝霞</div>
+                      <div className="rounded-xl bg-[#f9ece4] px-2.5 py-2 text-center ring-1 ring-[#e8c4ae] dark:bg-[#362824] dark:ring-[#E4976E]/35">
+                        <div className="text-[10.5px] font-semibold text-[#b84c23] dark:text-[#E4976E]">最佳朝霞</div>
                         <div className="mt-0.5 text-[12px] font-bold tabular-nums text-[var(--ink-primary)]">
                           {activeEvent.windowLabel}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-[#f7f0df] px-2.5 py-2 text-center">
-                        <div className="text-[10.5px] font-medium text-[#966a22]">黄金时刻</div>
+                      <div className="rounded-xl bg-[#f7f0df] px-2.5 py-2 text-center dark:bg-[#332E22]">
+                        <div className="text-[10.5px] font-medium text-[#966a22] dark:text-[#DDB261]">黄金时刻</div>
                         <div className="mt-0.5 text-[12px] font-bold tabular-nums text-[var(--ink-primary)]">
                           {activeEvent.goldenHour}
                         </div>
@@ -358,20 +358,20 @@ export function ScenicView({
                     </>
                   ) : (
                     <>
-                      <div className="rounded-xl bg-[#f7f0df] px-2.5 py-2 text-center">
-                        <div className="text-[10.5px] font-medium text-[#966a22]">黄金时刻</div>
+                      <div className="rounded-xl bg-[#f7f0df] px-2.5 py-2 text-center dark:bg-[#332E22]">
+                        <div className="text-[10.5px] font-medium text-[#966a22] dark:text-[#DDB261]">黄金时刻</div>
                         <div className="mt-0.5 text-[12px] font-bold tabular-nums text-[var(--ink-primary)]">
                           {activeEvent.goldenHour}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-[#f9ece4] px-2.5 py-2 text-center ring-1 ring-[#e8c4ae]">
-                        <div className="text-[10.5px] font-semibold text-[#b84c23]">最佳晚霞</div>
+                      <div className="rounded-xl bg-[#f9ece4] px-2.5 py-2 text-center ring-1 ring-[#e8c4ae] dark:bg-[#362824] dark:ring-[#E4976E]/35">
+                        <div className="text-[10.5px] font-semibold text-[#b84c23] dark:text-[#E4976E]">最佳晚霞</div>
                         <div className="mt-0.5 text-[12px] font-bold tabular-nums text-[var(--ink-primary)]">
                           {activeEvent.windowLabel}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-[#ebf0f6] px-2.5 py-2 text-center">
-                        <div className="text-[10.5px] font-medium text-[#355980]">蓝调时刻</div>
+                      <div className="rounded-xl bg-[#ebf0f6] px-2.5 py-2 text-center dark:bg-[#192836]">
+                        <div className="text-[10.5px] font-medium text-[#355980] dark:text-[#74B4CF]">蓝调时刻</div>
                         <div className="mt-0.5 text-[12px] font-bold tabular-nums text-[var(--ink-primary)]">
                           {activeEvent.blueHour}
                         </div>
@@ -391,7 +391,7 @@ export function ScenicView({
                   <span className="text-[11px] text-[var(--ink-muted)]">高中云作画布 · 低云忌遮挡</span>
                 </div>
 
-                <div className="space-y-2 rounded-2xl bg-[var(--bg-card-soft)] p-3">
+                <div className="paper-card-soft space-y-2 rounded-2xl p-3">
                   {cloudLayers.map((layer) => (
                     <div key={layer.name} className="space-y-1">
                       <div className="flex items-center justify-between text-[11.5px]">
@@ -406,7 +406,7 @@ export function ScenicView({
                           </strong>
                         </span>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#e4ddd0]">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--chart-axis)]">
                         <div
                           className="h-full rounded-full transition-all duration-400"
                           style={{ width: `${Math.max(3, layer.val)}%`, backgroundColor: layer.barColor }}
@@ -418,7 +418,7 @@ export function ScenicView({
 
                 {/* 大气通透支撑 3 指标 */}
                 <div className="mt-2.5 grid grid-cols-3 gap-2 text-center text-[11.5px]">
-                  <div className="rounded-xl border border-[var(--border-hairline)] bg-white px-2 py-2">
+                  <div className="paper-card-soft rounded-xl px-2 py-2">
                     <div className="inline-flex items-center gap-1 text-[var(--ink-muted)]">
                       <Eye className="h-3 w-3" aria-hidden="true" />
                       <span>能见度</span>
@@ -427,7 +427,7 @@ export function ScenicView({
                       {activeEvent.visibilityKm.toFixed(0)} km
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[var(--border-hairline)] bg-white px-2 py-2">
+                  <div className="paper-card-soft rounded-xl px-2 py-2">
                     <div className="inline-flex items-center gap-1 text-[var(--ink-muted)]">
                       <Droplets className="h-3 w-3" aria-hidden="true" />
                       <span>相对湿度</span>
@@ -436,7 +436,7 @@ export function ScenicView({
                       {activeEvent.humidity}%
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[var(--border-hairline)] bg-white px-2 py-2">
+                  <div className="paper-card-soft rounded-xl px-2 py-2">
                     <div className="inline-flex items-center gap-1 text-[var(--ink-muted)]">
                       <Wind className="h-3 w-3" aria-hidden="true" />
                       <span>PM2.5</span>
@@ -449,7 +449,7 @@ export function ScenicView({
               </div>
 
               {/* C. 未来 3 天日出/日落速览矩阵（点击可切上方详情） */}
-              <div className="divide-y divide-[var(--border-hairline)] rounded-2xl border border-[var(--border-hairline)] bg-white px-3">
+              <div className="divide-y divide-[var(--border-hairline)] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3">
                 {sunGlow.days3.map((d) => (
                   <div
                     key={d.date}

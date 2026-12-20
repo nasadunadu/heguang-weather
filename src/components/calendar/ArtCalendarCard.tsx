@@ -51,7 +51,7 @@ export function DailyHeroCard({
   const termLabel = detail.jieQi || detail.currentTerm;
 
   return (
-    <section className="overflow-hidden rounded-[20px] border border-[#e6e0d4] bg-white shadow-[0_6px_18px_-12px_rgba(28,46,58,0.12)]">
+    <section className="paper-card overflow-hidden rounded-[20px]">
       {/* 精巧横幅景图：只留清雅竖排节气（如「小雪」） */}
       <div
         className="relative h-[148px] overflow-hidden"
@@ -142,11 +142,11 @@ export function TalismanBlessingCard({
   const blessedVisual = isToday ? isTodayBlessed : isSelectedBlessed;
 
   return (
-    <section className="overflow-hidden rounded-[22px] border border-[#e6e0d4] bg-white shadow-[0_8px_24px_-12px_rgba(28,46,58,0.14)]">
+    <section className="paper-card overflow-hidden rounded-[22px]">
       {/* 顶栏标题 + 状态胶囊 */}
       <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5">
-        <div className="flex items-center gap-1.5 text-[15px] font-bold text-[#1c2e3a]">
-          <Sparkles className="h-4 w-4 text-[#c24230]" aria-hidden="true" />
+        <div className="flex items-center gap-1.5 text-[15px] font-bold text-[var(--ink-primary)]">
+          <Sparkles className="h-4 w-4 text-[var(--accent-seal)]" aria-hidden="true" />
           <span>{isToday ? '今日祈福灵符' : `${detail.month}月${detail.day}日灵符`}</span>
         </div>
 
@@ -154,11 +154,11 @@ export function TalismanBlessingCard({
           className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
             isToday
               ? isTodayBlessed
-                ? 'bg-[#e6f0f3] text-[#2a6478]'
-                : 'bg-[#faebe7] text-[#c24230]'
+                ? 'bg-[var(--accent-celadon-soft)] text-[var(--accent-celadon)]'
+                : 'bg-[#faebe7] text-[#c24230] dark:bg-[#3D2F33] dark:text-[#F0806E]'
               : isSelectedBlessed
-                ? 'bg-[#e6f0f3] text-[#2a6478]'
-                : 'bg-[#f4f1ea] text-[#788690]'
+                ? 'bg-[var(--accent-celadon-soft)] text-[var(--accent-celadon)]'
+                : 'bg-[var(--bg-card-soft)] text-[var(--ink-muted)]'
           }`}
         >
           {isToday
@@ -232,8 +232,8 @@ export function TalismanBlessingCard({
             onClick={onTriggerBlessing}
             className={`flex-1 rounded-full px-4 py-2.5 text-[14.5px] font-semibold transition active:scale-[0.97] disabled:opacity-60 ${
               isTodayBlessed
-                ? 'bg-[#e6f0f3] text-[#2a6478]'
-                : 'bg-gradient-to-br from-[#c94c38] to-[#a93221] text-white shadow-[0_6px_16px_-6px_rgba(178,56,38,0.55)]'
+                ? 'bg-[var(--accent-celadon-soft)] text-[var(--accent-celadon)]'
+                : 'bg-gradient-to-br from-[#c94c38] to-[#a93221] text-[#FFF1E6] shadow-[0_6px_16px_-6px_rgba(178,56,38,0.55)]'
             }`}
           >
             {isTodayBlessed ? '已纳福 · 再看动画' : '点击祈福签到'}
@@ -242,7 +242,7 @@ export function TalismanBlessingCard({
           <button
             type="button"
             onClick={onJumpToday}
-            className="flex-1 rounded-full bg-[#e6f0f3] px-4 py-2.5 text-[14px] font-semibold text-[#2a6478] transition active:scale-[0.97]"
+            className="flex-1 rounded-full bg-[var(--accent-celadon-soft)] px-4 py-2.5 text-[14px] font-semibold text-[var(--accent-celadon)] transition active:scale-[0.97]"
           >
             回到今日祈福
           </button>
@@ -251,7 +251,7 @@ export function TalismanBlessingCard({
         <button
           type="button"
           onClick={onPreviewTalisman}
-          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#dfd4bc] bg-[#faf6ec] px-4 py-2.5 text-[14px] font-semibold text-[#7a5410] shadow-xs transition active:scale-[0.97]"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#dfd4bc] bg-[#faf6ec] px-4 py-2.5 text-[14px] font-semibold text-[#7a5410] shadow-xs transition active:scale-[0.97] dark:border-[var(--term-gold-border)] dark:bg-[var(--bg-card-soft)] dark:text-[var(--accent-ochre)] dark:shadow-[var(--well-inset)]"
         >
           <Download className="h-4 w-4" aria-hidden="true" />
           <span>存壁纸</span>

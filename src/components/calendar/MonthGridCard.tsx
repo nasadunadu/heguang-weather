@@ -25,7 +25,7 @@ export function MonthGridCard({
   disabled = false,
 }: MonthGridCardProps) {
   return (
-    <section className="rounded-[18px] border border-[#e6e0d4] bg-white px-2 pt-1.5 pb-2 shadow-[0_4px_14px_-10px_rgba(28,46,58,0.08)]">
+    <section className="paper-card rounded-[18px] px-2 pt-1.5 pb-2">
       {/* 精巧左置月份切换栏：右上自然留白给缝隙处的悬浮纳福气泡，零遮挡 */}
       {(onPrevMonth || onNextMonth) && (
         <div className="mb-1 flex items-center gap-1.5 px-1">
@@ -34,11 +34,11 @@ export function MonthGridCard({
             disabled={disabled}
             onClick={onPrevMonth}
             aria-label="上一月"
-            className="flex h-6 w-6 items-center justify-center rounded-full bg-[#faf8f3] text-[#50626e] ring-1 ring-[#ece6da] active:scale-95 disabled:opacity-50"
+            className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--bg-card-soft)] text-[var(--ink-secondary)] ring-1 ring-[var(--border-hairline)] active:scale-95 disabled:opacity-50"
           >
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
-          <span className="px-1 text-[13px] font-bold tabular-nums text-[#1c2e3a]">
+          <span className="px-1 text-[13px] font-bold tabular-nums text-[var(--ink-primary)]">
             {grid.year}年{grid.month}月
           </span>
           <button
@@ -46,7 +46,7 @@ export function MonthGridCard({
             disabled={disabled}
             onClick={onNextMonth}
             aria-label="下一月"
-            className="flex h-6 w-6 items-center justify-center rounded-full bg-[#faf8f3] text-[#50626e] ring-1 ring-[#ece6da] active:scale-95 disabled:opacity-50"
+            className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--bg-card-soft)] text-[var(--ink-secondary)] ring-1 ring-[var(--border-hairline)] active:scale-95 disabled:opacity-50"
           >
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -58,7 +58,7 @@ export function MonthGridCard({
         {WEEK_HEADERS.map((w, i) => (
           <span
             key={w}
-            className={i === 0 || i === 6 ? 'text-[#c24230]/80' : 'text-[#788690]'}
+            className={i === 0 || i === 6 ? 'text-[var(--term-today-red)]/85' : 'text-[var(--ink-muted)]'}
           >
             {w}
           </span>
@@ -71,23 +71,23 @@ export function MonthGridCard({
           const blessed = isBlessed(cell.dateKey);
           const selected = cell.dateKey === selectedDateKey;
 
-          let cellTone = 'text-[#1c2e3a] hover:bg-[#faf8f3]';
+          let cellTone = 'text-[var(--ink-primary)] hover:bg-[var(--bg-card-soft)]';
           if (cell.isToday) {
             cellTone =
-              'bg-[#c24230] text-white shadow-[0_3px_10px_-4px_rgba(194,66,48,0.45)]';
+              'bg-[var(--accent-seal-solid)] text-[#FFF1E6] shadow-[0_3px_10px_-4px_rgba(194,66,48,0.45)]';
           } else if (selected) {
-            cellTone = 'bg-[#e6f0f3] text-[#1c2e3a] ring-1 ring-[#2a6478]/50';
+            cellTone = 'bg-[var(--accent-celadon-soft)] text-[var(--ink-primary)] ring-1 ring-[var(--accent-celadon)]/65';
           } else if (!cell.inCurrentMonth) {
-            cellTone = 'opacity-35 text-[#50626e]';
+            cellTone = 'text-[var(--ink-tertiary)] opacity-55';
           }
 
-          let subCls = 'text-[#788690]';
+          let subCls = 'text-[var(--ink-muted)]';
           if (cell.isToday) {
-            subCls = 'text-white/90';
+            subCls = 'text-[#FFF1E6]/90';
           } else if (cell.lunarKind === 'term') {
-            subCls = 'font-semibold text-[#b8842c]';
+            subCls = 'font-semibold text-[var(--accent-ochre)]';
           } else if (cell.lunarKind === 'first') {
-            subCls = 'font-semibold text-[#2a6478]';
+            subCls = 'font-semibold text-[var(--accent-celadon)]';
           }
 
           return (
@@ -103,10 +103,10 @@ export function MonthGridCard({
                 <span
                   className={`absolute top-0.5 left-0.5 rounded-[3px] px-0.5 text-[8px] leading-[11px] font-bold ${
                     cell.isToday
-                      ? 'bg-white/25 text-white'
+                      ? 'bg-[#FFF1E6]/25 text-[#FFF1E6]'
                       : cell.holiday.kind === 'rest'
-                        ? 'bg-[#faebe7] text-[#c24230]'
-                        : 'bg-[#eceff1] text-[#5b6870]'
+                        ? 'bg-[#faebe7] text-[#c24230] dark:bg-[#3D2F33] dark:text-[#F0806E]'
+                        : 'bg-[#eceff1] text-[#5b6870] dark:bg-[var(--bg-card-soft)] dark:text-[var(--ink-muted)]'
                   }`}
                 >
                   {cell.holiday.kind === 'rest' ? '休' : '班'}
@@ -119,7 +119,7 @@ export function MonthGridCard({
                   transition:
                     'transform 0.36s cubic-bezier(0.22, 1.4, 0.36, 1), opacity 0.2s ease',
                 }}
-                className={`font-serif-editorial pointer-events-none absolute -top-1 -right-0.5 z-10 flex h-[15px] w-[15px] items-center justify-center rounded-full border border-white text-[8.5px] font-bold ${
+                className={`font-serif-editorial pointer-events-none absolute -top-1 -right-0.5 z-10 flex h-[15px] w-[15px] items-center justify-center rounded-full border border-[var(--bg-card)] text-[8.5px] font-bold ${
                   cell.isToday
                     ? 'bg-[#f8d26b] text-[#9c1f13] shadow-[0_2px_6px_rgba(248,210,107,0.75)]'
                     : 'bg-[#c83322] text-[#fff7e2] shadow-[0_2px_5px_rgba(194,48,32,0.45)]'

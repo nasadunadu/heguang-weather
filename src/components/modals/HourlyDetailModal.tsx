@@ -16,10 +16,22 @@ interface HourlyDetailModalProps {
 type HourlyTab = 'temp' | 'hum_wind';
 
 function aqiBadgeClass(colorKey: AirQuality['colorKey']): string {
-  if (colorKey === 'jade') return 'bg-[#dceee5] text-[#2f6b55]';
-  if (colorKey === 'ochre') return 'bg-[#efe2c4] text-[#8a6423]';
-  if (colorKey === 'amber') return 'bg-[#f4d7cb] text-[#9b492c]';
-  return 'bg-[#f6d0ce] text-[#a13630]';
+  if (colorKey === 'jade') {
+    return 'bg-[#dceee5] text-[#2f6b55] dark:bg-[#243B3A] dark:text-[#75D2A8] dark:border dark:border-[#365B52]';
+  }
+  if (colorKey === 'ochre') {
+    return 'bg-[#efe2c4] text-[#8a6423] dark:bg-[#363830] dark:text-[#E4C068] dark:border dark:border-[#5B553C]';
+  }
+  if (colorKey === 'amber') {
+    return 'bg-[#f4d7cb] text-[#9b492c] dark:bg-[#38322F] dark:text-[#EF9D63] dark:border dark:border-[#5F493A]';
+  }
+  if (colorKey === 'rose') {
+    return 'bg-[#f6d0ce] text-[#a13630] dark:bg-[#382D31] dark:text-[#EF7A6E] dark:border dark:border-[#5F3D3E]';
+  }
+  if (colorKey === 'purple') {
+    return 'bg-[#ebe0f2] text-[#6d3d80] dark:bg-[#333142] dark:text-[#CE93DC] dark:border dark:border-[#544663]';
+  }
+  return 'bg-[#efd6dc] text-[#7a2e3e] dark:bg-[#4B222F] dark:text-[#EA95A1] dark:border dark:border-[#5D464F]';
 }
 
 export function HourlyDetailModal({ open, bundle, onClose }: HourlyDetailModalProps) {
@@ -62,7 +74,7 @@ export function HourlyDetailModal({ open, bundle, onClose }: HourlyDetailModalPr
               ['臭氧 O₃', `${aqi.ozone}`],
               ['NO₂', `${aqi.no2}`],
             ].map(([k, v]) => (
-              <div key={k} className="rounded-xl bg-[var(--bg-card-soft)] py-2.5">
+              <div key={k} className="paper-card-soft rounded-xl py-2.5">
                 <div className="text-[12.5px] font-medium text-[var(--ink-muted)]">{k}</div>
                 <div className="mt-0.5 text-[16px] font-bold tabular-nums text-[var(--ink-primary)]">{v}</div>
               </div>
@@ -71,7 +83,7 @@ export function HourlyDetailModal({ open, bundle, onClose }: HourlyDetailModalPr
         </section>
 
         {/* 指标切换条 */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#ebe6dc] p-1 text-[12px]">
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[var(--seg-track)] p-1 text-[12px]">
           {(
             [
               ['temp', '气温 & 降水'],
@@ -83,7 +95,7 @@ export function HourlyDetailModal({ open, bundle, onClose }: HourlyDetailModalPr
               type="button"
               onClick={() => setTab(k)}
               className={`rounded-xl py-1.5 font-medium transition ${
-                tab === k ? 'bg-white text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
+                tab === k ? 'bg-[var(--seg-thumb)] text-[var(--ink-primary)] shadow-xs' : 'text-[var(--ink-secondary)]'
               }`}
             >
               {label}
@@ -115,7 +127,7 @@ export function HourlyDetailModal({ open, bundle, onClose }: HourlyDetailModalPr
                     {wmo.shortText}
                   </span>
                   {tab === 'temp' && precipTag.show && (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#e2f2fc] px-2 py-0.5 text-[11.5px] font-semibold text-[#1565B0]">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#e2f2fc] px-2 py-0.5 text-[11.5px] font-semibold text-[#1565B0] dark:bg-[var(--precip-soft)] dark:text-[var(--precip-heavy)]">
                       {precipTag.isSnowLike ? (
                         <Snowflake className="h-3 w-3" aria-hidden="true" />
                       ) : (

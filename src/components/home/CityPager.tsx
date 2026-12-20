@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { resolveAtmosphere } from '../../constants/atmosphere';
 import { buildCityPlaceholderBundle } from '../../hooks/useAppState';
 import type { CitySnapshot } from '../../services/cityStorage';
-import type { CityLocation, WeatherBundle } from '../../types/weather';
+import type { CityLocation, ResolvedTheme, WeatherBundle } from '../../types/weather';
 import { HomeView } from './HomeView';
 
 interface CityPagerProps {
@@ -14,6 +14,8 @@ interface CityPagerProps {
   locating: boolean;
   drawerOpen?: boolean;
   showSunGlowBanner: boolean;
+  resolvedTheme: ResolvedTheme;
+  onActiveScrolledChange?: (scrolled: boolean) => void;
   onSelectCityId: (id: string) => void;
   onOpenCities: () => void;
   onOpenSettings: () => void;
@@ -41,6 +43,8 @@ export function CityPager({
   locating,
   drawerOpen = false,
   showSunGlowBanner,
+  resolvedTheme,
+  onActiveScrolledChange,
   onSelectCityId,
   onOpenCities,
   onOpenSettings,
@@ -218,6 +222,8 @@ export function CityPager({
               loading={isCityLoading}
               locating={locating}
               showSunGlowBanner={showSunGlowBanner}
+              resolvedTheme={resolvedTheme}
+              onScrolledChange={isActive ? onActiveScrolledChange : undefined}
               onOpenCities={onOpenCities}
               onOpenSettings={onOpenSettings}
               onOpenShare={onOpenShare}

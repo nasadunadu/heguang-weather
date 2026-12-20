@@ -7,12 +7,12 @@ import {
   Settings,
   Share2,
 } from 'lucide-react';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { resolveAtmosphere } from '../../constants/atmosphere';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { resolveAtmosphere, resolveHeroSurface } from '../../constants/atmosphere';
 import { getWeatherInfo } from '../../constants/weather';
 import { computeSunGlowForecast } from '../../services/sunGlowEngine';
 import { detectImpendingRain, detectUpcomingWeatherChanges } from '../../services/weatherEvents';
-import type { CityLocation, WeatherBundle } from '../../types/weather';
+import type { AqiColorKey, CityLocation, ResolvedTheme, WeatherBundle } from '../../types/weather';
 import {
   aqiTagFromValue,
   getRelativeDayLabel,
@@ -46,6 +46,8 @@ interface HomeViewProps {
   loading: boolean;
   locating: boolean;
   showSunGlowBanner: boolean;
+  resolvedTheme: ResolvedTheme;
+  onScrolledChange?: (scrolled: boolean) => void;
   onOpenCities: () => void;
   onOpenSettings: () => void;
   onOpenShare: () => void;
@@ -67,6 +69,8 @@ export const HomeView = memo(function HomeView({
   loading,
   locating,
   showSunGlowBanner,
+  resolvedTheme,
+  onScrolledChange,
   onOpenCities,
   onOpenSettings,
   onOpenShare,
@@ -85,6 +89,8 @@ export const HomeView = memo(function HomeView({
   const todayWmo = getWeatherInfo(today.code, today.wxKey);
   const tomWmo = getWeatherInfo(tomorrow.code, tomorrow.wxKey);
   const atm = resolveAtmosphere(current.code, current.isDay, current.windSpeed, cityIndex, current.wxKey);
+  const surface = resolveHeroSurface(atm, resolvedTheme);
+  const isDarkTheme = resolvedTheme === 'dark';
 
   const [activeHourIdx, setActiveHourIdx] = useState<number>(0);
   const [hourlyFocusTrigger, setHourlyFocusTrigger] = useState<number>(0);
@@ -181,30 +187,85 @@ export const HomeView = memo(function HomeView({
 
   const selectedHour = hourly48[activeHourIdx] || hourly48[0];
 
-  const aqiRingColor =
-    aqi.colorKey === 'jade'
+  const aqiRingColor = isDarkTheme
+    ? aqi.colorKey === 'jade'
+      ? '#75D2A8'
+      : aqi.colorKey === 'ochre'
+        ? '#E4C068'
+        : aqi.colorKey === 'amber'
+          ? '#EF9D63'
+          : aqi.colorKey === 'rose'
+            ? '#EF7A6E'
+            : aqi.colorKey === 'purple'
+              ? '#CE93DC'
+              : '#EA95A1'
+    : aqi.colorKey === 'jade'
       ? '#4E8C74'
       : aqi.colorKey === 'ochre'
         ? '#C69648'
         : aqi.colorKey === 'amber'
           ? '#C86D44'
-          : '#B54938';
+          : aqi.colorKey === 'rose'
+            ? '#B54938'
+            : aqi.colorKey === 'purple'
+              ? '#7E4C92'
+              : '#7A2E3E';
 
   const todayAqiTag = aqiTagFromValue(today.aqiEstimate);
   const tomAqiTag = aqiTagFromValue(tomorrow.aqiEstimate);
-  const pillCls = (k: 'jade' | 'ochre' | 'amber' | 'rose') =>
-    k === 'jade'
-      ? 'bg-[#dceee5] text-[#356c57]'
-      : k === 'ochre'
-        ? 'bg-[#efe2c4] text-[#8a6525]'
-        : 'bg-[#f4d8cb] text-[#9b492c]';
+  const pillCls = (k: AqiColorKey) => {
+    if (isDarkTheme) {
+      if (k === 'jade') return 'bg-[#243B3A] text-[#75D2A8] border border-[#365B52]';
+      if (k === 'ochre') return 'bg-[#363830] text-[#E4C068] border border-[#5B553C]';
+      if (k === 'amber') return 'bg-[#38322F] text-[#EF9D63] border border-[#5F493A]';
+      if (k === 'rose') return 'bg-[#382D31] text-[#EF7A6E] border border-[#5F3D3E]';
+      if (k === 'purple') return 'bg-[#333142] text-[#CE93DC] border border-[#544663]';
+      return 'bg-[#4B222F] text-[#EA95A1] border border-[#5D464F]';
+    }
+    if (k === 'jade') return 'bg-[#dceee5] text-[#356c57]';
+    if (k === 'ochre') return 'bg-[#efe2c4] text-[#8a6525]';
+    if (k === 'amber') return 'bg-[#f4d8cb] text-[#9b492c]';
+    if (k === 'rose') return 'bg-[#f5d4d0] text-[#a3382c]';
+    if (k === 'purple') return 'bg-[#ebe0f2] text-[#6d3d80]';
+    return 'bg-[#efd6dc] text-[#7a2e3e]';
+  };
 
-  // 首屏叠在水墨实景上的文字：字色加深/提亮 + hero-ink / hero-snow 贴字柔光，任何场景图下都不与背景融合
-  const heroText = atm.isDarkText ? 'text-[#14232D] hero-ink' : 'text-white hero-snow';
-  const heroSub = atm.isDarkText ? 'text-[#1E3341] hero-ink' : 'text-white hero-snow';
-  const glassPill = atm.isDarkText
-    ? 'border-white/75 bg-[var(--bg-pill-glass)] text-[var(--ink-primary)]'
-    : 'border-white/25 bg-[#0f1f2e]/42 text-[#F6F4EE]';
+  useEffect(() => {
+    onScrolledChange?.(scrolled);
+  }, [onScrolledChange, scrolled]);
+
+  // 首屏叠在水墨实景上的文字：深色模式恒月白浅字 + .hero-moon 暗影护字；浅色沿用现网 hero-ink / hero-snow
+  const effectiveHeroDarkText = !surface.useLightHeroInk;
+  const heroText = isDarkTheme
+    ? 'text-[#F2EDE3] hero-moon'
+    : effectiveHeroDarkText
+      ? 'text-[#14232D] hero-ink'
+      : 'text-[#FFFFFF] hero-snow';
+  const heroSub = isDarkTheme
+    ? 'text-[#F2EDE3]/90 hero-moon'
+    : effectiveHeroDarkText
+      ? 'text-[#1E3341] hero-ink'
+      : 'text-[#FFFFFF] hero-snow';
+  const glassPill = isDarkTheme
+    ? 'border-[rgba(190,214,226,0.18)] bg-[var(--bg-pill-glass)] text-[#F2EDE3]'
+    : effectiveHeroDarkText
+      ? 'border-[rgba(255,255,255,0.75)] bg-[var(--bg-pill-glass)] text-[var(--ink-primary)]'
+      : 'border-[rgba(255,255,255,0.25)] bg-[#0f1f2e]/42 text-[#F6F4EE]';
+  const useDarkInk = scrolled ? !isDarkTheme : effectiveHeroDarkText;
+  const headerHoverCls = useDarkInk ? 'hover:bg-black/8' : 'hover:bg-[#ffffff]/15';
+
+  const sceneShiftStyle: CSSProperties =
+    surface.artShiftY > 0
+      ? ({
+          '--art-fill': surface.artFillHex,
+          '--art-fill-rgb': surface.artFillRgb,
+          '--scene-url': `url(${atm.sceneSrc})`,
+          filter: surface.imageFilter,
+        } as CSSProperties)
+      : {
+          backgroundImage: `url(${atm.sceneSrc})`,
+          filter: surface.imageFilter,
+        };
 
   return (
     <div className="relative h-full w-full overflow-hidden">
@@ -212,7 +273,7 @@ export const HomeView = memo(function HomeView({
       <header
         className={`absolute top-0 right-0 left-0 z-30 flex items-center justify-between gap-2 px-2.5 pt-safe-hero pb-2 transition-colors duration-200 ${
           scrolled
-            ? 'border-b border-[var(--border-hairline)] bg-[rgba(245,242,235,0.95)] text-[#182B37] shadow-[0_2px_10px_-6px_rgba(24,43,55,0.12)]'
+            ? 'border-b border-[var(--border-hairline)] bg-[var(--bg-header-glass)] text-[var(--ink-primary)] shadow-[0_2px_10px_-6px_rgba(0,0,0,0.16)] backdrop-blur-md'
             : heroText
         }`}
       >
@@ -221,7 +282,7 @@ export const HomeView = memo(function HomeView({
             type="button"
             onClick={onOpenCities}
             aria-label="打开城市列表抽屉"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-white/20"
+            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${headerHoverCls}`}
           >
             <Plus className="h-6 w-6" aria-hidden="true" />
           </button>
@@ -243,7 +304,6 @@ export const HomeView = memo(function HomeView({
               {cities.length > 1 &&
                 cities.slice(0, 8).map((c, idx) => {
                   const isDotAct = idx === cityIndex;
-                  const darkMode = scrolled || atm.isDarkText;
                   return (
                     <button
                       key={c.id}
@@ -255,8 +315,18 @@ export const HomeView = memo(function HomeView({
                       <span
                         className={`block h-1.5 rounded-full transition-colors ${
                           isDotAct
-                            ? `w-4 ${darkMode ? 'bg-[#1D546E]' : 'bg-white'}`
-                            : `w-1.5 ${darkMode ? 'bg-[#182B37]/32' : 'bg-white/45'}`
+                            ? `w-4 ${
+                                useDarkInk
+                                  ? 'bg-[#1D546E]'
+                                  : scrolled && isDarkTheme
+                                    ? 'bg-[#76B8C7]'
+                                    : 'bg-[#F2EDE3]'
+                              }`
+                            : `w-1.5 ${
+                                useDarkInk
+                                  ? 'bg-[#182B37]/32'
+                                  : 'bg-[#EAE5DA]/35'
+                              }`
                         }`}
                       />
                     </button>
@@ -264,7 +334,7 @@ export const HomeView = memo(function HomeView({
                 })}
               <span
                 className={`${cities.length > 1 ? 'ml-1' : ''} truncate text-[14px] font-medium ${
-                  scrolled ? 'text-[#334B59]' : heroSub
+                  scrolled ? 'text-[var(--ink-secondary)]' : heroSub
                 }`}
               >
                 {atm.label} · 和光天气
@@ -278,7 +348,7 @@ export const HomeView = memo(function HomeView({
             type="button"
             onClick={onLocate}
             aria-label="GPS 重新定位"
-            className="inline-flex h-10 w-[34px] items-center justify-center rounded-full hover:bg-white/20"
+            className={`inline-flex h-10 w-[34px] items-center justify-center rounded-full ${headerHoverCls}`}
           >
             <Crosshair className={`h-[19px] w-[19px] ${locating ? 'animate-pulse' : ''}`} aria-hidden="true" />
           </button>
@@ -286,7 +356,7 @@ export const HomeView = memo(function HomeView({
             type="button"
             onClick={onRefresh}
             aria-label="刷新实时气象"
-            className="inline-flex h-10 w-[34px] items-center justify-center rounded-full hover:bg-white/20"
+            className={`inline-flex h-10 w-[34px] items-center justify-center rounded-full ${headerHoverCls}`}
           >
             <RefreshCw className={`h-[18px] w-[18px] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
@@ -294,7 +364,7 @@ export const HomeView = memo(function HomeView({
             type="button"
             onClick={onOpenShare}
             aria-label="生成天气分享卡片"
-            className="inline-flex h-10 w-[34px] items-center justify-center rounded-full hover:bg-white/20"
+            className={`inline-flex h-10 w-[34px] items-center justify-center rounded-full ${headerHoverCls}`}
           >
             <Share2 className="h-[18px] w-[18px]" aria-hidden="true" />
           </button>
@@ -302,7 +372,7 @@ export const HomeView = memo(function HomeView({
             type="button"
             onClick={onOpenSettings}
             aria-label="设置"
-            className="inline-flex h-10 w-[34px] items-center justify-center rounded-full hover:bg-white/20"
+            className={`inline-flex h-10 w-[34px] items-center justify-center rounded-full ${headerHoverCls}`}
           >
             <Settings className="h-[19px] w-[19px]" aria-hidden="true" />
           </button>
@@ -320,42 +390,69 @@ export const HomeView = memo(function HomeView({
         {/* ==================== 1. 黄金比例锁定高度首屏（0/1/2 条通知绝不撑高或跳动页面） ==================== */}
         <section
           className="relative z-0 flex h-[max(596px,calc(100vh+var(--ios-standalone-gap,0px)-232px))] flex-col justify-end sm:h-[684px]"
-          style={{ backgroundColor: atm.solidBackdrop }}
+          style={{ backgroundColor: isDarkTheme ? surface.darkTopColor : atm.solidBackdrop }}
         >
           {/* 背景层独立收纳在 z-0 容器内（严禁加 translate3d，避免 iOS WebKit 3D 合成层遮挡同级温度文字与下方卡片） */}
           <div
             className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
             aria-hidden="true"
           >
-            {/* 六大天象专属水墨实景背景（晴/多云/阴/雨/雪/大风/夜空截然不同） */}
+            {/* 层 ①：东方水墨实景背景（night-01/03 自动下移 60px + 17 段羽化托底） */}
             <div
-              className="absolute inset-0 bg-cover bg-center"
-              style={{
-                backgroundImage: `url(${atm.sceneSrc})`,
-                filter: atm.imageFilter,
-              }}
+              className={`hero-scene absolute inset-0 ${surface.artShiftY > 0 ? '' : 'bg-cover bg-center'}`}
+              data-art-shift={surface.artShiftY > 0 ? 'true' : undefined}
+              style={sceneShiftStyle}
             />
 
-            {/* 当前页与相邻两页保持画布常驻（邻页仅绘静态首帧、0 rAF 开销），彻底消除横滑落页瞬间重建画布引发的天空亮度跳闪 */}
-            {isVisibleSlide && (
-              <WeatherAtmosphereCanvas
-                code={current.code}
-                wxKey={current.wxKey}
-                isDay={current.isDay}
-                windSpeed={current.windSpeed}
-                precip={current.precip}
-                paused={!isActive}
+            {/* 层 ②：深色白昼图汝窑暮青正片叠底（只压白宣不造夜） */}
+            {surface.veilTint && (
+              <div
+                className="absolute inset-0 z-[2]"
+                style={{ background: surface.veilTint, mixBlendMode: 'multiply' }}
               />
             )}
 
-            {/* 专属天象氛围渐变罩 */}
+            {/* 层 ③：深色晴昼日轮护光（screen 只压天不压日） */}
+            {surface.sunGlowGradient && (
+              <div
+                className="absolute inset-0 z-[3]"
+                style={{ background: surface.sunGlowGradient, mixBlendMode: 'screen' }}
+              />
+            )}
+
+            {/* 动态气象粒子画布（深色白昼图 opacity 0.85，严禁切星河流星） */}
+            {isVisibleSlide && (
+              <div className="absolute inset-0 z-[4]" style={{ opacity: surface.canvasOpacity }}>
+                <WeatherAtmosphereCanvas
+                  code={current.code}
+                  wxKey={current.wxKey}
+                  isDay={current.isDay}
+                  windSpeed={current.windSpeed}
+                  precip={current.precip}
+                  paused={!isActive}
+                />
+              </div>
+            )}
+
+            {/* 层 ④：深色白昼顶区 0%–24% 微暗檐护顶栏可读性 */}
+            {surface.topEaveGradient && (
+              <div
+                className="absolute inset-0 z-[5]"
+                style={{ background: surface.topEaveGradient }}
+              />
+            )}
+
+            {/* 层 ⑤：底部融底渐变（浅色 18% 宣纸 / 深色 8 段玄砚） */}
             <div
               className="absolute inset-0 z-[6]"
-              style={{ background: atm.skyGradient }}
+              style={{ background: surface.bottomFadeGradient }}
             />
+
+            {/* 4.5% 宣纸微噪点全幅覆盖（含 night-01/03 托底带），杜绝 8bit 渐变色带 */}
+            {surface.showGrain && <div className="hero-grain absolute inset-0 z-[7]" />}
           </div>
 
-        {/* 单独高悬于右上方开阔天空的大号艺术天气 ICON 图腾（太阳/多云/阴云/下雨/雷电/下雪/大风/雾/星月） */}
+        {/* 单独高悬于右上方开阔天空的大号艺术天气 ICON 图腾（全天象零双日月契约 celestialSuppressed） */}
         <div
           className="pointer-events-none absolute right-6 z-[9]"
           style={{ top: 'calc(var(--safe-top-offset, 12px) + var(--hero-emblem-top-extra, 64px))' }}
@@ -366,6 +463,7 @@ export const HomeView = memo(function HomeView({
             isDay={current.isDay}
             windSpeed={current.windSpeed}
             size={112}
+            celestialSuppressed={surface.suppressEmblem}
           />
         </div>
 
@@ -375,7 +473,7 @@ export const HomeView = memo(function HomeView({
             <ImpendingRainBanner
               notice={impendingRain}
               dismissed={Boolean(rainNoticeKey && rainBannerDismissKey === rainNoticeKey)}
-              isDarkText={atm.isDarkText}
+              isDarkText={effectiveHeroDarkText}
               onJumpToHourly={handleJumpToRainHour}
               onDismiss={() => setRainBannerDismissKey(rainNoticeKey)}
             />
@@ -384,7 +482,7 @@ export const HomeView = memo(function HomeView({
             <SunGlowBanner
               event={sunGlow.heroAlert}
               dismissed={Boolean(sunNoticeKey && sunBannerDismissKey === sunNoticeKey)}
-              isDarkText={atm.isDarkText}
+              isDarkText={effectiveHeroDarkText}
               onJumpToSunCard={handleJumpToSunCard}
               onDismiss={() => setSunBannerDismissKey(sunNoticeKey)}
             />
@@ -392,7 +490,7 @@ export const HomeView = memo(function HomeView({
           {showChangeBanner && (
             <WeatherChangeBanner
               alerts={upcomingChanges}
-              isDarkText={atm.isDarkText}
+              isDarkText={effectiveHeroDarkText}
               onSelectDate={(dt) => onGoDay15(dt)}
             />
           )}
@@ -429,7 +527,7 @@ export const HomeView = memo(function HomeView({
               <span className="opacity-60">|</span>
               <span>湿度 {current.humidity}%</span>
               {current.obsAnchored && (
-                <span className="rounded-full bg-white/92 px-2.5 py-0.5 text-[12.5px] font-semibold text-[var(--accent-celadon-deep)] [text-shadow:none]">
+                <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--hero-live-badge)] px-2.5 py-0.5 text-[12.5px] font-semibold text-[var(--accent-celadon-deep)] [text-shadow:none]">
                   {current.resolutionKm && current.resolutionKm <= 2 ? '1km 实况' : '实况校准'}
                 </span>
               )}
@@ -469,7 +567,9 @@ export const HomeView = memo(function HomeView({
                 </svg>
                 <span
                   className={`rounded-md px-1.5 py-[2px] text-[11px] leading-none font-semibold tracking-tight ${
-                    atm.isDarkText ? 'bg-[#182934]/10 text-[#182934]' : 'bg-white/18 text-white'
+                    effectiveHeroDarkText
+                      ? 'bg-[#182934]/10 text-[#182934]'
+                      : 'bg-[#F2EDE3]/16 text-[#F2EDE3]'
                   }`}
                 >
                   PM2.5
@@ -557,12 +657,12 @@ export const HomeView = memo(function HomeView({
         )}
 
         {!loading && !bundle.isLive && isActive && (
-          <div className="flex items-center justify-between rounded-2xl border border-[#e6d5b8] bg-[#faf3e5] px-4 py-2.5 text-[12.5px] text-[#7c5a21]">
+          <div className="flex items-center justify-between rounded-2xl border border-[var(--accent-ochre)]/30 bg-[var(--accent-ochre-soft)] px-4 py-2.5 text-[12.5px] text-[var(--accent-ochre)]">
             <span>实时源暂不可达，当前展示基准快照</span>
             <button
               type="button"
               onClick={onRefresh}
-              className="rounded-full bg-[#c69648] px-3 py-1 text-[12px] font-medium text-white"
+              className="rounded-full bg-[var(--accent-ochre)] px-3 py-1 text-[12px] font-medium text-[var(--ink-inverse)]"
             >
               重试
             </button>
@@ -607,13 +707,13 @@ export const HomeView = memo(function HomeView({
               <h2 className="text-[17.5px] font-semibold text-[var(--ink-primary)]">15天预报</h2>
             </div>
             <div className="flex items-center gap-2">
-              <div className="inline-flex items-center rounded-lg bg-[var(--bg-card-soft)] p-0.5 text-[13px]">
+              <div className="inline-flex items-center rounded-lg bg-[var(--seg-track)] p-0.5 text-[13px]">
                 <button
                   type="button"
                   onClick={() => setHomeDay15Mode('line')}
                   className={`rounded-md px-2.5 py-0.5 font-medium transition ${
                     homeDay15Mode === 'line'
-                      ? 'bg-white text-[var(--accent-celadon)] shadow-xs'
+                      ? 'bg-[var(--seg-thumb)] text-[var(--accent-celadon)] shadow-xs'
                       : 'text-[var(--ink-secondary)]'
                   }`}
                 >
@@ -624,7 +724,7 @@ export const HomeView = memo(function HomeView({
                   onClick={() => setHomeDay15Mode('bar')}
                   className={`rounded-md px-2.5 py-0.5 font-medium transition ${
                     homeDay15Mode === 'bar'
-                      ? 'bg-white text-[var(--accent-celadon)] shadow-xs'
+                      ? 'bg-[var(--seg-thumb)] text-[var(--accent-celadon)] shadow-xs'
                       : 'text-[var(--ink-secondary)]'
                   }`}
                 >
@@ -668,13 +768,13 @@ export const HomeView = memo(function HomeView({
             onKeyDown={(e) => e.key === 'Enter' && onGoDay40()}
             className="cursor-pointer"
           >
-            <Day40Chart days={daily40} stats={stats40} compact showRainBars={false} />
+            <Day40Chart days={daily40} stats={stats40} compact showRainBars={false} resolvedTheme={resolvedTheme} />
           </div>
 
           <button
             type="button"
             onClick={onGoDay40}
-            className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-xl bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-[15.5px] font-medium text-[var(--ink-primary)] transition hover:bg-[#e1edf0] active:scale-[0.99]"
+            className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-xl bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-[15.5px] font-medium text-[var(--ink-primary)] transition hover:opacity-90 active:scale-[0.99]"
           >
             <span className="min-w-0 truncate tabular-nums">
               最高 <strong className="text-[17px] font-bold text-[var(--accent-terracotta)]">{Math.round(stats40.maxDay.tmax)}°</strong>

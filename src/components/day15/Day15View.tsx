@@ -100,13 +100,13 @@ export function Day15View({
               <h1 className="text-[16px] font-semibold text-[var(--ink-primary)]">15天预报</h1>
             </div>
 
-            <div className="inline-flex items-center gap-1 rounded-xl bg-[var(--bg-card-soft)] p-0.5 text-[12.5px]">
+            <div className="inline-flex items-center gap-1 rounded-xl bg-[var(--seg-track)] p-0.5 text-[12.5px]">
               <button
                 type="button"
                 onClick={() => setChartMode('line')}
                 className={`rounded-lg px-3 py-1 font-medium transition ${
                   chartMode === 'line'
-                    ? 'border border-[var(--accent-celadon)]/35 bg-white text-[var(--accent-celadon)] shadow-xs'
+                    ? 'border border-[var(--accent-celadon)]/35 bg-[var(--seg-thumb)] text-[var(--accent-celadon)] shadow-xs'
                     : 'text-[var(--ink-secondary)]'
                 }`}
               >
@@ -117,7 +117,7 @@ export function Day15View({
                 onClick={() => setChartMode('bar')}
                 className={`rounded-lg px-3 py-1 font-medium transition ${
                   chartMode === 'bar'
-                    ? 'border border-[var(--accent-celadon)]/35 bg-white text-[var(--accent-celadon)] shadow-xs'
+                    ? 'border border-[var(--accent-celadon)]/35 bg-[var(--seg-thumb)] text-[var(--accent-celadon)] shadow-xs'
                     : 'text-[var(--ink-secondary)]'
                 }`}
               >
@@ -138,8 +138,8 @@ export function Day15View({
 
         {/* 选中日大气详情卡（融合参考图 2 的大温差主视 + 农历 + 湿度/紫外线/气压三栏 + 四格细节） */}
         <section className="paper-card overflow-hidden rounded-[22px]">
-          {/* 上半柔青瓷大数字概览区 */}
-          <div className="bg-gradient-to-b from-[#e4eff2] to-[#f4f7f8] px-4 pt-4 pb-4 text-center">
+          {/* 上半柔青瓷大数字概览区（深色：夜官窑青釉 #1B2D37 → #151E25） */}
+          <div className="bg-gradient-to-b from-[#e4eff2] to-[#f4f7f8] px-4 pt-4 pb-4 text-center dark:from-[#1B2D37] dark:to-[#151E25]">
             <div className="flex items-center justify-center gap-3">
               <WeatherIcon code={selDay.code} wxKey={selDay.wxKey} size={44} />
               <div className="font-serif-editorial text-[42px] leading-none font-normal tracking-tight text-[var(--ink-primary)]">
@@ -161,7 +161,7 @@ export function Day15View({
             </div>
 
             {/* 三列核心指标（今日：湿度 / 紫外线 / 气压；未来日：真实预报湿度 / 紫外线 / 当日降水量） */}
-            <div className="mt-4 grid grid-cols-3 divide-x divide-[#d3e2e7] rounded-2xl bg-white/75 py-2.5">
+            <div className="mt-4 grid grid-cols-3 divide-x divide-[#d3e2e7] rounded-2xl bg-[#FFFFFF]/75 py-2.5 dark:divide-[var(--border-hairline)] dark:border dark:border-[rgba(190,214,226,0.05)] dark:bg-[var(--bg-card-soft)] dark:shadow-[var(--well-inset)]">
               <div className="flex flex-col items-center">
                 <Droplets className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
                 <div className="mt-1 text-[15px] font-semibold text-[var(--ink-primary)]">
@@ -231,7 +231,7 @@ export function Day15View({
             <button
               type="button"
               onClick={onGoScenic}
-              className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#d9e5e8] bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-left text-[13px] text-[var(--ink-secondary)] transition hover:bg-[#dfecf0]"
+              className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#d9e5e8] bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-left text-[13px] text-[var(--ink-secondary)] transition hover:opacity-90 dark:border-[var(--border-hairline)]"
             >
               <span className="leading-snug">
                 朝霞晚霞 · 沿海潮汐观景预报

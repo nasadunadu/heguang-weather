@@ -15,7 +15,7 @@ function DressArt({ kind }: { kind: DressKind }) {
   if (kind === 'down') {
     return (
       <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
-        <circle cx="36" cy="34" r="22" fill="#F2E2D4" fillOpacity="0.65" />
+        <circle cx="36" cy="34" r="22" fill="#F2E2D4" fillOpacity="0.65" className="dark:opacity-15" />
         {/* 羽绒服轮廓 */}
         <path
           d="M23 18L14 25L18 35L23 32V50H45V32L50 35L54 25L45 18L39 15H29L23 18Z"
@@ -36,7 +36,7 @@ function DressArt({ kind }: { kind: DressKind }) {
   if (kind === 'tee') {
     return (
       <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
-        <circle cx="36" cy="34" r="22" fill="#F9ECCD" fillOpacity="0.7" />
+        <circle cx="36" cy="34" r="22" fill="#F9ECCD" fillOpacity="0.7" className="dark:opacity-15" />
         <circle cx="48" cy="16" r="6" fill="#E8A94A" fillOpacity="0.85" />
         <path
           d="M24 19L15 26L20 33L24 30V49H44V30L48 33L53 26L44 19H39C38 23 30 23 29 19H24Z"
@@ -50,7 +50,7 @@ function DressArt({ kind }: { kind: DressKind }) {
   if (kind === 'layer') {
     return (
       <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
-        <circle cx="36" cy="34" r="22" fill="#F4E6D6" fillOpacity="0.68" />
+        <circle cx="36" cy="34" r="22" fill="#F4E6D6" fillOpacity="0.68" className="dark:opacity-15" />
         {/* 开襟薄外套 */}
         <path
           d="M23 18L14 25L18 35L23 32V50H45V32L50 35L54 25L45 18L39 16H29L23 18Z"
@@ -67,7 +67,7 @@ function DressArt({ kind }: { kind: DressKind }) {
   }
   return (
     <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
-      <circle cx="36" cy="34" r="22" fill="#EFE4D7" fillOpacity="0.7" />
+      <circle cx="36" cy="34" r="22" fill="#EFE4D7" fillOpacity="0.7" className="dark:opacity-15" />
       <path
         d="M23 18L14 25L18 35L23 32V50H45V32L50 35L54 25L45 18L39 15H29L23 18Z"
         fill="#BD744F"
@@ -86,7 +86,7 @@ function UmbrellaArt({ mode }: { mode: GearArtMode }) {
   if (mode === 'snow') {
     return (
       <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
-        <circle cx="36" cy="34" r="22" fill="#DCECF5" fillOpacity="0.82" />
+        <circle cx="36" cy="34" r="22" fill="#DCECF5" fillOpacity="0.82" className="dark:opacity-15" />
         <path d="M13 33C15 21 24 15 34 15C44 15 53 21 55 33H13Z" fill="#467C9A" fillOpacity="0.9" />
         <path d="M24 33C25 22 29 16 34 15C39 16 43 22 44 33" stroke="#EFF7FC" strokeOpacity="0.65" strokeWidth="1.2" />
         <path d="M34 12V45C34 48.5 31.5 50 29 50C27 50 25.8 48.8 25.8 47" stroke="#8C623E" strokeWidth="2.2" strokeLinecap="round" />
@@ -99,7 +99,7 @@ function UmbrellaArt({ mode }: { mode: GearArtMode }) {
   if (mode === 'rain') {
     return (
       <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
-        <circle cx="36" cy="34" r="22" fill="#DCECF1" fillOpacity="0.75" />
+        <circle cx="36" cy="34" r="22" fill="#DCECF1" fillOpacity="0.75" className="dark:opacity-15" />
         {/* 撑开的宋韵青瓷油纸伞 */}
         <path d="M13 33C15 21 24 15 34 15C44 15 53 21 55 33H13Z" fill="#2F6F84" fillOpacity="0.9" />
         <path d="M24 33C25 22 29 16 34 15C39 16 43 22 44 33" stroke="#E8F4F7" strokeOpacity="0.55" strokeWidth="1.2" />
@@ -111,7 +111,7 @@ function UmbrellaArt({ mode }: { mode: GearArtMode }) {
   }
   return (
     <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
-      <circle cx="36" cy="34" r="22" fill="#DFEEF1" fillOpacity="0.7" />
+      <circle cx="36" cy="34" r="22" fill="#DFEEF1" fillOpacity="0.7" className="dark:opacity-15" />
       {/* 晴空暖阳 */}
       <circle cx="46" cy="18" r="6.5" fill="#EBB45A" fillOpacity="0.82" />
       {/* 优雅斜放收拢的晴伞 */}
@@ -128,7 +128,7 @@ function DryArt({ sunny }: { sunny: boolean }) {
   if (sunny) {
     return (
       <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
-        <circle cx="36" cy="34" r="22" fill="#F8EED8" fillOpacity="0.75" />
+        <circle cx="36" cy="34" r="22" fill="#F8EED8" fillOpacity="0.75" className="dark:opacity-15" />
         {/* 暖金小太阳 */}
         <circle cx="44" cy="20" r="7.5" fill="#E7A545" />
         <path
@@ -147,7 +147,7 @@ function DryArt({ sunny }: { sunny: boolean }) {
   }
   return (
     <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
-      <circle cx="36" cy="34" r="22" fill="#E6EAEB" fillOpacity="0.8" />
+      <circle cx="36" cy="34" r="22" fill="#E6EAEB" fillOpacity="0.8" className="dark:opacity-15" />
       {/* 柔和云朵 */}
       <path
         d="M21 37H46C50 37 53 34 53 30.2C53 26.8 50.4 24 47 23.6C45.6 18.6 41 15 35.5 15C29.6 15 24.8 19.2 23.9 24.8C20 25.3 17 28.4 17 32.2C17 35 18.8 37 21 37Z"
@@ -164,7 +164,7 @@ function SportArt({ outdoor }: { outdoor: boolean }) {
   if (outdoor) {
     return (
       <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
-        <circle cx="36" cy="34" r="22" fill="#DCEEE4" fillOpacity="0.75" />
+        <circle cx="36" cy="34" r="22" fill="#DCEEE4" fillOpacity="0.75" className="dark:opacity-15" />
         {/* 远山青绿一笔 */}
         <path d="M12 45L26 26L36 37L44 29L55 45H12Z" fill="#5D9A82" fillOpacity="0.85" />
         <path d="M26 26L31 31.5L26 33L22 30.5L26 26Z" fill="#E7F4ED" fillOpacity="0.6" />
@@ -176,7 +176,7 @@ function SportArt({ outdoor }: { outdoor: boolean }) {
   }
   return (
     <svg viewBox="0 0 64 64" className="h-[52px] w-[52px]" fill="none" aria-hidden="true">
-      <circle cx="36" cy="34" r="22" fill="#E0ECE7" fillOpacity="0.75" />
+      <circle cx="36" cy="34" r="22" fill="#E0ECE7" fillOpacity="0.75" className="dark:opacity-15" />
       {/* 雅致宋式拱窗 + 室内暖光 */}
       <rect x="20" y="16" width="28" height="32" rx="14" fill="#FFF8EA" stroke="#4D8570" strokeWidth="1.8" />
       <path d="M34 16V48M20 33H48" stroke="#4D8570" strokeOpacity="0.55" strokeWidth="1.4" />
@@ -214,25 +214,25 @@ export function LifestyleCard({ bundle }: LifestyleCardProps) {
     {
       key: 'dress',
       label: dress.label,
-      bg: 'bg-gradient-to-br from-[#FBF6F0] to-[#F5EAE0] border-[#EDE0D3]',
+      bg: 'bg-gradient-to-br from-[#FBF6F0] to-[#F5EAE0] border-[#EDE0D3] dark:from-[#261F1B] dark:to-[#10181E] dark:border-[#E4976E]/20 dark:shadow-[var(--well-inset)]',
       art: <DressArt kind={dress.kind} />,
     },
     {
       key: 'umbrella',
       label: umbrellaLabel,
-      bg: 'bg-gradient-to-br from-[#F3F8FA] to-[#E7F1F5] border-[#DAE7EC]',
+      bg: 'bg-gradient-to-br from-[#F3F8FA] to-[#E7F1F5] border-[#DAE7EC] dark:from-[#16252C] dark:to-[#10181E] dark:border-[#76B8C7]/20 dark:shadow-[var(--well-inset)]',
       art: <UmbrellaArt mode={gearMode} />,
     },
     {
       key: 'dry',
       label: dryLabel,
-      bg: 'bg-gradient-to-br from-[#FCF8EE] to-[#F5ECD8] border-[#ECE1C9]',
+      bg: 'bg-gradient-to-br from-[#FCF8EE] to-[#F5ECD8] border-[#ECE1C9] dark:from-[#242117] dark:to-[#10181E] dark:border-[#DDB261]/20 dark:shadow-[var(--well-inset)]',
       art: <DryArt sunny={isGoodDry} />,
     },
     {
       key: 'sport',
       label: sportLabel,
-      bg: 'bg-gradient-to-br from-[#F3F8F5] to-[#E6F1EB] border-[#D9E8E0]',
+      bg: 'bg-gradient-to-br from-[#F3F8F5] to-[#E6F1EB] border-[#D9E8E0] dark:from-[#15241F] dark:to-[#10181E] dark:border-[#74BF9E]/20 dark:shadow-[var(--well-inset)]',
       art: <SportArt outdoor={isGoodOutdoor} />,
     },
   ];

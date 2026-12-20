@@ -54,7 +54,7 @@ export function BrandHeader({
 
   if (mode === 'compact') {
     return (
-      <header className="sticky top-0 z-20 border-b border-[var(--border-hairline)] bg-[rgba(245,242,235,0.92)] pt-safe backdrop-blur-md">
+      <header className="sticky top-0 z-20 border-b border-[var(--border-hairline)] bg-[var(--bg-header-glass)] pt-safe backdrop-blur-md">
         <div className="flex items-center justify-between gap-1.5 px-2.5 py-2">
           <button
             type="button"
@@ -70,7 +70,7 @@ export function BrandHeader({
             type="button"
             onClick={onOpenCities}
             aria-label="切换城市"
-            className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-2 py-1 text-[13px] font-medium text-[var(--ink-primary)] hover:bg-white/70"
+            className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-2 py-1 text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-card)]/70"
           >
             <span className="min-w-0 truncate">{location.name}</span>
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--accent-celadon)]" aria-hidden="true" />
@@ -83,7 +83,7 @@ export function BrandHeader({
               type="button"
               onClick={onRefresh}
               aria-label="刷新天气数据"
-              className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/70"
+              className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-card)]/70"
             >
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
             </button>
@@ -91,7 +91,7 @@ export function BrandHeader({
               type="button"
               onClick={onOpenSettings}
               aria-label="打开设置"
-              className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/70"
+              className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-card)]/70"
             >
               <Settings className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -105,32 +105,32 @@ export function BrandHeader({
     <header className="relative overflow-hidden border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] pt-safe">
       {/* 极淡东方远山与枝影氛围装饰 */}
       <svg
-        className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-55 dark:opacity-35"
         viewBox="0 0 400 120"
         preserveAspectRatio="none"
         aria-hidden="true"
       >
         <defs>
           <linearGradient id="mistHill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#D3E2E7" stopOpacity="0.48" />
-            <stop offset="100%" stopColor="#F5F2EB" stopOpacity="0" />
+            <stop offset="0%" stopColor="var(--accent-celadon)" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="var(--bg-canvas)" stopOpacity="0" />
           </linearGradient>
         </defs>
         <path d="M0 64 Q88 26 176 54 T360 40 L400 48 L400 120 L0 120 Z" fill="url(#mistHill)" />
-        <path d="M18 14 C38 22 52 16 68 28" stroke="#9BB5AA" strokeWidth="1.3" fill="none" strokeLinecap="round" />
-        <circle cx="44" cy="18" r="3" fill="#EFE4CC" stroke="#C9A875" strokeWidth="0.7" />
-        <circle cx="58" cy="23" r="2.2" fill="#EFE4CC" stroke="#C9A875" strokeWidth="0.7" />
-        <path d="M336 22 C356 14 372 24 388 15" stroke="#9BB5AA" strokeWidth="1.2" fill="none" strokeLinecap="round" />
-        <circle cx="364" cy="18" r="2.6" fill="#EFE4CC" stroke="#C9A875" strokeWidth="0.7" />
+        <path d="M18 14 C38 22 52 16 68 28" stroke="var(--accent-jade)" strokeOpacity="0.55" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+        <circle cx="44" cy="18" r="3" fill="var(--accent-ochre-soft)" stroke="var(--accent-ochre)" strokeWidth="0.7" />
+        <circle cx="58" cy="23" r="2.2" fill="var(--accent-ochre-soft)" stroke="var(--accent-ochre)" strokeWidth="0.7" />
+        <path d="M336 22 C356 14 372 24 388 15" stroke="var(--accent-jade)" strokeOpacity="0.55" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+        <circle cx="364" cy="18" r="2.6" fill="var(--accent-ochre-soft)" stroke="var(--accent-ochre)" strokeWidth="0.7" />
       </svg>
 
-      {/* 品牌题头行：左侧返回按钮 + 居中「微光浮云 + 朱红印章」 */}
+      {/* 品牌题头行：左侧返回按钮 + 居中「和光天气」 */}
       <div className="relative flex items-center justify-between px-3 pb-2 pt-2">
         <button
           type="button"
           onClick={onBack}
           aria-label="返回上一页"
-          className="icon-hit gap-0.5 rounded-full px-2 text-xs font-medium text-[var(--accent-celadon)] hover:bg-white/60"
+          className="icon-hit gap-0.5 rounded-full px-2 text-xs font-medium text-[var(--accent-celadon)] hover:bg-[var(--bg-card)]/60"
         >
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           <span>{canGoBack ? '返回' : '今日'}</span>
@@ -141,7 +141,7 @@ export function BrandHeader({
             <img
               src="./icon-192.png"
               alt=""
-              className="h-6 w-6 rounded-[7px] shadow-xs ring-1 ring-black/5"
+              className="h-6 w-6 rounded-[7px] shadow-xs ring-1 ring-black/5 dark:ring-[#EAE5DA]/15"
               aria-hidden="true"
             />
             <span className="font-serif-editorial text-[20px] font-semibold tracking-[0.12em] text-[var(--ink-primary)]">
@@ -157,7 +157,7 @@ export function BrandHeader({
           type="button"
           onClick={onRefresh}
           aria-label="刷新实时数据"
-          className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/60"
+          className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-card)]/60"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
         </button>
@@ -165,10 +165,10 @@ export function BrandHeader({
 
       {/* 底部青瓷实况胶囊栏：有重要变温/连雨提醒时采用双行展示，完整露出日期、降温幅度与地点，零截断 */}
       <div className="relative px-3.5 pb-2.5">
-        <div className="overflow-hidden rounded-2xl border border-[#d6e4e8] bg-[#e5eff1]/92">
+        <div className="overflow-hidden rounded-2xl border border-[#d6e4e8] bg-[#e5eff1]/92 dark:border-[var(--border-hairline)] dark:bg-[var(--bg-card-tint)]">
           <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
             {!activeAlert && (
-              <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent-celadon)] px-2.5 py-0.5 text-[11.5px] font-medium text-white">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent-celadon-solid)] px-2.5 py-0.5 text-[11.5px] font-medium text-[#F2EDE3]">
                 {pillLabel}
               </span>
             )}
@@ -194,7 +194,7 @@ export function BrandHeader({
                 type="button"
                 onClick={onOpenCities}
                 aria-label="搜索城市"
-                className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/60"
+                className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-card)]/60"
               >
                 <Search className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -202,7 +202,7 @@ export function BrandHeader({
                 type="button"
                 onClick={onOpenSettings}
                 aria-label="设置与数据源"
-                className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-white/60"
+                className="icon-hit rounded-full text-[var(--ink-secondary)] hover:bg-[var(--bg-card)]/60"
               >
                 <Settings className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -214,18 +214,18 @@ export function BrandHeader({
               type="button"
               onClick={() => onSelectAlertDate?.(activeAlert.startDate)}
               disabled={!onSelectAlertDate}
-              className="flex w-full items-center justify-between gap-2 border-t border-[#d1e1e6] bg-[#f4efe7]/85 px-2.5 py-1.5 text-left transition active:bg-[#ece4d8]"
+              className="flex w-full items-center justify-between gap-2 border-t border-[#d1e1e6] bg-[#f4efe7]/85 px-2.5 py-1.5 text-left transition active:opacity-90 dark:border-[var(--border-hairline)] dark:bg-[var(--accent-terracotta-soft)]"
             >
               <div className="flex min-w-0 flex-1 items-center gap-2">
-                <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent-terracotta)] px-2 py-0.5 text-[11px] font-semibold text-white">
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--accent-terracotta)] px-2 py-0.5 text-[11px] font-semibold text-white dark:text-[var(--ink-inverse)]">
                   {activeAlert.alertTag}
                 </span>
-                <span className="text-[12.5px] font-semibold leading-snug text-[#7A351E] tabular-nums">
+                <span className="text-[12.5px] font-semibold leading-snug text-[#7A351E] tabular-nums dark:text-[var(--accent-terracotta)]">
                   {activeAlert.compactSummary}
                 </span>
               </div>
               {onSelectAlertDate && (
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#9B5B44]" aria-hidden="true" />
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#9B5B44] dark:text-[var(--accent-terracotta)]" aria-hidden="true" />
               )}
             </button>
           )}

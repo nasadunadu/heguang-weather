@@ -16,7 +16,7 @@ import { ScenicModal } from './components/modals/ScenicModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { ShareCardModal } from './components/modals/ShareCardModal';
 import { UpdateModal } from './components/modals/UpdateModal';
-import { resolveAtmosphere } from './constants/atmosphere';
+import { resolveAtmosphere, resolveHeroSurface } from './constants/atmosphere';
 import { getWmoInfo } from './constants/weather';
 import type { DailyCalendarTheme } from './data/dailyCalendarCatalog';
 import { useAppState } from './hooks/useAppState';
@@ -38,6 +38,7 @@ import {
 } from './services/nativeBridge';
 import { detectImpendingRain } from './services/weatherEvents';
 import { initIosStandaloneViewportFix } from './utils/iosViewport';
+import { resolveTopBarContract, THEME_CANVAS_DARK, THEME_CANVAS_LIGHT } from './utils/themeState';
 
 type TabId = 'home' | 'day15' | 'day40' | 'calendar';
 
@@ -45,6 +46,10 @@ export default function App() {
   const {
     settings,
     updateSettings,
+    themeMode,
+    resolvedTheme,
+    dataTheme,
+    setThemeMode,
     cities,
     activeCity,
     selectCity,
@@ -67,6 +72,7 @@ export default function App() {
   } = useAppState();
 
   const [tab, setTab] = useState<TabId>('home');
+  const [homeScrolled, setHomeScrolled] = useState<boolean>(false);
   const [navStack, setNavStack] = useState<TabId[]>(['home']);
   const [selectedDay15Date, setSelectedDay15Date] = useState<string>('');
   const [hourlyOpen, setHourlyOpen] = useState(false);
@@ -114,20 +120,34 @@ export default function App() {
   const subScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', settings.theme);
+    const root = document.documentElement;
+    if (root.getAttribute('data-theme') !== dataTheme) {
+      root.setAttribute('data-theme', dataTheme);
+    }
+    if (root.style.colorScheme !== resolvedTheme) {
+      root.style.colorScheme = resolvedTheme;
+    }
+    const canvasColor = resolvedTheme === 'dark' ? THEME_CANVAS_DARK : THEME_CANVAS_LIGHT;
+    if (root.style.backgroundColor !== canvasColor) {
+      root.style.backgroundColor = canvasColor;
+    }
     const nativeAndroid = isNativeAndroid();
     if (nativeAndroid) {
-      document.documentElement.setAttribute('data-platform', 'android-native');
-      document.documentElement.setAttribute('data-standalone', 'true');
+      root.setAttribute('data-platform', 'android-native');
+      root.setAttribute('data-standalone', 'true');
       return;
     }
-    document.documentElement.removeAttribute('data-platform');
+    root.removeAttribute('data-platform');
     return initIosStandaloneViewportFix();
-  }, [settings.theme]);
+  }, [dataTheme, resolvedTheme]);
 
-  // 动态同步 theme-color、html/body 背景色与 color-scheme：
-  // 顶部状态栏/灵动岛区域保持天幕色（topThemeColor），底部画布兜底固定为宣纸瓷白（#FCFAF5），
-  // 配合 iOS Standalone 物理屏高补偿，彻底杜绝夜晚主题在底栏下方露出深蓝色块。
+  // 切城或离开首页时重置吸顶态，保证物理顶色准确无残留
+  useEffect(() => {
+    setHomeScrolled(false);
+  }, [activeCity.id, tab]);
+
+  // 物理顶色铁律：meta[name="theme-color"] 恒等于屏幕最顶端渲染色，亮度 < 0.32 裁决状态栏浅字；
+  // documentElement.style.colorScheme 仅绑 resolvedTheme（解耦气象昼夜）
   const activeCityIdx = Math.max(
     0,
     cities.findIndex((c) => c.id === activeCity.id)
@@ -136,20 +156,50 @@ export default function App() {
     bundle.current.code,
     bundle.current.isDay,
     bundle.current.windSpeed,
-    activeCityIdx
+    activeCityIdx,
+    bundle.current.wxKey
   );
-  const topThemeColor = tab === 'home' ? activeAtm.solidBackdrop : '#F5F2EB';
-  const isDarkTop = tab === 'home' && !activeAtm.isDarkText;
+  const activeSurface = resolveHeroSurface(activeAtm, resolvedTheme);
+  const topContract = resolveTopBarContract({
+    tab,
+    scrolled: tab === 'home' ? homeScrolled : false,
+    atm: activeAtm,
+    surface: activeSurface,
+    resolvedTheme,
+  });
 
   useEffect(() => {
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta && meta.content !== topThemeColor) {
-      meta.content = topThemeColor;
+    const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    metas.forEach((meta) => {
+      if (meta.hasAttribute('media')) meta.removeAttribute('media');
+      if (meta.content !== topContract.topColor) {
+        meta.content = topContract.topColor;
+      }
+    });
+    document.documentElement.style.setProperty('--top-theme-color', topContract.topColor);
+    try {
+      if (tab === 'home' && !homeScrolled) {
+        localStorage.setItem(`hgtc_last_top_color_${resolvedTheme}`, topContract.topColor);
+        if (/^\.\/scenes\/[a-z0-9-]+\.jpg$/i.test(activeAtm.sceneSrc)) {
+          localStorage.setItem('hgtc_last_scene', activeAtm.sceneSrc);
+        }
+      }
+    } catch {
+      // ignore
     }
-    document.documentElement.style.setProperty('--top-theme-color', topThemeColor);
-    document.documentElement.style.colorScheme = isDarkTop ? 'dark' : 'light';
-    void syncNativeSystemBars(isDarkTop);
-  }, [topThemeColor, isDarkTop]);
+    void syncNativeSystemBars({
+      lightStatusBar: topContract.lightStatusBar,
+      lightNavigationBar: topContract.lightNavigationBar,
+    });
+  }, [
+    activeAtm.sceneSrc,
+    homeScrolled,
+    resolvedTheme,
+    tab,
+    topContract.lightNavigationBar,
+    topContract.lightStatusBar,
+    topContract.topColor,
+  ]);
 
   const navigateTo = useCallback((next: TabId) => {
     setTab((curr) => {
@@ -513,7 +563,7 @@ export default function App() {
               initial={{ opacity: 0, y: -12, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.95 }}
-              className="pointer-events-none absolute top-14 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#1c2e3a]/92 px-4 py-1.5 text-[12.5px] text-white shadow-md backdrop-blur-sm"
+              className="pointer-events-none absolute top-14 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[var(--toast-bg)] px-4 py-1.5 text-[12.5px] font-medium text-[var(--toast-ink)] shadow-md backdrop-blur-sm"
             >
               {geoNotice}
             </motion.div>
@@ -532,6 +582,8 @@ export default function App() {
               locating={locating}
               drawerOpen={citiesOpen}
               showSunGlowBanner={settings.showSunGlowBanner}
+              resolvedTheme={resolvedTheme}
+              onActiveScrolledChange={setHomeScrolled}
               onSelectCityId={selectCity}
               onOpenCities={handleOpenCities}
               onOpenSettings={handleOpenSettings}
@@ -573,6 +625,7 @@ export default function App() {
                 bundle={bundle}
                 canGoBack={canGoBack}
                 loading={loading}
+                resolvedTheme={resolvedTheme}
                 onBack={goBack}
                 onOpenCities={() => setCitiesOpen(true)}
                 onOpenSettings={() => setSettingsOpen(true)}
@@ -591,6 +644,7 @@ export default function App() {
                 streakDays={streakDays}
                 animRunning={Boolean(ritualReq)}
                 replayingToday={replayingToday}
+                resolvedTheme={resolvedTheme}
                 isBlessed={isBlessed}
                 onChangeMode={handleChangeCalendarMode}
                 onChangeMonth={(y, m) => {
@@ -607,10 +661,10 @@ export default function App() {
           </div>
         )}
 
-        {/* 底部极简宣纸瓷白 Tab 导航栏（附向下同色裙边兜底，杜绝弹性回弹或视口过渡露边） */}
+        {/* 底部极简毛玻璃 Tab 导航栏 */}
         <nav
           aria-label="主视图切换"
-          className="absolute right-0 bottom-0 left-0 z-30 border-t border-[var(--border-hairline)] bg-[rgba(252,250,245,0.95)] px-2 pt-1.5 pb-safe-tab backdrop-blur-md"
+          className="absolute right-0 bottom-0 left-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-nav-glass)] px-2 pt-1.5 pb-safe-tab backdrop-blur-md"
         >
           <div className="grid grid-cols-4 items-center">
             {tabs.map((t) => {
@@ -628,7 +682,7 @@ export default function App() {
                 >
                   <span
                     className={`relative flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
-                      active ? 'bg-[var(--accent-celadon-soft)]' : ''
+                      active ? 'bg-[var(--bar-tab-active-bg)]' : ''
                     }`}
                   >
                     <Icon className="relative z-10 h-[21px] w-[21px]" strokeWidth={active ? 2.1 : 1.75} aria-hidden="true" />
@@ -683,6 +737,8 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         settings={settings}
+        themeMode={themeMode}
+        resolvedTheme={resolvedTheme}
         pwaEnv={pwaEnv}
         pwaInstalled={pwaInstalled}
         canNativeInstall={canNativeInstall}
@@ -690,6 +746,7 @@ export default function App() {
         checkingUpdate={checkingUpdate}
         onCheckUpdate={handleManualCheckUpdate}
         onTriggerNativeInstall={triggerNativeInstall}
+        onSelectThemeMode={setThemeMode}
         onSave={updateSettings}
         onClose={() => setSettingsOpen(false)}
       />

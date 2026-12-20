@@ -117,7 +117,17 @@ export function buildCnAqiFromRaw(raw: {
               ? '重度'
               : '严重';
   const colorKey: AirQuality['colorKey'] =
-    finalAqi <= 50 ? 'jade' : finalAqi <= 100 ? 'ochre' : finalAqi <= 150 ? 'amber' : 'rose';
+    finalAqi <= 50
+      ? 'jade'
+      : finalAqi <= 100
+        ? 'ochre'
+        : finalAqi <= 150
+          ? 'amber'
+          : finalAqi <= 200
+            ? 'rose'
+            : finalAqi <= 300
+              ? 'purple'
+              : 'maroon';
   return {
     cnAqi: finalAqi,
     usAqi: finalAqi,

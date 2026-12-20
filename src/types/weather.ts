@@ -4,6 +4,11 @@ export type WxKey = 'sleet' | 'haze' | 'dust' | 'sandstorm' | 'hail';
 
 export type PrecipPhase = 'rain' | 'snow' | 'sleet' | 'freezing_rain' | 'hail' | 'none';
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+export type ResolvedTheme = 'light' | 'dark';
+export type DataTheme = 'xuanzhi' | 'xuanmi';
+export type AqiColorKey = 'jade' | 'ochre' | 'amber' | 'rose' | 'purple' | 'maroon';
+
 export interface CityLocation {
   id: string;
   name: string;        // e.g., "余杭区" or "西湖区 · 断桥"
@@ -34,7 +39,7 @@ export interface AirQuality {
   cnAqi: number;         // 国标 HJ 633-2012 换算
   usAqi: number;
   level: '优' | '良' | '轻度' | '中度' | '重度' | '严重';
-  colorKey: 'jade' | 'ochre' | 'amber' | 'rose';
+  colorKey: AqiColorKey;
   desc: string;
   pm25: number;
   pm10: number;
@@ -254,6 +259,7 @@ export interface WeatherBundle {
 
 export interface UserSettings {
   theme: 'xuanzhi';
+  themeMode?: ThemeMode;
   qweatherKey: string;
   qweatherHost: string;
   amapKey: string;

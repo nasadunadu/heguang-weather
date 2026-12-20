@@ -1,7 +1,7 @@
 import { Maximize2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchLastYearPeriod, type HistoricalDayPoint } from '../../services/historicalApi';
-import type { Daily40Point, WeatherBundle } from '../../types/weather';
+import type { Daily40Point, ResolvedTheme, WeatherBundle } from '../../types/weather';
 import { formatDateParts } from '../../utils/format';
 import { buildDay40CoolingDateSet } from '../../utils/presentationLogic';
 import { BrandHeader } from '../common/BrandHeader';
@@ -14,6 +14,7 @@ interface Day40ViewProps {
   bundle: WeatherBundle;
   canGoBack: boolean;
   loading: boolean;
+  resolvedTheme?: ResolvedTheme;
   onBack: () => void;
   onOpenCities: () => void;
   onOpenSettings: () => void;
@@ -54,6 +55,7 @@ export function Day40View({
   bundle,
   canGoBack,
   loading,
+  resolvedTheme = 'light',
   onBack,
   onOpenCities,
   onOpenSettings,
@@ -227,14 +229,14 @@ export function Day40View({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="text-[15.5px] font-semibold text-[var(--ink-primary)]">温雨趋势</span>
-              <span className="rounded-full bg-[#e4f0f3] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-celadon)]">
+              <span className="rounded-full bg-[var(--accent-celadon-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-celadon)]">
                 全40天畅看
               </span>
             </div>
             <button
               type="button"
               onClick={() => setFullscreenOpen(true)}
-              className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-celadon-soft)] px-3 py-1 text-[12px] font-medium text-[var(--accent-celadon)] transition hover:bg-[#d8e8ed]"
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-celadon-soft)] px-3 py-1 text-[12px] font-medium text-[var(--accent-celadon)] transition hover:opacity-90"
             >
               <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>全屏横看</span>
@@ -242,7 +244,7 @@ export function Day40View({
           </div>
 
           {/* 温雨双 KPI 紧凑抬头 */}
-          <div className="mt-2.5 mb-3 rounded-2xl border border-[#ece5d8] bg-[#faf7f0]/80 px-3 py-2.5">
+          <div className="paper-card-soft mt-2.5 mb-3 rounded-2xl px-3 py-2.5">
             <div className="flex items-center justify-around gap-2">
               <div className="flex items-baseline gap-1 text-[var(--ink-primary)]">
                 {stats40.coolingCount > 0 ? (
@@ -259,7 +261,7 @@ export function Day40View({
                 )}
               </div>
 
-              <span className="h-6 w-px bg-[#dfd6c5]" aria-hidden="true" />
+              <span className="h-6 w-px bg-[var(--border-strong)]" aria-hidden="true" />
 
               <button
                 type="button"
@@ -270,7 +272,7 @@ export function Day40View({
                 className="flex items-baseline gap-1 text-[var(--ink-primary)] transition active:scale-95 disabled:opacity-80"
                 title={firstRainIdx >= 0 ? '点击跳转至首个降水日' : undefined}
               >
-                <span className="font-serif-editorial text-[30px] leading-none font-bold tracking-tight tabular-nums text-[#1E88E5]">
+                <span className="font-serif-editorial text-[30px] leading-none font-bold tracking-tight tabular-nums text-[#1E88E5] dark:text-[var(--precip)]">
                   {stats40.rainDays}
                 </span>
                 <span className="text-[15px] font-semibold">天降水</span>
@@ -290,6 +292,7 @@ export function Day40View({
             stats={stats40}
             selectedIdx={safeIdx}
             onSelectIdx={handleSelectDay}
+            resolvedTheme={resolvedTheme}
           />
         </section>
 
@@ -298,7 +301,7 @@ export function Day40View({
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <h2 className="text-[15.5px] font-semibold text-[var(--ink-primary)]">日历模式</h2>
-              <span className="rounded-full bg-[#e5f1f8] px-2 py-0.5 text-[11px] font-medium text-[#1E88E5]">
+              <span className="rounded-full bg-[#e5f1f8] px-2 py-0.5 text-[11px] font-medium text-[#1E88E5] dark:bg-[var(--precip-soft)] dark:text-[var(--precip)]">
                 40天预报 + 去年同期
               </span>
             </div>
@@ -312,11 +315,12 @@ export function Day40View({
               stats={stats40}
               isCooling={coolingDateSet.has(selDay.date)}
               historical={selectedHist}
+              resolvedTheme={resolvedTheme}
             />
           </div>
 
           {/* 星期表头：日 一 二 三 四 五 六 */}
-          <div className="mb-2 grid grid-cols-7 text-center text-[13px] font-medium text-[#5A6A74]">
+          <div className="mb-2 grid grid-cols-7 text-center text-[13px] font-medium text-[var(--ink-muted)]">
             {WEEK_SUN_HEADS.map((w) => (
               <div key={w}>{w}</div>
             ))}
@@ -341,7 +345,7 @@ export function Day40View({
                         key={cell.dateStr}
                         className="flex h-[68px] flex-col items-center justify-start pt-[19px] text-center"
                       >
-                        <span className="text-[15.5px] leading-none font-normal text-[#C2C9CE] tabular-nums">
+                        <span className="text-[15.5px] leading-none font-normal text-[#C2C9CE] tabular-nums dark:text-[var(--ink-tertiary)]">
                           {cell.dayNum === 1 ? `${cell.monthNum}月` : cell.dayNum}
                         </span>
                       </div>
@@ -359,15 +363,17 @@ export function Day40View({
                         type="button"
                         onClick={() => setSelectedHistDate(cell.dateStr)}
                         className={`flex h-[68px] flex-col items-center justify-start rounded-2xl py-1 transition-colors ${
-                          isSel ? 'bg-[#f6eee0] ring-1.5 ring-[#c49245]/65' : 'active:bg-[#f4f1e8]'
+                          isSel
+                            ? 'bg-[#f6eee0] ring-1.5 ring-[#c49245]/65 dark:bg-[var(--accent-ochre-soft)] dark:ring-[var(--accent-ochre)]/65'
+                            : 'active:bg-[var(--bg-card-soft)]'
                         }`}
                       >
                         <div className="mb-0.5 flex h-[16px] items-center justify-center">
-                          <span className="inline-flex h-[15px] items-center justify-center rounded-full bg-[#e8d7bc] px-1.5 text-[9.5px] leading-none font-medium text-[#7b5822]">
+                          <span className="inline-flex h-[15px] items-center justify-center rounded-full bg-[#e8d7bc] px-1.5 text-[9.5px] leading-none font-medium text-[#7b5822] dark:bg-[var(--accent-ochre-soft)] dark:text-[var(--accent-ochre)]">
                             去年
                           </span>
                         </div>
-                        <span className="text-[15.5px] leading-tight font-normal text-[#6f675b] tabular-nums">
+                        <span className="text-[15.5px] leading-tight font-normal text-[#6f675b] tabular-nums dark:text-[var(--ink-secondary)]">
                           {isFirstOfMonth ? `${cell.monthNum}月` : cell.dayNum}
                         </span>
                         <div className="mt-1 flex h-[24px] items-center justify-center opacity-85">
@@ -397,16 +403,18 @@ export function Day40View({
                         setSelectedIdx(cell.dayIdx);
                       }}
                       className={`flex h-[68px] flex-col items-center justify-start rounded-2xl py-1 transition-colors ${
-                        isSel ? 'bg-[#e7f3fa] ring-1.5 ring-[#1E88E5]/55' : 'active:bg-[#f4f1e8]'
+                        isSel
+                          ? 'bg-[#e7f3fa] ring-1.5 ring-[#1E88E5]/55 dark:bg-[var(--accent-celadon-soft)] dark:ring-[var(--accent-celadon)]/65'
+                          : 'active:bg-[var(--bg-card-soft)]'
                       }`}
                     >
                       <div className="mb-0.5 flex h-[16px] items-center justify-center">
                         {rain ? (
-                          <span className="inline-flex h-[15px] items-center justify-center rounded-full bg-[#1E88E5] px-1.5 text-[9.5px] leading-none font-medium text-white">
+                          <span className="inline-flex h-[15px] items-center justify-center rounded-full bg-[#1E88E5] px-1.5 text-[9.5px] leading-none font-medium text-[#F2F8FF] dark:bg-[var(--first-rain-badge)]">
                             降水
                           </span>
                         ) : cool ? (
-                          <span className="inline-flex h-[15px] items-center justify-center rounded-full bg-[#7A6898] px-1.5 text-[9.5px] leading-none font-medium text-white">
+                          <span className="inline-flex h-[15px] items-center justify-center rounded-full bg-[#7A6898] px-1.5 text-[9.5px] leading-none font-medium text-[#F4F0FA] dark:bg-[#5B4D75]">
                             降温
                           </span>
                         ) : null}
@@ -415,7 +423,7 @@ export function Day40View({
                       <span
                         className={`text-[15.5px] leading-tight tabular-nums ${
                           isSel
-                            ? 'font-semibold text-[#155E9C]'
+                            ? 'font-semibold text-[#155E9C] dark:text-[var(--accent-celadon-deep)]'
                             : isFirstOfMonth
                               ? 'font-medium text-[var(--ink-primary)]'
                               : 'font-normal text-[var(--ink-primary)]'
@@ -446,7 +454,9 @@ export function Day40View({
               >
                 <span
                   className={`block h-1.5 rounded-full transition-all ${
-                    idx === calPageIdx ? 'w-4 bg-[#4A7084]' : 'w-1.5 bg-[#D3DCE2]'
+                    idx === calPageIdx
+                      ? 'w-4 bg-[#4A7084] dark:bg-[var(--accent-celadon)]'
+                      : 'w-1.5 bg-[#D3DCE2] dark:bg-[var(--border-strong)]'
                   }`}
                 />
               </button>
@@ -467,6 +477,7 @@ export function Day40View({
         selectedIdx={safeIdx}
         onSelectIdx={handleSelectDay}
         onClose={() => setFullscreenOpen(false)}
+        resolvedTheme={resolvedTheme}
       />
     </div>
   );

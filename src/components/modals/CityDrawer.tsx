@@ -211,7 +211,7 @@ export function CityDrawer({
             transition={{ type: 'spring', stiffness: 360, damping: 36 }}
             onTouchStart={onDrawerTouchStart}
             onTouchEnd={onDrawerTouchEnd}
-            className="relative z-10 flex h-full w-[85%] flex-col bg-[#fcfbf8] shadow-[12px_0_36px_-10px_rgba(24,38,48,0.28)]"
+            className="relative z-10 flex h-full w-[85%] flex-col bg-[var(--bg-drawer)] shadow-[12px_0_36px_-10px_rgba(0,0,0,0.34)]"
           >
             {/* 顶部操作栏（严格复刻墨迹：左 × / 返回，右 同步城市列表） */}
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-3 pt-safe pb-2.5">
@@ -272,7 +272,9 @@ export function CityDrawer({
                         key={c.id}
                         layout
                         className={`flex items-center justify-between gap-2 px-5 py-4 transition-colors ${
-                          isAct ? 'bg-[#eef3f4]' : 'bg-transparent hover:bg-[#f6f3ec]'
+                          isAct
+                            ? 'bg-[#eef3f4] dark:bg-[var(--accent-celadon-soft)]'
+                            : 'bg-transparent hover:bg-[var(--bg-card-soft)]'
                         }`}
                       >
                         <button
@@ -359,7 +361,7 @@ export function CityDrawer({
                                 type="button"
                                 onClick={() => onRemove(c.id)}
                                 aria-label={`删除 ${c.name}`}
-                                className="rounded-xl bg-[#f7eae3] p-2 text-[var(--accent-terracotta)]"
+                                className="rounded-xl bg-[var(--accent-terracotta-soft)] p-2 text-[var(--accent-terracotta)]"
                               >
                                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                               </button>
@@ -379,8 +381,8 @@ export function CityDrawer({
                     onClick={() => setEditMode((v) => !v)}
                     className={`flex items-center justify-center gap-1.5 rounded-xl py-3 text-[15px] font-medium transition ${
                       editMode
-                        ? 'bg-[var(--accent-terracotta)] text-white'
-                        : 'bg-[var(--accent-celadon)] text-white'
+                        ? 'bg-[var(--accent-terracotta)] text-white dark:text-[var(--ink-inverse)]'
+                        : 'bg-[var(--accent-celadon-solid)] text-[#F2EDE3]'
                     }`}
                   >
                     <Pencil className="h-4 w-4" aria-hidden="true" />
@@ -394,7 +396,7 @@ export function CityDrawer({
                       setEditMode(false);
                       setAddMode(true);
                     }}
-                    className="flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-celadon)] py-3 text-[15px] font-medium text-white"
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-celadon-solid)] py-3 text-[15px] font-medium text-[#F2EDE3]"
                   >
                     <Plus className="h-4 w-4" aria-hidden="true" />
                     <span>添加地区</span>
@@ -432,13 +434,13 @@ export function CityDrawer({
                         setQuery(v);
                       }}
                       placeholder="搜全国省市区县、街道或楼宇（含港澳台）"
-                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-white py-2.5 pr-3 pl-9 text-[14px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-celadon)] focus:outline-none"
+                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] py-2.5 pr-3 pl-9 text-[14px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-celadon)] focus:outline-none"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={searching}
-                    className="shrink-0 rounded-xl bg-[var(--accent-celadon)] px-4 text-[14px] font-medium text-white disabled:opacity-60"
+                    className="shrink-0 rounded-xl bg-[var(--accent-celadon-solid)] px-4 text-[14px] font-medium text-[#F2EDE3] disabled:opacity-60"
                   >
                     {searching ? '搜中' : '搜索'}
                   </button>
@@ -467,14 +469,14 @@ export function CityDrawer({
                               <span
                                 className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${
                                   r.levelTag === '市'
-                                    ? 'bg-[#e3eff2] text-[var(--accent-celadon)]'
+                                    ? 'bg-[var(--accent-celadon-soft)] text-[var(--accent-celadon)]'
                                     : r.levelTag === '区县'
-                                      ? 'bg-[#f1ece1] text-[#6d6250]'
+                                      ? 'bg-[var(--bg-card-soft)] text-[var(--ink-secondary)]'
                                       : r.levelTag === '街道'
-                                        ? 'bg-[#eef4ea] text-[#3f7256]'
+                                        ? 'bg-[var(--accent-jade-soft)] text-[var(--accent-jade)]'
                                         : r.levelTag === '楼宇'
-                                          ? 'bg-[#f8ece3] text-[#a3542d]'
-                                          : 'bg-[#ede9f5] text-[#6a5a85]'
+                                          ? 'bg-[var(--accent-terracotta-soft)] text-[var(--accent-terracotta)]'
+                                          : 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]'
                                 }`}
                               >
                                 {r.levelTag}
@@ -507,7 +509,7 @@ export function CityDrawer({
                     onClose();
                   }}
                   disabled={locating}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#cfe0e5] bg-[var(--bg-card-tint)] py-3 text-[14px] font-semibold text-[var(--accent-celadon)]"
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card-tint)] py-3 text-[14px] font-semibold text-[var(--accent-celadon)]"
                 >
                   <Crosshair className={`h-4 w-4 ${locating ? 'animate-spin' : ''}`} aria-hidden="true" />
                   <span>{locating ? '正在定位...' : '重新定位当前所在位置'}</span>
@@ -524,7 +526,7 @@ export function CityDrawer({
                         type="button"
                         disabled={Boolean(addingId)}
                         onClick={() => void handleAddCity(hc)}
-                        className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-white px-3 py-2.5 text-left text-[13.5px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-celadon)] hover:text-[var(--accent-celadon)] disabled:opacity-70"
+                        className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] px-3 py-2.5 text-left text-[13.5px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-celadon)] hover:text-[var(--accent-celadon)] disabled:opacity-70"
                       >
                         <span>{isAddingThis ? `加载 ${hc.name}...` : `+ ${hc.name}`}</span>
                         {isAddingThis && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent-celadon)]" aria-hidden="true" />}
@@ -545,7 +547,7 @@ export function CityDrawer({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="h-full w-[15%] bg-[#1c2e3a]/18 backdrop-blur-[1px]"
+            className="h-full w-[15%] bg-[#1c2e3a]/18 backdrop-blur-[1px] dark:bg-black/45"
           />
         </div>
       )}

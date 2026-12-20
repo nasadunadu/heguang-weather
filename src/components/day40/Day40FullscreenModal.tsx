@@ -1,7 +1,7 @@
 import { RotateCw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getWeatherInfo } from '../../constants/weather';
-import type { Daily40Point, WeatherStats40 } from '../../types/weather';
+import type { Daily40Point, ResolvedTheme, WeatherStats40 } from '../../types/weather';
 import { formatDateParts } from '../../utils/format';
 import { WeatherIcon } from '../common/WeatherIcon';
 import { Day40Chart } from './Day40Chart';
@@ -14,6 +14,7 @@ interface Day40FullscreenModalProps {
   selectedIdx: number;
   onSelectIdx: (idx: number) => void;
   onClose: () => void;
+  resolvedTheme?: ResolvedTheme;
 }
 
 /**
@@ -30,6 +31,7 @@ export function Day40FullscreenModal({
   selectedIdx,
   onSelectIdx,
   onClose,
+  resolvedTheme,
 }: Day40FullscreenModalProps) {
   const [rotateLandscape, setRotateLandscape] = useState(false);
 
@@ -79,9 +81,9 @@ export function Day40FullscreenModal({
       role="dialog"
       aria-modal="true"
       aria-label="40天温度与降雨全屏横看图"
-      className="fixed inset-0 z-[75] overflow-hidden bg-[#faf8f2]"
+      className="fixed inset-0 z-[75] overflow-hidden bg-[#faf8f2] dark:bg-[var(--bg-canvas)]"
     >
-      <div style={containerStyle} className="flex flex-col justify-between bg-[#faf8f2]">
+      <div style={containerStyle} className="flex flex-col justify-between bg-[#faf8f2] dark:bg-[var(--bg-canvas)]">
         {/* 超精简一行顶栏：左城市 + 中实时滑动均温读数 + 右旋转与关闭 */}
         <div className="mb-2 flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-2">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -94,12 +96,12 @@ export function Day40FullscreenModal({
           </div>
 
           {/* 实时滑动跟手读数胶囊（一行呈现日期、均温、高/低、降水） */}
-          <div className="flex shrink-0 items-center gap-2.5 rounded-full border border-[#dce6e9] bg-white px-3 py-1 text-[12.5px] whitespace-nowrap shadow-2xs">
+          <div className="flex shrink-0 items-center gap-2.5 rounded-full border border-[#dce6e9] bg-[var(--bg-card)] px-3 py-1 text-[12.5px] whitespace-nowrap shadow-2xs dark:border-[var(--border-hairline)]">
             <WeatherIcon code={active.code} wxKey={active.wxKey} size={18} />
             <span className="font-semibold text-[var(--ink-primary)]">
               {fp.zhDate} {fp.weekday} {wmo.shortText}
             </span>
-            <span className="rounded-full bg-[#e0eff3] px-2 py-0.5 font-bold tabular-nums text-[#1B5674]">
+            <span className="rounded-full bg-[#e0eff3] px-2 py-0.5 font-bold tabular-nums text-[#1B5674] dark:bg-[var(--accent-celadon-soft)] dark:text-[var(--temp-mean)]">
               均温 {active.tmean.toFixed(1)}°
             </span>
             <span className="tabular-nums text-[var(--accent-terracotta)]">高 {Math.round(active.tmax)}°</span>
@@ -113,7 +115,7 @@ export function Day40FullscreenModal({
             <button
               type="button"
               onClick={() => setRotateLandscape((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-white px-2.5 py-1 text-[12px] font-medium text-[var(--ink-secondary)]"
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card)] px-2.5 py-1 text-[12px] font-medium text-[var(--ink-secondary)]"
             >
               <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{rotateLandscape ? '竖屏' : '横屏'}</span>
@@ -122,7 +124,7 @@ export function Day40FullscreenModal({
               type="button"
               onClick={onClose}
               aria-label="退出全屏"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#ece6d9] text-[var(--ink-primary)]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#ece6d9] text-[var(--ink-primary)] dark:bg-[var(--bg-control-active)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -139,6 +141,7 @@ export function Day40FullscreenModal({
               onSelectIdx={onSelectIdx}
               fullscreen
               showRainBars
+              resolvedTheme={resolvedTheme}
             />
           </div>
         </div>

@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Droplets } from 'lucide-react';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { getWeatherInfo } from '../../constants/weather';
-import type { Daily40Point, WeatherStats40 } from '../../types/weather';
+import type { Daily40Point, ResolvedTheme, WeatherStats40 } from '../../types/weather';
 import { formatDateParts } from '../../utils/format';
 import {
   detectKeyDropCallouts,
@@ -19,6 +19,7 @@ interface Day40ChartProps {
   compact?: boolean;
   fullscreen?: boolean;
   showRainBars?: boolean;
+  resolvedTheme?: ResolvedTheme;
 }
 
 export function Day40Chart({
@@ -29,7 +30,12 @@ export function Day40Chart({
   compact = false,
   fullscreen = false,
   showRainBars = true,
+  resolvedTheme,
 }: Day40ChartProps) {
+  const isDark =
+    resolvedTheme !== undefined
+      ? resolvedTheme === 'dark'
+      : typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'xuanmi';
   const svgRef = useRef<SVGSVGElement | null>(null);
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -236,8 +242,8 @@ export function Day40Chart({
         <div
           className={`mb-2.5 flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 transition-colors ${
             activeIsRain
-              ? 'border-[#c4dff4] bg-[#f1f8fe]'
-              : 'border-[#e6dfd2] bg-[#faf8f2]'
+              ? 'border-[#c4dff4] bg-[#f1f8fe] dark:border-[#6DB8EE]/28 dark:bg-[var(--precip-soft)]'
+              : 'border-[#e6dfd2] bg-[#faf8f2] dark:border-[rgba(190,214,226,0.06)] dark:bg-[var(--bg-card-soft)] dark:shadow-[var(--well-inset)]'
           }`}
         >
           <div className="flex min-w-0 items-center gap-2">
@@ -254,7 +260,7 @@ export function Day40Chart({
               </div>
               <div
                 className={`mt-0.5 whitespace-nowrap text-[11.5px] leading-[16px] tabular-nums ${
-                  activeIsRain ? 'font-medium text-[#1674C9]' : 'text-[var(--ink-muted)]'
+                  activeIsRain ? 'font-medium text-[#1674C9] dark:text-[var(--precip)]' : 'text-[var(--ink-muted)]'
                 }`}
               >
                 {activeIsRain
@@ -265,9 +271,9 @@ export function Day40Chart({
           </div>
 
           <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-            <div className="rounded-xl bg-[#e0eff3] px-2.5 py-1 text-center">
-              <div className="text-[10px] leading-tight text-[#3d6b7d]">均温</div>
-              <div className="text-[15.5px] leading-tight font-bold tabular-nums text-[#1d546d]">
+            <div className="rounded-xl bg-[#e0eff3] px-2.5 py-1 text-center dark:bg-[var(--accent-celadon-soft)]">
+              <div className="text-[10px] leading-tight text-[#3d6b7d] dark:text-[var(--ink-secondary)]">均温</div>
+              <div className="text-[15.5px] leading-tight font-bold tabular-nums text-[#1d546d] dark:text-[var(--temp-mean)]">
                 {activeDay.tmean.toFixed(1)}°
               </div>
             </div>
@@ -298,8 +304,8 @@ export function Day40Chart({
         >
           <defs>
             <linearGradient id={fillGradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#226280" stopOpacity="0.2" />
-              <stop offset="100%" stopColor="#226280" stopOpacity="0.01" />
+              <stop offset="0%" stopColor="var(--temp-mean)" stopOpacity={isDark ? '0.18' : '0.2'} />
+              <stop offset="100%" stopColor="var(--temp-mean)" stopOpacity="0.01" />
             </linearGradient>
           </defs>
 
@@ -313,11 +319,11 @@ export function Day40Chart({
                   y1={yy}
                   x2={W - padR}
                   y2={yy}
-                  stroke={tv === 0 ? '#C9D6DC' : '#ECE6DA'}
+                  stroke={tv === 0 ? 'var(--chart-axis)' : 'var(--chart-grid)'}
                   strokeWidth={tv === 0 ? '1.1' : '0.85'}
                   strokeDasharray={tv === 0 ? '3 2' : undefined}
                 />
-                <text x={padL - 6} y={yy + 4} textAnchor="end" fontSize={fullscreen ? 13 : 11.5} fill="#667680">
+                <text x={padL - 6} y={yy + 4} textAnchor="end" fontSize={fullscreen ? 13 : 11.5} fill="var(--ink-muted)">
                   {tv}°
                 </text>
               </g>
@@ -330,16 +336,16 @@ export function Day40Chart({
             y1={padT - 8}
             x2={dividerX}
             y2={showRainTrack ? rainBottomY - 4 : baseLineY}
-            stroke="#BBC7CD"
+            stroke="var(--chart-axis)"
             strokeWidth="1.1"
             strokeDasharray="4 3"
           />
           {!compact && (
             <>
-              <text x={padL + 6} y={padT - 10} fontSize={fullscreen ? 12 : 10.5} fontWeight="500" fill="#6F838E">
+              <text x={padL + 6} y={padT - 10} fontSize={fullscreen ? 12 : 10.5} fontWeight="500" fill="var(--ink-muted)">
                 1–16天 近期精准预报
               </text>
-              <text x={dividerX + 8} y={padT - 10} fontSize={fullscreen ? 12 : 10.5} fontWeight="500" fill="#6F838E">
+              <text x={dividerX + 8} y={padT - 10} fontSize={fullscreen ? 12 : 10.5} fontWeight="500" fill="var(--ink-muted)">
                 17–40天 远期趋势参考
               </text>
             </>
@@ -347,53 +353,54 @@ export function Day40Chart({
 
           {/* 温度面积与 P10-P90 区间 */}
           <path d={meanAreaPath} fill={`url(#${fillGradId})`} />
-          <polygon points={bandPolygon} fill="#88B9CA" fillOpacity="0.3" />
+          <polygon points={bandPolygon} fill="var(--temp-band)" />
 
-          {/* 最高 / 最低 / 均温折线 */}
+          {/* 最高 / 最低 / 均温折线（深色下 #A4D3DF 天青月白均温主线最亮 = 主角） */}
           <path
             d={detMaxPath}
             fill="none"
-            stroke="#D1784D"
+            stroke="var(--temp-high)"
             strokeWidth={fullscreen ? 2.1 : 1.6}
-            strokeOpacity="0.78"
+            strokeOpacity="0.82"
             strokeLinejoin="round"
             strokeLinecap="round"
           />
           <path
             d={seaMaxPath}
             fill="none"
-            stroke="#D1784D"
+            stroke="var(--temp-high)"
             strokeWidth={fullscreen ? 1.4 : 1.15}
-            strokeOpacity="0.45"
+            strokeOpacity="0.48"
             strokeDasharray="3 3"
           />
           <path
             d={detMinPath}
             fill="none"
-            stroke="#6AA4BC"
+            stroke="var(--temp-low)"
             strokeWidth={fullscreen ? 1.9 : 1.45}
-            strokeOpacity="0.82"
+            strokeOpacity="0.84"
             strokeLinejoin="round"
           />
           <path
             d={detMeanPath}
             fill="none"
-            stroke="#1B5674"
+            stroke="var(--temp-mean)"
             strokeWidth={fullscreen ? 3.2 : 2.5}
             strokeLinejoin="round"
             strokeLinecap="round"
+            style={isDark ? { filter: 'drop-shadow(0 0 4px rgba(164,211,223,0.35))' } : undefined}
           />
           <path
             d={seaMeanPath}
             fill="none"
-            stroke="#1B5674"
+            stroke="var(--temp-mean)"
             strokeWidth={fullscreen ? 2.8 : 2.25}
             strokeDasharray="6 3.5"
             strokeLinejoin="round"
             strokeLinecap="round"
           />
 
-          {/* 降温骤降拐点标注 */}
+          {/* 降温骤降拐点标注（深色玄砚暗底 + 同色描边） */}
           <g pointerEvents="none">
             {dropCallouts.map((c, idx) => {
               const cx = xOf(c.idx);
@@ -403,21 +410,29 @@ export function Day40Chart({
               const pillX = Math.max(padL + 2, Math.min(W - padR - pillW - 2, cx - pillW / 2));
               const below = idx === 0 ? cy + 12 + pillH < baseLineY : cy - 10 - pillH < padT;
               const pillY = below ? Math.min(baseLineY - pillH - 2, cy + 10) : Math.max(padT + 2, cy - pillH - 10);
+              const pillAccent = isDark ? (c.label.includes('降') ? '#8EC1E0' : '#E8A37E') : c.accent;
 
               return (
                 <g key={`drop-${c.idx}`}>
-                  <circle cx={cx} cy={cy} r={fullscreen ? 4.2 : 3.4} fill="#ffffff" stroke={c.accent} strokeWidth="2" />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={fullscreen ? 4.2 : 3.4}
+                    fill="var(--chart-node-core)"
+                    stroke={pillAccent}
+                    strokeWidth="2"
+                  />
                   <rect
                     x={pillX}
                     y={pillY}
                     width={pillW}
                     height={pillH}
                     rx={pillH / 2}
-                    fill="#ffffff"
+                    fill={isDark ? '#1C2730' : '#ffffff'}
                     fillOpacity="0.94"
-                    stroke={c.accent}
+                    stroke={pillAccent}
                     strokeWidth="1"
-                    strokeOpacity="0.55"
+                    strokeOpacity={isDark ? '0.6' : '0.55'}
                   />
                   <text
                     x={pillX + pillW / 2}
@@ -425,7 +440,7 @@ export function Day40Chart({
                     textAnchor="middle"
                     fontSize={fullscreen ? 11.5 : 10}
                     fontWeight="700"
-                    fill={c.accent}
+                    fill={pillAccent}
                   >
                     {c.label}
                   </text>
@@ -436,25 +451,39 @@ export function Day40Chart({
 
           {/* 极值峰谷微标 */}
           <g pointerEvents="none">
-            <circle cx={maxX} cy={maxY} r={fullscreen ? 4 : 3.2} fill="#fff" stroke="#C86D44" strokeWidth="2" />
+            <circle
+              cx={maxX}
+              cy={maxY}
+              r={fullscreen ? 4 : 3.2}
+              fill="var(--chart-node-core)"
+              stroke="var(--temp-high)"
+              strokeWidth="2"
+            />
             <text
               x={Math.max(padL + 26, Math.min(W - padR - 26, maxX))}
               y={Math.max(14, maxY - 8)}
               textAnchor="middle"
               fontSize={fullscreen ? 13.5 : 11.5}
               fontWeight="600"
-              fill="#C86D44"
+              fill="var(--temp-high)"
             >
               峰 {Math.round(stats.maxDay.tmax)}°
             </text>
-            <circle cx={minX} cy={minY} r={fullscreen ? 4 : 3.2} fill="#fff" stroke="#6E5D84" strokeWidth="2" />
+            <circle
+              cx={minX}
+              cy={minY}
+              r={fullscreen ? 4 : 3.2}
+              fill="var(--chart-node-core)"
+              stroke="var(--accent-plum)"
+              strokeWidth="2"
+            />
             <text
               x={Math.max(padL + 26, Math.min(W - padR - 26, minX))}
               y={Math.min(baseLineY - 4, minY + 14)}
               textAnchor="middle"
               fontSize={fullscreen ? 13.5 : 11.5}
               fontWeight="600"
-              fill="#6E5D84"
+              fill="var(--accent-plum)"
             >
               谷 {Math.round(stats.minDay.tmin)}°
             </text>
@@ -470,9 +499,9 @@ export function Day40Chart({
                 width={plotW + 4}
                 height={rainBandH - 8}
                 rx="9"
-                fill="#F2F8FC"
-                fillOpacity="0.88"
-                stroke="#DFECF5"
+                fill={isDark ? '#10181E' : '#F2F8FC'}
+                fillOpacity={isDark ? '0.95' : '0.88'}
+                stroke={isDark ? 'rgba(190,214,226,0.08)' : '#DFECF5'}
                 strokeWidth="0.75"
               />
               <text
@@ -481,16 +510,26 @@ export function Day40Chart({
                 textAnchor="end"
                 fontSize={fullscreen ? 11.5 : 10.5}
                 fontWeight="600"
-                fill="#357AB2"
+                fill={isDark ? '#6DB8EE' : '#357AB2'}
               >
                 降水
               </text>
 
-              {/* 淡蓝降水量微柱（背景层，辅助体现雨量轻重） */}
+              {/* 淡蓝降水量微柱（深色更强更亮：普通 #5AA9E6 / 大 #8CC9F5 / 选中 #C3E3FB） */}
               {days.map((d, idx) => {
                 if (d.precip < 0.4) return null;
                 const bh = Math.max(4, (Math.min(d.precip, maxRain) / maxRain) * (rainBandH - 14));
                 const bw = fullscreen ? 10 : 5.2;
+                const heavy = d.precip >= 8 || d.prob >= 75;
+                const fill = isDark
+                  ? idx === safeIdx
+                    ? '#C3E3FB'
+                    : heavy
+                      ? '#8CC9F5'
+                      : '#5AA9E6'
+                  : idx === safeIdx
+                    ? '#1E88E5'
+                    : '#85C1EB';
                 return (
                   <rect
                     key={`rb-${d.date}`}
@@ -499,8 +538,8 @@ export function Day40Chart({
                     width={bw}
                     height={bh}
                     rx="2"
-                    fill={idx === safeIdx ? '#1E88E5' : '#85C1EB'}
-                    fillOpacity={idx === safeIdx ? 0.34 : 0.28}
+                    fill={fill}
+                    fillOpacity={isDark ? (idx === safeIdx ? 0.62 : 0.42) : idx === safeIdx ? 0.34 : 0.28}
                   />
                 );
               })}
@@ -515,6 +554,17 @@ export function Day40Chart({
                 if (rain) {
                   const baseScale = fullscreen ? 1.08 : 0.86;
                   const s = active ? baseScale * 1.38 : heavy ? baseScale * 1.1 : baseScale;
+                  const dropFill = isDark
+                    ? active
+                      ? '#C3E3FB'
+                      : heavy
+                        ? '#8CC9F5'
+                        : '#5AA9E6'
+                    : active
+                      ? '#0F5EA8'
+                      : heavy
+                        ? '#1A7FD9'
+                        : '#4BA3E3';
                   return (
                     <g
                       key={`rd-${d.date}`}
@@ -525,16 +575,16 @@ export function Day40Chart({
                           cx="0"
                           cy="2.2"
                           r="8.2"
-                          fill="#1E88E5"
-                          fillOpacity="0.16"
-                          stroke="#1E88E5"
+                          fill={isDark ? '#8CC9F5' : '#1E88E5'}
+                          fillOpacity="0.18"
+                          stroke={isDark ? '#8CC9F5' : '#1E88E5'}
                           strokeWidth="1.2"
-                          strokeOpacity="0.6"
+                          strokeOpacity="0.65"
                         />
                       )}
                       <path
                         d="M0 -6.4 C2.9 -1.8, 3.9 1.3, 3.9 2.9 A3.9 3.9 0 1 1 -3.9 2.9 C-3.9 1.3, -2.9 -1.8, 0 -6.4 Z"
-                        fill={active ? '#0F5EA8' : heavy ? '#1A7FD9' : '#4BA3E3'}
+                        fill={dropFill}
                       />
                     </g>
                   );
@@ -547,18 +597,18 @@ export function Day40Chart({
                         cx={cx}
                         cy={rainDropY + 0.5}
                         r={fullscreen ? 7.2 : 5.8}
-                        fill="#5E7482"
-                        fillOpacity="0.12"
-                        stroke="#5E7482"
+                        fill="var(--ink-muted)"
+                        fillOpacity="0.16"
+                        stroke="var(--ink-muted)"
                         strokeWidth="1"
-                        strokeOpacity="0.4"
+                        strokeOpacity="0.45"
                       />
                     )}
                     <circle
                       cx={cx}
                       cy={rainDropY + 0.5}
                       r={active ? (fullscreen ? 3.8 : 3.1) : fullscreen ? 2.4 : 1.85}
-                      fill={active ? '#466170' : '#C8D6DE'}
+                      fill={active ? 'var(--ink-secondary)' : 'var(--chart-axis)'}
                     />
                   </g>
                 );
@@ -574,21 +624,21 @@ export function Day40Chart({
                 y1={padT - 4}
                 x2={selX}
                 y2={showRainTrack ? rainBottomY - 4 : baseLineY}
-                stroke={activeIsRain ? '#1A7FD9' : '#1B5674'}
+                stroke={activeIsRain ? 'var(--precip)' : 'var(--temp-mean)'}
                 strokeWidth="1.4"
                 strokeDasharray="3 2"
                 strokeOpacity="0.72"
               />
-              <circle cx={selX} cy={selMaxY} r={fullscreen ? 4.2 : 3.4} fill="#D1784D" stroke="#fff" strokeWidth="1.5" />
-              <circle cx={selX} cy={selMinY} r={fullscreen ? 4.2 : 3.4} fill="#6AA4BC" stroke="#fff" strokeWidth="1.5" />
+              <circle cx={selX} cy={selMaxY} r={fullscreen ? 4.2 : 3.4} fill="var(--temp-high)" stroke="var(--chart-node-core)" strokeWidth="1.5" />
+              <circle cx={selX} cy={selMinY} r={fullscreen ? 4.2 : 3.4} fill="var(--temp-low)" stroke="var(--chart-node-core)" strokeWidth="1.5" />
               <circle
                 cx={selX}
                 cy={selMeanY}
                 r={dragging ? (fullscreen ? 12 : 10) : fullscreen ? 9 : 7.5}
-                fill="#1B5674"
-                fillOpacity="0.16"
+                fill="var(--temp-mean)"
+                fillOpacity="0.18"
               />
-              <circle cx={selX} cy={selMeanY} r={fullscreen ? 5.5 : 4.6} fill="#1B5674" stroke="#fff" strokeWidth="2" />
+              <circle cx={selX} cy={selMeanY} r={fullscreen ? 5.5 : 4.6} fill="var(--temp-mean)" stroke="var(--chart-node-core)" strokeWidth="2" />
             </g>
           )}
 
@@ -600,7 +650,7 @@ export function Day40Chart({
               y={H - 3}
               textAnchor={ti === 0 ? 'start' : ti === days.length - 1 ? 'end' : 'middle'}
               fontSize={fullscreen ? 13 : 11.5}
-              fill="#60717C"
+              fill="var(--ink-muted)"
             >
               {formatDateParts(days[ti].date).mdDot}
             </text>
@@ -610,11 +660,13 @@ export function Day40Chart({
 
       {/* 曲线正下方的「降雨联动行」：固定双行等高，点击雨日或日历格子零抖动 */}
       {showRainTrack && !fullscreen && (
-        <div className="mt-2.5 flex items-center justify-between gap-2 rounded-2xl border border-[#dceaf4] bg-[#f4f9fd] px-2.5 py-2">
+        <div className="mt-2.5 flex items-center justify-between gap-2 rounded-2xl border border-[#dceaf4] bg-[#f4f9fd] px-2.5 py-2 dark:border-[#6DB8EE]/22 dark:bg-[var(--precip-soft)]">
           <div className="flex min-w-0 items-center gap-2">
             <span
               className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-                activeIsRain ? 'bg-[#1E88E5] text-white' : 'bg-[#dfe9ef] text-[#5c7482]'
+                activeIsRain
+                  ? 'bg-[#1E88E5] text-[#F2F8FF] dark:bg-[var(--first-rain-badge)]'
+                  : 'bg-[#dfe9ef] text-[#5c7482] dark:bg-[var(--bg-control-active)] dark:text-[var(--ink-muted)]'
               }`}
             >
               <Droplets className="h-3 w-3" aria-hidden="true" />
@@ -622,14 +674,14 @@ export function Day40Chart({
             <div className="min-w-0">
               <div
                 className={`whitespace-nowrap text-[12px] leading-[17px] font-semibold tabular-nums ${
-                  activeIsRain ? 'text-[#135DA0]' : 'text-[var(--ink-primary)]'
+                  activeIsRain ? 'text-[#135DA0] dark:text-[var(--first-rain-ink)]' : 'text-[var(--ink-primary)]'
                 }`}
               >
                 {fp.zhDate} · {wmo.shortText}
               </div>
               <div
                 className={`mt-0.5 whitespace-nowrap text-[11.5px] leading-[16px] tabular-nums ${
-                  activeIsRain ? 'font-medium text-[#1674C9]' : 'text-[var(--ink-muted)]'
+                  activeIsRain ? 'font-medium text-[#1674C9] dark:text-[var(--precip)]' : 'text-[var(--ink-muted)]'
                 }`}
               >
                 {activeIsRain
@@ -640,12 +692,12 @@ export function Day40Chart({
           </div>
 
           {rainIndices.length > 0 && onSelectIdx ? (
-            <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-[#c8e0f2] bg-white px-1 py-0.5 text-[11.5px] font-semibold text-[#186DBB]">
+            <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-[#c8e0f2] bg-[var(--bg-control-active)] px-1 py-0.5 text-[11.5px] font-semibold text-[#186DBB] dark:border-[var(--border-strong)] dark:text-[var(--precip-heavy)]">
               <button
                 type="button"
                 onClick={() => jumpRainDay(-1)}
                 aria-label="上一个降水日"
-                className="inline-flex h-5 w-5 items-center justify-center rounded-full transition hover:bg-[#e8f3fc] active:scale-95"
+                className="inline-flex h-5 w-5 items-center justify-center rounded-full transition hover:bg-[#e8f3fc] active:scale-95 dark:hover:bg-[var(--accent-celadon-soft)]"
               >
                 <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -661,7 +713,7 @@ export function Day40Chart({
                 type="button"
                 onClick={() => jumpRainDay(1)}
                 aria-label="下一个降水日"
-                className="inline-flex h-5 w-5 items-center justify-center rounded-full transition hover:bg-[#e8f3fc] active:scale-95"
+                className="inline-flex h-5 w-5 items-center justify-center rounded-full transition hover:bg-[#e8f3fc] active:scale-95 dark:hover:bg-[var(--accent-celadon-soft)]"
               >
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -677,24 +729,24 @@ export function Day40Chart({
         <div className="mt-2 flex items-center justify-between gap-2 text-[12px] text-[var(--ink-muted)]">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-1">
-              <span className="h-[2.5px] w-3 rounded-full bg-[#1B5674]" />
+              <span className="h-[2.5px] w-3 rounded-full bg-[var(--temp-mean)]" />
               <strong className="font-medium text-[var(--ink-primary)]">均温</strong>
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-[2px] w-2.5 rounded-full bg-[#D1784D]/85" />
+              <span className="h-[2px] w-2.5 rounded-full bg-[var(--temp-high)]" />
               最高
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-[2px] w-2.5 rounded-full bg-[#6AA4BC]/85" />
+              <span className="h-[2px] w-2.5 rounded-full bg-[var(--temp-low)]" />
               最低
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs bg-[#88B9CA]/45" />
+              <span className="h-2.5 w-2.5 rounded-xs bg-[var(--temp-band)]" />
               可能温区
             </span>
             {showRainTrack && (
-              <span className="inline-flex items-center gap-1 text-[#1E75C4]">
-                <span className="h-2 w-2 rounded-full bg-[#1E88E5]" />
+              <span className="inline-flex items-center gap-1 text-[#1E75C4] dark:text-[var(--precip)]">
+                <span className="h-2 w-2 rounded-full bg-[#1E88E5] dark:bg-[var(--precip)]" />
                 降水点
               </span>
             )}

@@ -17,31 +17,31 @@ interface MinutelyRadarCardProps {
 }
 
 function classifyPrecip5m(mm5: number, phase: PrecipPhase): { label: string; barColor: string } {
-  if (mm5 <= 0) return { label: '无降水', barColor: 'bg-[var(--accent-celadon)]/18' };
+  if (mm5 <= 0) return { label: '无降水', barColor: 'bg-[var(--accent-celadon)]/18 dark:bg-[#76B8C7]/16' };
   const isSnow = phase === 'snow';
   const isSleet = phase === 'sleet';
   const isFreeze = phase === 'freezing_rain';
   if (mm5 < 0.08) {
     return {
       label: isSnow ? '微雪' : isSleet ? '微雨雪' : isFreeze ? '微冻雨' : '微雨',
-      barColor: 'bg-[#7db5c4]',
+      barColor: 'bg-[#7db5c4] dark:bg-[#4F8E9E]',
     };
   }
   if (mm5 < 0.25) {
     return {
       label: isSnow ? '小雪' : isSleet ? '雨夹雪' : isFreeze ? '冻雨' : '小雨',
-      barColor: 'bg-[var(--accent-celadon)]',
+      barColor: 'bg-[var(--accent-celadon)] dark:bg-[#6FB3C3]',
     };
   }
   if (mm5 < 0.7) {
     return {
       label: isSnow ? '中雪' : isSleet ? '雨夹雪' : isFreeze ? '强冻雨' : '中雨',
-      barColor: 'bg-[#2a7394]',
+      barColor: 'bg-[#2a7394] dark:bg-[#9AD3E0]',
     };
   }
   return {
     label: isSnow ? '大雪' : isSleet ? '强雨雪' : isFreeze ? '强冻雨' : '大雨',
-    barColor: 'bg-[var(--accent-terracotta)]',
+    barColor: 'bg-[var(--accent-terracotta)] dark:bg-[#E4976E]',
   };
 }
 
@@ -287,11 +287,11 @@ export function MinutelyRadarCard({
             </span>
           </div>
 
-          <div className="relative mt-2 h-14 rounded-xl bg-[var(--bg-card-soft)]/75 px-2 pt-2 pb-1.5">
+          <div className="paper-card-soft relative mt-2 h-14 rounded-xl px-2 pt-2 pb-1.5">
             {/* 极淡小雨/中雨参考虚线 */}
             {hasRain && (
               <div
-                className="pointer-events-none absolute right-2 left-2 border-t border-dashed border-[var(--accent-celadon)]/25"
+                className="pointer-events-none absolute right-2 left-2 border-t border-dashed border-[var(--accent-celadon)]/25 dark:border-[#76B8C7]/30"
                 style={{ bottom: `${Math.min(82, (0.25 / scaleMax) * 100)}%` }}
                 aria-hidden="true"
               />
@@ -330,7 +330,7 @@ export function MinutelyRadarCard({
           </div>
 
           {/* 1km 小区格点微气候四项实测 */}
-          <div className="mt-3 grid grid-cols-4 gap-2 rounded-xl bg-[var(--bg-card-soft)]/65 px-2.5 py-2.5 text-center">
+          <div className="paper-card-soft mt-3 grid grid-cols-4 gap-2 rounded-xl px-2.5 py-2.5 text-center">
             <div>
               <div className="text-[12px] text-[var(--ink-muted)]">格点实温</div>
               <div className="mt-0.5 text-[14.5px] font-semibold tabular-nums text-[var(--ink-primary)]">

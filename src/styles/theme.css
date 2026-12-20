@@ -1,39 +1,105 @@
 @import "tailwindcss";
+@custom-variant dark (&:where([data-theme="xuanmi"], [data-theme="xuanmi"] *));
 
 /* ==========================================================================
- * 微光浮云 · 主题皮肤 Design Token 体系
- * 当前默认皮肤：[data-theme="xuanzhi"]（东方宣纸 × 宋瓷青黛）
- * 后续新增皮肤只需追加 [data-theme="..."] 覆写以下语义变量即可零重构换肤
+ * 和光天气 · 主题皮肤 Design Token 体系
+ * 浅色默认：[data-theme="xuanzhi"]（宣纸宋瓷）
+ * 深色合璧：[data-theme="xuanmi"]（玄砚秘色 · 81 项 WCAG 实算语义令牌）
  * ========================================================================== */
 :root,
 [data-theme="xuanzhi"] {
+  color-scheme: light;
   --bg-canvas: #f5f2eb;
   --bg-page-outer: #ebe7de;
   --bg-card: #ffffff;
   --bg-card-soft: #f7f4ec;
   --bg-card-tint: #ebf3f5;
+  --bg-control-active: #ffffff;
+  --bg-float: #fcfaf5;
+  --bg-drawer: #fcfbf8;
+  --bg-header-glass: rgba(245, 242, 235, 0.95);
+  --bg-nav-glass: rgba(252, 250, 245, 0.95);
   --bg-pill-glass: rgba(249, 246, 239, 0.78);
   --border-hairline: #e7e1d4;
   --border-strong: #d6cec0;
+  --glaze-rim: rgba(255, 255, 255, 0.9);
+  --well-inset: inset 0 1px 2px rgba(28, 46, 58, 0.05);
 
   --ink-primary: #182934;
   --ink-secondary: #3f5360;
   /* 辅助文字：适老高对比增强，户外阳光下同样清晰易辨 */
   --ink-muted: #50616c;
+  --ink-tertiary: #7a8890;
+  --ink-inverse: #ffffff;
 
   --accent-celadon: #2a6478;
   --accent-celadon-deep: #1e4d5e;
+  --accent-celadon-solid: #2a6478;
   --accent-celadon-soft: #e6f0f3;
   /* 强调色在浅底上作文字时同样达到可读对比；作按钮底色时白字也更清晰 */
   --accent-terracotta: #b25f3a;
   --accent-terracotta-soft: #f7eae3;
   --accent-seal: #b54938;
+  --accent-seal-solid: #b83c2e;
   --accent-ochre: #a87a2f;
   --accent-ochre-soft: #f4ebd8;
   --accent-jade: #3f7a63;
   --accent-jade-soft: #e5f1ec;
   --accent-plum: #6f5a87;
   --accent-plum-soft: #f0ebf6;
+
+  --seg-track: #ece7db;
+  --seg-thumb: #ffffff;
+  --bar-tab-active-bg: #e6f0f3;
+  --scrim: rgba(22, 34, 44, 0.42);
+  --toast-bg: rgba(28, 46, 58, 0.92);
+  --toast-ink: #f5f2eb;
+
+  --chart-grid: #ece6da;
+  --chart-axis: #c9d6dc;
+  --chart-node-core: #ffffff;
+  --temp-high: #d1784d;
+  --temp-low: #6aa4bc;
+  --temp-mean: #1b5674;
+  --temp-band: rgba(136, 185, 202, 0.3);
+  --precip: #4ba3e3;
+  --precip-heavy: #1a7fd9;
+  --precip-soft: #f2f8fc;
+  --snow: #5e7e9c;
+
+  --first-rain-ink: #1466b3;
+  --first-rain-badge: #1e88e5;
+  --first-snow-ink: #3f6e99;
+  --first-snow-badge: #5c86b0;
+
+  --aqi-1: #3f7a63;
+  --aqi-2: #a87a2f;
+  --aqi-3: #c0702f;
+  --aqi-4: #b54938;
+  --aqi-5: #7e4c92;
+  --aqi-6: #7a2e3e;
+
+  --alert-red: #c2382c;
+  --alert-orange: #c2611e;
+  --alert-yellow: #a87a10;
+  --alert-blue: #2a6fb0;
+  --alert-red-badge: #c2382c;
+  --alert-orange-badge: #c2611e;
+  --alert-yellow-badge: #d69a22;
+  --alert-blue-badge: #2a6fb0;
+
+  --term-ink-spring: #3d6b52;
+  --term-ink-summer: #2b6a6e;
+  --term-ink-autumn: #8a4f1e;
+  --term-ink-winter: #2f4a63;
+  --term-gold-border: rgba(176, 140, 82, 0.46);
+  --term-today-red: #c24230;
+  --yi-stamp: #3f7a63;
+  --ji-stamp: #b54938;
+
+  --hero-ink: #14232d;
+  --hero-sub: #24384a;
+  --hero-live-badge: rgba(255, 255, 255, 0.92);
 
   --shadow-card: 0 2px 10px -4px rgba(28, 46, 58, 0.06), 0 1px 2px rgba(28, 46, 58, 0.03);
   --shadow-float: 0 10px 28px -10px rgba(28, 46, 58, 0.14);
@@ -45,6 +111,101 @@
   --hero-emblem-top-extra: 64px;
   --font-serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+[data-theme="xuanmi"] {
+  color-scheme: dark;
+  --bg-canvas: #0e1419;
+  --bg-page-outer: #090d11;
+  --bg-card: #151e25;
+  --bg-card-soft: #10181e;
+  --bg-card-tint: #172731;
+  --bg-control-active: #24333d;
+  --bg-float: #1c2730;
+  --bg-drawer: #111a21;
+  --bg-header-glass: rgba(14, 20, 25, 0.84);
+  --bg-nav-glass: rgba(16, 23, 29, 0.88);
+  --bg-pill-glass: rgba(18, 28, 36, 0.62);
+  --border-hairline: rgba(190, 214, 226, 0.10);
+  --border-strong: rgba(190, 214, 226, 0.19);
+  --glaze-rim: rgba(226, 240, 246, 0.055);
+  --well-inset: inset 0 1px 0 rgba(0, 0, 0, 0.34);
+  --shadow-card: inset 0 1px 0 var(--glaze-rim), 0 1px 0 rgba(0, 0, 0, 0.24);
+  --shadow-float: inset 0 1px 0 rgba(226, 240, 246, 0.08), 0 16px 36px -14px rgba(0, 0, 0, 0.66);
+
+  --ink-primary: #eae5da;
+  --ink-secondary: #b2bec4;
+  --ink-muted: #8a9aa3;
+  --ink-tertiary: #6f808a;
+  --ink-inverse: #0e1419;
+
+  --accent-celadon: #76b8c7;
+  --accent-celadon-deep: #9ccfda;
+  --accent-celadon-solid: #2b6c80;
+  --accent-celadon-soft: #25373f;
+  --accent-terracotta: #e4976e;
+  --accent-terracotta-soft: #363131;
+  --accent-seal: #e16c5b;
+  --accent-seal-solid: #b4402f;
+  --accent-ochre: #ddb261;
+  --accent-ochre-soft: #35362f;
+  --accent-jade: #74bf9e;
+  --accent-jade-soft: #243838;
+  --accent-plum: #b7a1d4;
+  --accent-plum-soft: #2f3341;
+
+  --seg-track: #10181e;
+  --seg-thumb: #24333d;
+  --bar-tab-active-bg: #25373f;
+  --scrim: rgba(4, 7, 10, 0.62);
+  --toast-bg: rgba(234, 229, 218, 0.95);
+  --toast-ink: #0e1419;
+
+  --chart-grid: rgba(190, 214, 226, 0.08);
+  --chart-axis: rgba(190, 214, 226, 0.20);
+  --chart-node-core: #151e25;
+  --temp-high: #e89a70;
+  --temp-low: #74b4cf;
+  --temp-mean: #a4d3df;
+  --temp-band: rgba(118, 184, 199, 0.17);
+  --precip: #6db8ee;
+  --precip-heavy: #8cc9f5;
+  --precip-soft: #233745;
+  --snow: #ccddf2;
+
+  --first-rain-ink: #9fd0fa;
+  --first-rain-badge: #2468b0;
+  --first-snow-ink: #d6e6f8;
+  --first-snow-badge: #4e6f96;
+
+  --aqi-1: #75d2a8;
+  --aqi-2: #e4c068;
+  --aqi-3: #ef9d63;
+  --aqi-4: #ef7a6e;
+  --aqi-5: #ce93dc;
+  --aqi-6: #ea95a1;
+
+  --alert-red: #f27e74;
+  --alert-orange: #f59f60;
+  --alert-yellow: #ecc35a;
+  --alert-blue: #70b9ed;
+  --alert-red-badge: #c2382c;
+  --alert-orange-badge: #a8501a;
+  --alert-yellow-badge: #e0b23e;
+  --alert-blue-badge: #2a6fb0;
+
+  --term-ink-spring: #a2d8ba;
+  --term-ink-summer: #8dd2d6;
+  --term-ink-autumn: #edb878;
+  --term-ink-winter: #d2e2ef;
+  --term-gold-border: rgba(221, 178, 97, 0.44);
+  --term-today-red: #f0806e;
+  --yi-stamp: #6fbf98;
+  --ji-stamp: #e2806e;
+
+  --hero-ink: #f2ede3;
+  --hero-sub: rgba(242, 237, 227, 0.86);
+  --hero-live-badge: #25373f;
 }
 
 /* iOS 桌面 Web App（Safari / Chrome 添加到主屏幕）采用最原始的 status-bar-style=default：
@@ -138,6 +299,54 @@
 .hero-snow svg {
   filter: drop-shadow(0 1px 3px rgba(5, 12, 20, 0.65));
 }
+.hero-moon {
+  text-shadow:
+    0 0 1px rgba(6, 10, 13, 0.55),
+    0 1px 6px rgba(6, 10, 13, 0.42),
+    0 0 22px rgba(6, 10, 13, 0.30);
+}
+.hero-moon svg {
+  filter: drop-shadow(0 1px 3px rgba(6, 10, 13, 0.45));
+}
+
+/* night-01 / night-03 画心下移 60px + 48px 宽 17 段 smootherstep 余弦羽化托底 */
+.hero-scene[data-art-shift] {
+  background-color: var(--art-fill);
+  background-image:
+    linear-gradient(
+      180deg,
+      rgb(var(--art-fill-rgb)) 0px,
+      rgba(var(--art-fill-rgb), 1) 60px,
+      rgba(var(--art-fill-rgb), 0.9978) 63px,
+      rgba(var(--art-fill-rgb), 0.9839) 66px,
+      rgba(var(--art-fill-rgb), 0.9512) 69px,
+      rgba(var(--art-fill-rgb), 0.8965) 72px,
+      rgba(var(--art-fill-rgb), 0.82) 75px,
+      rgba(var(--art-fill-rgb), 0.7248) 78px,
+      rgba(var(--art-fill-rgb), 0.616) 81px,
+      rgba(var(--art-fill-rgb), 0.5) 84px,
+      rgba(var(--art-fill-rgb), 0.384) 87px,
+      rgba(var(--art-fill-rgb), 0.2752) 90px,
+      rgba(var(--art-fill-rgb), 0.18) 93px,
+      rgba(var(--art-fill-rgb), 0.1035) 96px,
+      rgba(var(--art-fill-rgb), 0.0488) 99px,
+      rgba(var(--art-fill-rgb), 0.0161) 102px,
+      rgba(var(--art-fill-rgb), 0.0022) 105px,
+      rgba(var(--art-fill-rgb), 0) 108px
+    ),
+    var(--scene-url);
+  background-size: 100% 100%, cover;
+  background-position: 0 0, center 60px;
+  background-repeat: no-repeat;
+}
+
+/* 4.5% 宣纸微噪点防 8bit 渐变色带，全高覆盖首屏（含 night-01/03 托底带） */
+.hero-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.65'/%3E%3C/svg%3E");
+  background-size: 120px 120px;
+  mix-blend-mode: overlay;
+  opacity: 0.045;
+}
 
 .paper-card {
   background-color: var(--bg-card);
@@ -148,6 +357,27 @@
 .paper-card-soft {
   background-color: var(--bg-card-soft);
   border: 1px solid var(--border-hairline);
+}
+
+[data-theme="xuanmi"] .paper-card {
+  box-shadow: var(--shadow-card);
+}
+
+[data-theme="xuanmi"] .paper-card-soft {
+  background-color: var(--bg-card-soft);
+  box-shadow: var(--well-inset);
+  border: 1px solid rgba(190, 214, 226, 0.05);
+}
+
+/* 240ms 润墨主题切换过渡（常态零全局 transition 保 120Hz 满帧） */
+html[data-theme-switching="true"],
+html[data-theme-switching="true"] *,
+html[data-theme-switching="true"] *::before,
+html[data-theme-switching="true"] *::after {
+  transition:
+    background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -175,6 +405,10 @@ dialog.wg-dialog::backdrop {
   background: rgba(22, 34, 44, 0.42);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+}
+
+html[data-theme="xuanmi"] dialog.wg-dialog::backdrop {
+  background: rgba(4, 7, 10, 0.62);
 }
 
 dialog.wg-dialog[open] {
@@ -223,13 +457,13 @@ dialog.wg-dialog[open] {
     overflow: hidden;
     overscroll-behavior: none;
     height: 100%;
-    background-color: #fcfaf5;
+    background-color: var(--bg-canvas);
     background-image: linear-gradient(
       to bottom,
-      var(--top-theme-color, #f5f2eb) 0%,
-      var(--top-theme-color, #f5f2eb) 45%,
-      #fcfaf5 45%,
-      #fcfaf5 100%
+      var(--top-theme-color, var(--bg-canvas)) 0%,
+      var(--top-theme-color, var(--bg-canvas)) 45%,
+      var(--bg-canvas) 45%,
+      var(--bg-canvas) 100%
     );
     background-repeat: no-repeat;
   }
@@ -454,7 +688,13 @@ dialog.wg-dialog[open] {
     background:
       radial-gradient(circle at 20% 15%, rgba(164, 198, 210, 0.3), transparent 42%),
       radial-gradient(circle at 85% 80%, rgba(217, 188, 146, 0.22), transparent 46%),
-      #e6e1d7;
+      var(--bg-page-outer);
+  }
+  [data-theme="xuanmi"] .desktop-shell-framed {
+    background:
+      radial-gradient(circle at 20% 15%, rgba(62, 114, 134, 0.16), transparent 45%),
+      radial-gradient(circle at 85% 80%, rgba(120, 96, 62, 0.10), transparent 48%),
+      var(--bg-page-outer);
   }
   .iphone-bezel {
     width: 408px;

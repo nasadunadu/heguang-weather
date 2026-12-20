@@ -23,13 +23,20 @@ import {
   loadExtended40Days,
   loadWeatherBundle,
 } from '../services/weatherApi';
-import type { CityLocation, UserSettings, WeatherBundle } from '../types/weather';
+import type { CityLocation, DataTheme, ResolvedTheme, ThemeMode, UserSettings, WeatherBundle } from '../types/weather';
+import {
+  migrateSettingsThemeMode,
+  normalizeThemeMode,
+  resolveDataTheme,
+  resolveEffectiveTheme,
+} from '../utils/themeState';
 
 const CITIES_KEY = 'hgtc_cities_v1';
 const LEGACY_CITIES_KEY = 'wgfy_cities_v1';
 const ACTIVE_CITY_KEY = 'hgtc_active_city_v1';
 const LEGACY_ACTIVE_KEY = 'wgfy_active_city_v1';
 const SETTINGS_KEY = 'hgtc_settings_v1';
+const THEME_HINT_SEEN_KEY = 'hgtc_theme_hint_seen';
 const DEMO_CLEANED_KEY = 'hgtc_demo_cleaned_v1';
 const LEGACY_DEMO_IDS = new Set(['yuhang-wl', 'hangzhou-xihu', 'shanghai']);
 const LEGACY_COAST_TEST_IDS = new Set(['coast-zhoushan', 'coast-qingdao', 'coast-xiamen']);
@@ -68,7 +75,12 @@ function sanitizeLegacyDemoCities(list: CityLocation[]): { cities: CityLocation[
   return { cities: next, changed };
 }
 
-function loadInitialSettings(): UserSettings {
+function readSystemColorScheme(): ResolvedTheme {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light';
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function loadInitialSettings(): { settings: UserSettings; legacyWithoutThemeMode: boolean } {
   const envQwKey = import.meta.env.VITE_QWEATHER_API_KEY || '';
   const envQwHost = import.meta.env.VITE_QWEATHER_API_HOST || 'devapi.qweather.com';
   const envAmapKey = import.meta.env.VITE_AMAP_WEB_KEY || '';
@@ -76,25 +88,34 @@ function loadInitialSettings(): UserSettings {
     const raw = localStorage.getItem(SETTINGS_KEY) || localStorage.getItem('wgfy_settings_v1');
     if (raw) {
       const p = JSON.parse(raw) as Partial<UserSettings>;
+      const migrated = migrateSettingsThemeMode(p);
       return {
-        theme: 'xuanzhi',
-        qweatherKey: p.qweatherKey ?? envQwKey,
-        qweatherHost: p.qweatherHost || envQwHost,
-        amapKey: p.amapKey ?? envAmapKey,
-        showDesktopFrame: p.showDesktopFrame ?? true,
-        showSunGlowBanner: p.showSunGlowBanner ?? false,
+        legacyWithoutThemeMode: p.themeMode === undefined,
+        settings: {
+          theme: migrated.theme,
+          themeMode: migrated.themeMode,
+          qweatherKey: p.qweatherKey ?? envQwKey,
+          qweatherHost: p.qweatherHost || envQwHost,
+          amapKey: p.amapKey ?? envAmapKey,
+          showDesktopFrame: p.showDesktopFrame ?? true,
+          showSunGlowBanner: p.showSunGlowBanner ?? false,
+        },
       };
     }
   } catch {
     // ignore
   }
   return {
-    theme: 'xuanzhi',
-    qweatherKey: envQwKey,
-    qweatherHost: envQwHost,
-    amapKey: envAmapKey,
-    showDesktopFrame: true,
-    showSunGlowBanner: false,
+    legacyWithoutThemeMode: false,
+    settings: {
+      theme: 'xuanzhi',
+      themeMode: 'system',
+      qweatherKey: envQwKey,
+      qweatherHost: envQwHost,
+      amapKey: envAmapKey,
+      showDesktopFrame: true,
+      showSunGlowBanner: false,
+    },
   };
 }
 
@@ -170,7 +191,11 @@ export function buildCityPlaceholderBundle(city: CityLocation, snap?: CitySnapsh
 }
 
 export function useAppState() {
-  const [settings, setSettingsState] = useState<UserSettings>(loadInitialSettings);
+  const initialSettingsMetaRef = useRef(loadInitialSettings());
+  const [settings, setSettingsState] = useState<UserSettings>(() => initialSettingsMetaRef.current.settings);
+  const [systemScheme, setSystemScheme] = useState<ResolvedTheme>(() => readSystemColorScheme());
+  const switchingTimerRef = useRef<number | null>(null);
+  const legacyThemeHintCheckedRef = useRef(false);
   const [cities, setCities] = useState<CityLocation[]>(loadInitialCities);
   const [activeCityId, setActiveCityId] = useState<string>(() => {
     const fromUrl = parseSharedCitiesFromUrl();
@@ -246,7 +271,12 @@ export function useAppState() {
 
   const updateSettings = useCallback((patch: Partial<UserSettings>) => {
     setSettingsState((prev) => {
-      const next = { ...prev, ...patch };
+      const next: UserSettings = {
+        ...prev,
+        ...patch,
+        theme: 'xuanzhi',
+        themeMode: normalizeThemeMode(patch.themeMode !== undefined ? patch.themeMode : prev.themeMode),
+      };
       try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
       } catch {
@@ -255,6 +285,93 @@ export function useAppState() {
       return next;
     });
   }, []);
+
+  const themeMode: ThemeMode = normalizeThemeMode(settings.themeMode);
+  const resolvedTheme: ResolvedTheme = resolveEffectiveTheme(themeMode, systemScheme);
+  const dataTheme: DataTheme = resolveDataTheme(resolvedTheme);
+
+  const setThemeMode = useCallback(
+    (nextMode: ThemeMode) => {
+      const safeNext = normalizeThemeMode(nextMode);
+      if (typeof document !== 'undefined') {
+        const root = document.documentElement;
+        if (switchingTimerRef.current !== null) {
+          window.clearTimeout(switchingTimerRef.current);
+        }
+        root.setAttribute('data-theme-switching', 'true');
+        switchingTimerRef.current = window.setTimeout(() => {
+          root.removeAttribute('data-theme-switching');
+          switchingTimerRef.current = null;
+        }, 260);
+      }
+      updateSettings({ themeMode: safeNext });
+    },
+    [updateSettings]
+  );
+
+  // 实时监听系统深浅色切换，并在 iOS 后台切外观唤醒时（visibilitychange / pageshow / focus）主动补读
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const syncScheme = () => {
+      setSystemScheme(mq.matches ? 'dark' : 'light');
+    };
+    syncScheme();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', syncScheme);
+    } else if (typeof mq.addListener === 'function') {
+      mq.addListener(syncScheme);
+    }
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncScheme();
+    };
+    window.addEventListener('pageshow', syncScheme);
+    window.addEventListener('focus', syncScheme);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      if (typeof mq.removeEventListener === 'function') {
+        mq.removeEventListener('change', syncScheme);
+      } else if (typeof mq.removeListener === 'function') {
+        mq.removeListener(syncScheme);
+      }
+      window.removeEventListener('pageshow', syncScheme);
+      window.removeEventListener('focus', syncScheme);
+      document.removeEventListener('visibilitychange', onVis);
+      if (switchingTimerRef.current !== null) {
+        window.clearTimeout(switchingTimerRef.current);
+        switchingTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // 老用户（本地旧缓存无 themeMode）持久化落盘默认 'system'，且首次因跟随系统入夜时温和提示一次
+  useEffect(() => {
+    if (!initialSettingsMetaRef.current.legacyWithoutThemeMode) return;
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<UserSettings>;
+        if (parsed.themeMode === undefined) {
+          localStorage.setItem(
+            SETTINGS_KEY,
+            JSON.stringify({ ...parsed, theme: 'xuanzhi', themeMode: 'system' })
+          );
+        }
+      }
+    } catch {
+      // ignore
+    }
+    if (legacyThemeHintCheckedRef.current) return;
+    if (themeMode !== 'system' || resolvedTheme !== 'dark') return;
+    legacyThemeHintCheckedRef.current = true;
+    try {
+      if (localStorage.getItem(THEME_HINT_SEEN_KEY) === '1') return;
+      localStorage.setItem(THEME_HINT_SEEN_KEY, '1');
+    } catch {
+      // ignore
+    }
+    setGeoNotice('已随系统换上深色 · 可在 设置 · 界面皮肤 中更改');
+  }, [resolvedTheme, themeMode]);
 
   const persistCities = useCallback(
     (nextCities: CityLocation[], nextActiveId?: string) => {
@@ -746,6 +863,11 @@ export function useAppState() {
   return {
     settings,
     updateSettings,
+    themeMode,
+    systemScheme,
+    resolvedTheme,
+    dataTheme,
+    setThemeMode,
     cities,
     activeCity,
     selectCity,

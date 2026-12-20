@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { resolveEmblemDescriptor } from '../../constants/atmosphere';
 import { getWeatherInfo } from '../../constants/weather';
 import type { WxKey } from '../../types/weather';
 
@@ -8,6 +9,7 @@ interface HeroWeatherEmblemProps {
   isDay: boolean;
   windSpeed?: number;
   size?: number;
+  celestialSuppressed?: boolean;
 }
 
 /**
@@ -28,19 +30,49 @@ export function HeroWeatherEmblem({
   isDay,
   windSpeed = 0,
   size = 92,
+  celestialSuppressed = false,
 }: HeroWeatherEmblemProps) {
   const uid = useId().replace(/:/g, '');
   const { kind } = getWeatherInfo(code, wxKey);
-  const isWindy = isDay && windSpeed >= 24 && (kind === 'sun' || kind === 'partly' || kind === 'cloud');
+  const descriptor = resolveEmblemDescriptor(code, wxKey, isDay, windSpeed, celestialSuppressed);
+  const { variant, discCount } = descriptor;
 
-  // 1. 夜间（晴夜 / 多云夜，雨雪夜则走雨雪图腾加月色光晕）
-  if (!isDay && (kind === 'sun' || kind === 'partly' || kind === 'cloud')) {
+  if (variant === 'none') {
+    return null;
+  }
+
+  // 1a. 夜间（原画已有月时，多云夜/阴夜仅绘流云、零月牙）
+  if (variant === 'night-drift-cloud') {
     return (
       <svg
         width={size}
         height={size}
         viewBox="0 0 100 100"
         className="overflow-visible drop-shadow-[0_10px_22px_rgba(14,32,58,0.28)]"
+        data-emblem-variant={variant}
+        data-emblem-disc-count={discCount}
+        aria-hidden="true"
+      >
+        <path
+          d="M28 72 H74 A12 12 0 0 0 75 48 A17 17 0 0 0 44 43 A13 13 0 0 0 28 72 Z"
+          fill="#DCE7F3"
+          fillOpacity="0.82"
+          className="hero-cloud-drift"
+        />
+      </svg>
+    );
+  }
+
+  // 1b. 夜间（晴夜 / 多云夜，原画无月）
+  if (variant === 'night-moon' || variant === 'night-moon-cloud') {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 100 100"
+        className="overflow-visible drop-shadow-[0_10px_22px_rgba(14,32,58,0.28)]"
+        data-emblem-variant={variant}
+        data-emblem-disc-count={discCount}
         aria-hidden="true"
       >
         <defs>
@@ -82,13 +114,15 @@ export function HeroWeatherEmblem({
   }
 
   // 2. 雷电 / 雷阵雨
-  if (kind === 'thunder') {
+  if (variant === 'thunder') {
     return (
       <svg
         width={size}
         height={size}
         viewBox="0 0 100 100"
         className="overflow-visible drop-shadow-[0_12px_20px_rgba(24,42,64,0.3)]"
+        data-emblem-variant={variant}
+        data-emblem-disc-count={discCount}
         aria-hidden="true"
       >
         <defs>
@@ -121,7 +155,7 @@ export function HeroWeatherEmblem({
   }
 
   // 3. 下雨（小雨 / 中雨 / 暴雨）
-  if (kind === 'drizzle' || kind === 'rain' || kind === 'heavy-rain') {
+  if (variant === 'rain') {
     const heavy = kind === 'heavy-rain';
     const rainCls = (slot: 1 | 2 | 3 | 4) => (heavy ? `hero-rain-fast-${slot}` : `hero-rain-${slot}`);
     return (
@@ -130,6 +164,8 @@ export function HeroWeatherEmblem({
         height={size}
         viewBox="0 0 100 100"
         className="overflow-visible drop-shadow-[0_12px_20px_rgba(26,56,78,0.26)]"
+        data-emblem-variant={variant}
+        data-emblem-disc-count={discCount}
         aria-hidden="true"
       >
         <defs>
@@ -169,13 +205,15 @@ export function HeroWeatherEmblem({
   }
 
   // 4. 下雪
-  if (kind === 'snow') {
+  if (variant === 'snow') {
     return (
       <svg
         width={size}
         height={size}
         viewBox="0 0 100 100"
         className="overflow-visible drop-shadow-[0_10px_18px_rgba(74,116,154,0.22)]"
+        data-emblem-variant={variant}
+        data-emblem-disc-count={discCount}
         aria-hidden="true"
       >
         <defs>
@@ -219,13 +257,15 @@ export function HeroWeatherEmblem({
   }
 
   // 5. 大风
-  if (isWindy) {
+  if (variant === 'wind') {
     return (
       <svg
         width={size}
         height={size}
         viewBox="0 0 100 100"
         className="overflow-visible drop-shadow-[0_8px_16px_rgba(32,76,88,0.16)]"
+        data-emblem-variant={variant}
+        data-emblem-disc-count={discCount}
         aria-hidden="true"
       >
         {/* 柔和风轨底线 */}
@@ -262,25 +302,32 @@ export function HeroWeatherEmblem({
     );
   }
 
-  // 6. 雾 / 霾
-  if (kind === 'fog') {
+  // 6. 雾 / 霾（原画有日月时隐藏雾中光盘，仅保留三道轻纱雾丝）
+  if (variant === 'fog-disc' || variant === 'fog-strands-only') {
     const hazeColor = isDay ? '#F2C879' : '#EAE0B8';
+    const showFogDisc = variant === 'fog-disc';
     return (
       <svg
         width={size}
         height={size}
         viewBox="0 0 100 100"
         className="overflow-visible"
+        data-emblem-variant={variant}
+        data-emblem-disc-count={discCount}
         aria-hidden="true"
       >
-        <defs>
-          <radialGradient id={`fogGlow-${uid}`} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor={hazeColor} stopOpacity="0.45" />
-            <stop offset="100%" stopColor={hazeColor} stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        <circle cx="54" cy="36" r="28" fill={`url(#fogGlow-${uid})`} className="hero-sun-breathe" />
-        <circle cx="54" cy="36" r="15.5" fill={hazeColor} className="hero-fog-sun" />
+        {showFogDisc && (
+          <>
+            <defs>
+              <radialGradient id={`fogGlow-${uid}`} cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor={hazeColor} stopOpacity="0.45" />
+                <stop offset="100%" stopColor={hazeColor} stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="54" cy="36" r="28" fill={`url(#fogGlow-${uid})`} className="hero-sun-breathe" />
+            <circle cx="54" cy="36" r="15.5" fill={hazeColor} className="hero-fog-sun" />
+          </>
+        )}
         <g fill="none" stroke="#6E8694" strokeWidth="4.2" strokeLinecap="round">
           <path d="M18 48 Q38 42 54 48 T84 48" className="hero-fog-1" />
           <path d="M14 62 Q36 56 54 62 T86 62" className="hero-fog-2" />
@@ -290,14 +337,16 @@ export function HeroWeatherEmblem({
     );
   }
 
-  // 7. 阴天
-  if (kind === 'cloud') {
+  // 7. 阴天（或原画有日时的白昼多云降级双层流云）
+  if (variant === 'overcast') {
     return (
       <svg
         width={size}
         height={size}
         viewBox="0 0 100 100"
         className="overflow-visible drop-shadow-[0_10px_18px_rgba(44,68,84,0.16)]"
+        data-emblem-variant={variant}
+        data-emblem-disc-count={discCount}
         aria-hidden="true"
       >
         <defs>
@@ -326,13 +375,15 @@ export function HeroWeatherEmblem({
   }
 
   // 8. 多云（暖阳半掩通透白玉云）
-  if (kind === 'partly') {
+  if (variant === 'partly-sun') {
     return (
       <svg
         width={size}
         height={size}
         viewBox="0 0 100 100"
         className="overflow-visible drop-shadow-[0_10px_20px_rgba(204,136,56,0.2)]"
+        data-emblem-variant={variant}
+        data-emblem-disc-count={discCount}
         aria-hidden="true"
       >
         <defs>
@@ -384,6 +435,8 @@ export function HeroWeatherEmblem({
       height={size}
       viewBox="0 0 104 104"
       className="overflow-visible drop-shadow-[0_10px_24px_rgba(232,150,52,0.28)]"
+      data-emblem-variant={variant}
+      data-emblem-disc-count={discCount}
       aria-hidden="true"
     >
       <defs>

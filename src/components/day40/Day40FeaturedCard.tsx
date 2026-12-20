@@ -1,6 +1,6 @@
 import { getWeatherInfo, type WmoInfo } from '../../constants/weather';
 import type { HistoricalDayPoint } from '../../services/historicalApi';
-import type { Daily40Point, WeatherStats40 } from '../../types/weather';
+import type { Daily40Point, ResolvedTheme, WeatherStats40 } from '../../types/weather';
 import { formatDateParts } from '../../utils/format';
 import { WeatherIcon } from '../common/WeatherIcon';
 import { isRainDay40 } from './Day40Chart';
@@ -10,6 +10,7 @@ interface Day40FeaturedCardProps {
   stats: WeatherStats40;
   isCooling?: boolean;
   historical?: HistoricalDayPoint | null;
+  resolvedTheme?: ResolvedTheme;
 }
 
 interface CardTheme {
@@ -28,7 +29,115 @@ interface CardTheme {
   motifColor: string;
 }
 
-function resolveCardTheme(kind: WmoInfo['kind'], isRain: boolean, isHistory: boolean): CardTheme {
+function resolveCardTheme(
+  kind: WmoInfo['kind'],
+  isRain: boolean,
+  isHistory: boolean,
+  isDark: boolean
+): CardTheme {
+  if (isDark) {
+    if (isHistory) {
+      return {
+        bg: 'linear-gradient(135deg, #272116 0%, #2B2318 54%, #1D1B18 100%)',
+        border: 'rgba(221, 178, 97, 0.30)',
+        dateColor: '#F1E3C8',
+        subColor: '#C7AE7E',
+        badgeBg: 'rgba(221, 178, 97, 0.18)',
+        badgeText: '#E3BB74',
+        iconHalo: 'rgba(221, 178, 97, 0.18)',
+        highColor: '#EC9C72',
+        lowColor: '#7DB8D0',
+        meanBg: 'rgba(221, 178, 97, 0.16)',
+        meanText: '#E6C788',
+        motif: 'history',
+        motifColor: '#DDB261',
+      };
+    }
+    if (kind === 'snow') {
+      return {
+        bg: 'linear-gradient(135deg, #17222F 0%, #1B2C3F 55%, #181F28 100%)',
+        border: 'rgba(168, 204, 238, 0.28)',
+        dateColor: '#E6EFF9',
+        subColor: '#A5B7CC',
+        badgeBg: 'rgba(160, 198, 238, 0.18)',
+        badgeText: '#AACFF1',
+        iconHalo: 'rgba(160, 198, 238, 0.18)',
+        highColor: '#EC9C72',
+        lowColor: '#8CBDEB',
+        meanBg: 'rgba(160, 198, 238, 0.16)',
+        meanText: '#C1D7EE',
+        motif: 'snow',
+        motifColor: '#AACFF1',
+      };
+    }
+    if (isRain || kind === 'drizzle' || kind === 'rain' || kind === 'heavy-rain' || kind === 'thunder') {
+      return {
+        bg: 'linear-gradient(135deg, #132331 0%, #162A3B 52%, #151F28 100%)',
+        border: 'rgba(110, 184, 236, 0.30)',
+        dateColor: '#DFEDF8',
+        subColor: '#93B4CC',
+        badgeBg: 'rgba(100, 176, 236, 0.18)',
+        badgeText: '#82C4F2',
+        iconHalo: 'rgba(100, 176, 236, 0.18)',
+        highColor: '#EC9C72',
+        lowColor: '#6DB8EE',
+        meanBg: 'rgba(100, 176, 236, 0.16)',
+        meanText: '#9CCDF4',
+        motif: 'rain',
+        motifColor: '#6DB8EE',
+      };
+    }
+    if (kind === 'sun') {
+      return {
+        bg: 'linear-gradient(135deg, #27201A 0%, #2A2118 54%, #1B1C1D 100%)',
+        border: 'rgba(234, 176, 100, 0.28)',
+        dateColor: '#F2E4CC',
+        subColor: '#C9AE8C',
+        badgeBg: 'rgba(234, 170, 90, 0.18)',
+        badgeText: '#EEB872',
+        iconHalo: 'rgba(234, 170, 90, 0.18)',
+        highColor: '#EC9C72',
+        lowColor: '#7DB8D0',
+        meanBg: 'rgba(234, 170, 90, 0.16)',
+        meanText: '#EDC089',
+        motif: 'sun',
+        motifColor: '#E5A854',
+      };
+    }
+    if (kind === 'partly') {
+      return {
+        bg: 'linear-gradient(135deg, #18242A 0%, #1A2830 52%, #1A2023 100%)',
+        border: 'rgba(124, 188, 204, 0.26)',
+        dateColor: '#E2EDEF',
+        subColor: '#9DB8BF',
+        badgeBg: 'rgba(124, 188, 204, 0.18)',
+        badgeText: '#9FD0DC',
+        iconHalo: 'rgba(124, 188, 204, 0.18)',
+        highColor: '#EC9C72',
+        lowColor: '#7FBFD8',
+        meanBg: 'rgba(124, 188, 204, 0.16)',
+        meanText: '#A9D4DC',
+        motif: 'cloud',
+        motifColor: '#76B8C7',
+      };
+    }
+    return {
+      bg: 'linear-gradient(135deg, #1A2126 0%, #1B252C 54%, #1A1F22 100%)',
+      border: 'rgba(168, 188, 200, 0.22)',
+      dateColor: '#E3E9EC',
+      subColor: '#A4B1B8',
+      badgeBg: 'rgba(168, 188, 200, 0.18)',
+      badgeText: '#B8C8D1',
+      iconHalo: 'rgba(168, 188, 200, 0.18)',
+      highColor: '#EC9C72',
+      lowColor: '#86B6CC',
+      meanBg: 'rgba(168, 188, 200, 0.16)',
+      meanText: '#C3CFD5',
+      motif: 'cloud',
+      motifColor: '#8A9AA3',
+    };
+  }
+
   if (isHistory) {
     return {
       bg: 'linear-gradient(135deg, #FFFBF0 0%, #F8EED8 54%, #FBF5E8 100%)',
@@ -137,18 +246,17 @@ function resolveCardTheme(kind: WmoInfo['kind'], isRain: boolean, isHistory: boo
   };
 }
 
-function CardMotif({ motif, color }: { motif: CardTheme['motif']; color: string }) {
+function CardMotif({ motif, color, isDark }: { motif: CardTheme['motif']; color: string; isDark: boolean }) {
+  const opCls = isDark ? 'opacity-[0.30]' : 'opacity-[0.22]';
   if (motif === 'sun') {
     return (
       <svg
         viewBox="0 0 180 120"
-        className="pointer-events-none absolute -top-2 -right-2 h-[116px] w-[176px] opacity-[0.22]"
+        className={`pointer-events-none absolute -top-2 -right-2 h-[116px] w-[176px] ${opCls}`}
         aria-hidden="true"
       >
-        <circle cx="144" cy="24" r="56" fill={color} fillOpacity="0.22" />
-        <circle cx="144" cy="24" r="38" fill="none" stroke={color} strokeWidth="1.2" strokeDasharray="3 4" />
-        <circle cx="144" cy="24" r="22" fill={color} fillOpacity="0.24" />
-        <path d="M52 104 Q96 84 148 96 T190 88" fill="none" stroke={color} strokeWidth="1.1" strokeOpacity="0.45" />
+        <path d="M52 104 Q96 84 148 96 T190 88" fill="none" stroke={color} strokeWidth="1.2" strokeOpacity="0.5" />
+        <path d="M74 86 Q118 68 168 78" fill="none" stroke={color} strokeWidth="1" strokeDasharray="3 4" strokeOpacity="0.4" />
       </svg>
     );
   }
@@ -157,10 +265,9 @@ function CardMotif({ motif, color }: { motif: CardTheme['motif']; color: string 
     return (
       <svg
         viewBox="0 0 180 120"
-        className="pointer-events-none absolute -top-1 -right-1 h-[116px] w-[176px] opacity-[0.22]"
+        className={`pointer-events-none absolute -top-1 -right-1 h-[116px] w-[176px] ${opCls}`}
         aria-hidden="true"
       >
-        <circle cx="148" cy="20" r="46" fill={color} fillOpacity="0.16" />
         <g stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeOpacity="0.6">
           <line x1="112" y1="14" x2="102" y2="38" />
           <line x1="130" y1="10" x2="118" y2="42" />
@@ -178,10 +285,9 @@ function CardMotif({ motif, color }: { motif: CardTheme['motif']; color: string 
     return (
       <svg
         viewBox="0 0 180 120"
-        className="pointer-events-none absolute -top-1 -right-1 h-[116px] w-[176px] opacity-[0.24]"
+        className={`pointer-events-none absolute -top-1 -right-1 h-[116px] w-[176px] ${isDark ? 'opacity-[0.30]' : 'opacity-[0.24]'}`}
         aria-hidden="true"
       >
-        <circle cx="144" cy="24" r="48" fill={color} fillOpacity="0.14" />
         <g fill={color} fillOpacity="0.65">
           <circle cx="116" cy="24" r="2.2" />
           <circle cx="138" cy="18" r="2.8" />
@@ -199,11 +305,10 @@ function CardMotif({ motif, color }: { motif: CardTheme['motif']; color: string 
     return (
       <svg
         viewBox="0 0 180 120"
-        className="pointer-events-none absolute -top-1 -right-1 h-[116px] w-[176px] opacity-[0.22]"
+        className={`pointer-events-none absolute -top-1 -right-1 h-[116px] w-[176px] ${opCls}`}
         aria-hidden="true"
       >
         <rect x="114" y="10" width="54" height="54" rx="14" fill="none" stroke={color} strokeWidth="1.2" strokeDasharray="3 3" />
-        <circle cx="141" cy="37" r="18" fill={color} fillOpacity="0.18" />
         <path d="M62 104 Q112 88 168 100" fill="none" stroke={color} strokeWidth="1.2" strokeOpacity="0.45" />
       </svg>
     );
@@ -212,7 +317,7 @@ function CardMotif({ motif, color }: { motif: CardTheme['motif']; color: string 
   return (
     <svg
       viewBox="0 0 180 120"
-      className="pointer-events-none absolute -top-1 -right-1 h-[116px] w-[176px] opacity-[0.2]"
+      className={`pointer-events-none absolute -top-1 -right-1 h-[116px] w-[176px] ${isDark ? 'opacity-[0.28]' : 'opacity-[0.2]'}`}
       aria-hidden="true"
     >
       <path
@@ -225,13 +330,20 @@ function CardMotif({ motif, color }: { motif: CardTheme['motif']; color: string 
   );
 }
 
-export function Day40FeaturedCard({ day, stats, isCooling = false, historical }: Day40FeaturedCardProps) {
+export function Day40FeaturedCard({
+  day,
+  stats,
+  isCooling = false,
+  historical,
+  resolvedTheme = 'light',
+}: Day40FeaturedCardProps) {
+  const isDark = resolvedTheme === 'dark';
   const isHist = Boolean(historical);
   const code = historical ? historical.code : day.code;
   const wxKey = historical ? undefined : day.wxKey;
   const wmo = getWeatherInfo(code, wxKey);
   const rain = !isHist && isRainDay40(day);
-  const theme = resolveCardTheme(wmo.kind, rain, isHist);
+  const theme = resolveCardTheme(wmo.kind, rain, isHist, isDark);
 
   const dateStr = historical ? historical.targetDate : day.date;
   const parts = formatDateParts(dateStr);
@@ -247,15 +359,17 @@ export function Day40FeaturedCard({ day, stats, isCooling = false, historical }:
   const widthPct = Math.max(14, Math.min(100 - leftPct, ((tmax - tmin) / rangeSpan) * 100));
 
   const statusBadge = isHist
-    ? { label: '去年同期实况', bg: '#E6CFA6', text: '#6D4A14' }
+    ? isDark
+      ? { label: '去年同期实况', bg: 'rgba(221, 178, 97, 0.22)', text: '#F1E3C8' }
+      : { label: '去年同期实况', bg: '#E6CFA6', text: '#6D4A14' }
     : day.dayIndex === 1
-      ? { label: '今日 · 第1天', bg: '#1F6782', text: '#FFFFFF' }
+      ? { label: '今日 · 第1天', bg: isDark ? '#2B6C80' : '#1F6782', text: '#F2EDE3' }
       : day.dayIndex === 2
-        ? { label: '明日 · 第2天', bg: '#2B7A96', text: '#FFFFFF' }
+        ? { label: '明日 · 第2天', bg: isDark ? '#2B6C80' : '#2B7A96', text: '#F2EDE3' }
         : rain
-          ? { label: `降水日 · 第${day.dayIndex}天`, bg: '#1E88E5', text: '#FFFFFF' }
+          ? { label: `降水日 · 第${day.dayIndex}天`, bg: isDark ? '#2468B0' : '#1E88E5', text: '#F2F8FF' }
           : isCooling
-            ? { label: `降温日 · 第${day.dayIndex}天`, bg: '#7A6898', text: '#FFFFFF' }
+            ? { label: `降温日 · 第${day.dayIndex}天`, bg: isDark ? '#5B4D75' : '#7A6898', text: '#F4F0FA' }
             : { label: `第 ${day.dayIndex} 天`, bg: theme.badgeBg, text: theme.badgeText };
 
   return (
@@ -267,7 +381,7 @@ export function Day40FeaturedCard({ day, stats, isCooling = false, historical }:
       }}
     >
       {/* 右上雅致气象氛围纹饰 */}
-      <CardMotif motif={theme.motif} color={theme.motifColor} />
+      <CardMotif motif={theme.motif} color={theme.motifColor} isDark={isDark} />
 
       {/* 顶部微彩装饰线 */}
       <div
@@ -312,7 +426,7 @@ export function Day40FeaturedCard({ day, stats, isCooling = false, historical }:
       <div className="relative z-10 mt-2.5 flex items-center justify-between gap-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
           <div
-            className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-2xl border border-white/85 shadow-[0_4px_12px_-6px_rgba(32,64,84,0.2)]"
+            className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-2xl border border-[#FFFFFF]/85 shadow-[0_4px_12px_-6px_rgba(32,64,84,0.2)] dark:border-[rgba(190,214,226,0.16)]"
             style={{ background: theme.iconHalo }}
           >
             <WeatherIcon code={code} wxKey={wxKey} size={34} />
@@ -367,7 +481,7 @@ export function Day40FeaturedCard({ day, stats, isCooling = false, historical }:
               均 {tmean.toFixed(1)}°
             </span>
             <div
-              className="relative h-[5px] w-[62px] overflow-hidden rounded-full bg-white/80 ring-1 ring-black/5"
+              className="relative h-[5px] w-[62px] overflow-hidden rounded-full bg-[#FFFFFF]/80 ring-1 ring-black/5 dark:bg-[#0E1419]/65 dark:ring-[#EAE5DA]/10"
               title={`当日 ${tmin}°~${tmax}° 在未来40天温域中的位置`}
             >
               <div

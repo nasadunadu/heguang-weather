@@ -135,7 +135,7 @@ export function AndroidInstallPrompt({
           transition={{ type: 'spring', stiffness: 360, damping: 30 }}
           className="pointer-events-auto absolute right-3 bottom-[78px] left-3 z-30"
         >
-          <div className="overflow-hidden rounded-2xl border border-[#dfd8c9] bg-[#fcfaf5]/96 shadow-[0_14px_34px_-12px_rgba(18,38,56,0.34)] backdrop-blur-md">
+          <div className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-float)] shadow-[var(--shadow-float)] backdrop-blur-md">
             <div className="flex items-center gap-2.5 px-3 py-2.5">
               <img
                 src="./icon-192.png"
@@ -164,8 +164,8 @@ export function AndroidInstallPrompt({
                 <button
                   type="button"
                   onClick={handleInstallClick}
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-[12.5px] font-semibold text-white shadow-xs transition active:scale-95 ${
-                    justInstalled ? 'bg-[var(--accent-jade)]' : 'bg-[var(--accent-celadon)]'
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-[12.5px] font-semibold text-[#F2EDE3] shadow-xs transition active:scale-95 ${
+                    justInstalled ? 'bg-[var(--accent-jade)] text-[var(--ink-inverse)]' : 'bg-[var(--accent-celadon-solid)]'
                   }`}
                 >
                   {justInstalled ? (
@@ -209,7 +209,7 @@ export function AndroidInstallPrompt({
             </div>
 
             {expanded && (
-              <div className="border-t border-[var(--border-hairline)] bg-white/75 px-3.5 py-3 text-[12px] text-[var(--ink-primary)]">
+              <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-card)] px-3.5 py-3 text-[12px] text-[var(--ink-primary)]">
                 <div className="space-y-1.5">
                   {guide.steps.map((step, idx) => (
                     <div key={step} className="flex items-start gap-2">

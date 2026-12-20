@@ -7,7 +7,7 @@ import {
   parseDateKey,
   shiftLocalDateKey,
 } from '../../services/calendarEngine';
-import type { DailyForecast, WeatherBundle } from '../../types/weather';
+import type { DailyForecast, ResolvedTheme, WeatherBundle } from '../../types/weather';
 import { AlmanacDetailCard } from './AlmanacDetailCard';
 import { TalismanBlessingCard } from './ArtCalendarCard';
 import { DraggableBlessingPill } from './DraggableBlessingPill';
@@ -26,6 +26,7 @@ interface CalendarViewProps {
   streakDays: number;
   animRunning: boolean;
   replayingToday: boolean;
+  resolvedTheme?: ResolvedTheme;
   isBlessed: (dateKey: string) => boolean;
   onChangeMode: (mode: CalendarMode) => void;
   onChangeMonth: (year: number, month: number) => void;
@@ -48,6 +49,7 @@ export function CalendarView({
   streakDays,
   animRunning,
   replayingToday,
+  resolvedTheme = 'light',
   isBlessed,
   onChangeMode,
   onChangeMonth,
@@ -164,6 +166,7 @@ export function CalendarView({
       dayWeather={selectedDayWeather}
       cityName={cityShortName}
       isToday={isSelectedToday}
+      resolvedTheme={resolvedTheme}
       showSceneHeader={mode === 'art'}
       onPrevDay={mode === 'art' ? () => stepSelectedDay(-1) : undefined}
       onNextDay={mode === 'art' ? () => stepSelectedDay(1) : undefined}
@@ -186,21 +189,21 @@ export function CalendarView({
   );
 
   return (
-    <div className="relative min-h-full bg-[#f6f3ec] pb-content-safe text-[#1c2e3a]">
+    <div className="relative min-h-full bg-[var(--bg-canvas)] pb-content-safe text-[var(--ink-primary)]">
       {/* 统一稳定顶栏（pt-safe 彻底避开状态栏）：左 年月，右 [月历 | 单日] + 今 */}
-      <header className="pt-safe sticky top-0 z-30 border-b border-[#e6e0d4]/80 bg-[#f6f3ec]/95 px-3.5 backdrop-blur-md">
+      <header className="pt-safe sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-header-glass)] px-3.5 backdrop-blur-md">
         <div className="flex h-[42px] items-center justify-between gap-2">
           <button
             type="button"
             disabled={animRunning}
             onClick={() => setPickerOpen((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-full py-1 pr-1 text-[16.5px] font-bold tracking-tight text-[#1c2e3a] transition active:opacity-70"
+            className="inline-flex items-center gap-1 rounded-full py-1 pr-1 text-[16.5px] font-bold tracking-tight text-[var(--ink-primary)] transition active:opacity-70"
           >
             <span className="tabular-nums">
               {viewYear}年{viewMonth}月
             </span>
             <ChevronDown
-              className={`h-4 w-4 text-[#50626e] transition-transform ${pickerOpen ? 'rotate-180' : ''}`}
+              className={`h-4 w-4 text-[var(--ink-secondary)] transition-transform ${pickerOpen ? 'rotate-180' : ''}`}
               aria-hidden="true"
             />
           </button>
@@ -209,7 +212,7 @@ export function CalendarView({
             <div
               role="tablist"
               aria-label="日历展示模式"
-              className="inline-flex rounded-full border border-[#e3dccf] bg-[#ece7db]/85 p-[2.5px]"
+              className="inline-flex rounded-full border border-[var(--border-hairline)] bg-[var(--seg-track)] p-[2.5px]"
             >
               <button
                 type="button"
@@ -222,8 +225,8 @@ export function CalendarView({
                 }}
                 className={`rounded-full px-3 py-1 text-[12.5px] font-semibold transition ${
                   mode === 'month'
-                    ? 'bg-white text-[#1c2e3a] shadow-xs'
-                    : 'text-[#62727d]'
+                    ? 'bg-[var(--seg-thumb)] text-[var(--ink-primary)] shadow-xs'
+                    : 'text-[var(--ink-muted)]'
                 }`}
               >
                 月历
@@ -239,8 +242,8 @@ export function CalendarView({
                 }}
                 className={`rounded-full px-3 py-1 text-[12.5px] font-semibold transition ${
                   mode === 'art'
-                    ? 'bg-white text-[#1c2e3a] shadow-xs'
-                    : 'text-[#62727d]'
+                    ? 'bg-[var(--seg-thumb)] text-[var(--ink-primary)] shadow-xs'
+                    : 'text-[var(--ink-muted)]'
                 }`}
               >
                 单日
@@ -257,8 +260,8 @@ export function CalendarView({
               aria-label="回到今日"
               className={`flex h-[30px] w-[30px] items-center justify-center rounded-full border text-[13px] font-bold transition active:scale-90 ${
                 isSelectedToday && viewYear === todayDetail.year && viewMonth === todayDetail.month
-                  ? 'border-[#c24230]/30 bg-[#faebe7] text-[#c24230]'
-                  : 'border-[#e6e0d4] bg-white text-[#1c2e3a] shadow-xs'
+                  ? 'border-[#c24230]/30 bg-[#faebe7] text-[#c24230] dark:border-[#F0806E]/35 dark:bg-[#3D2F33] dark:text-[#F0806E]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-card)] text-[var(--ink-primary)] shadow-xs'
               }`}
             >
               今
@@ -268,23 +271,23 @@ export function CalendarView({
 
         {/* 轻量年月快速切换面板 */}
         {pickerOpen && (
-          <div className="mb-2.5 rounded-2xl border border-[#e6e0d4] bg-white p-3 shadow-md">
+          <div className="mb-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card)] p-3 shadow-[var(--shadow-float)]">
             <div className="mb-2 flex items-center justify-between">
               <button
                 type="button"
                 onClick={() => setPickerYear((y) => Math.max(1901, y - 1))}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#faf8f3] text-[#1c2e3a]"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-card-soft)] text-[var(--ink-primary)]"
                 aria-label="上一年"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <span className="text-[15px] font-bold tabular-nums text-[#1c2e3a]">
+              <span className="text-[15px] font-bold tabular-nums text-[var(--ink-primary)]">
                 {pickerYear}年
               </span>
               <button
                 type="button"
                 onClick={() => setPickerYear((y) => Math.min(2099, y + 1))}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#faf8f3] text-[#1c2e3a]"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-card-soft)] text-[var(--ink-primary)]"
                 aria-label="下一年"
               >
                 <ChevronRight className="h-4 w-4" />
@@ -303,8 +306,8 @@ export function CalendarView({
                     }}
                     className={`rounded-xl py-1.5 text-[13px] font-semibold transition ${
                       active
-                        ? 'bg-[#2a6478] text-white'
-                        : 'bg-[#faf8f3] text-[#1c2e3a] hover:bg-[#e6f0f3]'
+                        ? 'bg-[var(--accent-celadon-solid)] text-[#F2EDE3]'
+                        : 'bg-[var(--bg-card-soft)] text-[var(--ink-primary)] hover:bg-[var(--accent-celadon-soft)]'
                     }`}
                   >
                     {m}月

@@ -27,13 +27,13 @@ function buildSmoothSvgPath(pts: { x: number; y: number }[]): string {
 function foragingBadgeCls(grade: 'great' | 'good' | 'caution' | 'night'): string {
   switch (grade) {
     case 'great':
-      return 'bg-[#dceee5] text-[#26614c]';
+      return 'bg-[#dceee5] text-[#26614c] dark:bg-[var(--accent-jade-soft)] dark:text-[var(--accent-jade)]';
     case 'good':
-      return 'bg-[#e6f0f3] text-[#1e4d5e]';
+      return 'bg-[#e6f0f3] text-[#1e4d5e] dark:bg-[var(--accent-celadon-soft)] dark:text-[var(--accent-celadon-deep)]';
     case 'caution':
-      return 'bg-[#fae3dc] text-[#b53d22]';
+      return 'bg-[#fae3dc] text-[#b53d22] dark:bg-[var(--accent-terracotta-soft)] dark:text-[var(--accent-terracotta)]';
     default:
-      return 'bg-[#ece9f4] text-[#5e4d7a]';
+      return 'bg-[#ece9f4] text-[#5e4d7a] dark:bg-[var(--accent-plum-soft)] dark:text-[var(--accent-plum)]';
   }
 }
 
@@ -127,7 +127,7 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
           </div>
         </div>
 
-        <div className="inline-flex shrink-0 rounded-lg bg-[var(--bg-card-soft)] p-0.5 text-[11.5px]">
+        <div className="inline-flex shrink-0 rounded-lg bg-[var(--seg-track)] p-0.5 text-[11.5px]">
           {tide.days.map((d, idx) => (
             <button
               key={d.date}
@@ -135,7 +135,7 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
               onClick={() => setDayIdx(idx)}
               className={`rounded-md px-2 py-1 font-medium transition ${
                 idx === dayIdx
-                  ? 'bg-white text-[var(--accent-celadon)] shadow-xs'
+                  ? 'bg-[var(--seg-thumb)] text-[var(--accent-celadon)] shadow-xs'
                   : 'text-[var(--ink-secondary)]'
               }`}
             >
@@ -147,7 +147,7 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
 
       {/* 最佳赶海窗口高亮区 */}
       {fw && (
-        <div className="mt-3 rounded-2xl border border-[#d6e5e9] bg-[#eef5f7]/85 px-3 py-2.5">
+        <div className="mt-3 rounded-2xl border border-[#d6e5e9] bg-[#eef5f7]/85 px-3 py-2.5 dark:border-[var(--border-hairline)] dark:bg-[var(--bg-card-tint)]">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               {fw.grade === 'caution' ? (
@@ -174,8 +174,8 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
         <svg viewBox={`0 0 ${W} ${H}`} className="w-full overflow-visible" role="img" aria-label={`${activeDay.dayLabel}潮汐曲线`}>
           <defs>
             <linearGradient id="tideAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#2A6478" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#2A6478" stopOpacity="0.02" />
+              <stop offset="0%" stopColor="var(--accent-celadon)" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="var(--accent-celadon)" stopOpacity="0.02" />
             </linearGradient>
           </defs>
 
@@ -187,13 +187,13 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
               width={fwX2 - fwX1}
               height={plotH + 6}
               rx={6}
-              fill={fw.grade === 'caution' ? '#C86D44' : '#4E8C74'}
-              fillOpacity={0.13}
+              fill={fw.grade === 'caution' ? 'var(--accent-terracotta)' : 'var(--accent-jade)'}
+              fillOpacity={0.14}
             />
           )}
 
           {/* 底部时间基线 */}
-          <line x1={padL} y1={H - padB} x2={W - padR} y2={H - padB} stroke="#E4DDD0" strokeWidth="1" />
+          <line x1={padL} y1={H - padB} x2={W - padR} y2={H - padB} stroke="var(--chart-axis)" strokeWidth="1" />
 
           {/* 潮位曲线与海面渐变填充 */}
           {areaPath && <path d={areaPath} fill="url(#tideAreaGrad)" />}
@@ -201,7 +201,7 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
             <path
               d={linePath}
               fill="none"
-              stroke="#2A6478"
+              stroke="var(--accent-celadon)"
               strokeWidth="2.2"
               strokeLinecap="round"
             />
@@ -220,8 +220,8 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
                   cx={ex}
                   cy={ey}
                   r="3.2"
-                  fill={isLow ? '#4E8C74' : '#2A6478'}
-                  stroke="#FFFFFF"
+                  fill={isLow ? 'var(--accent-jade)' : 'var(--accent-celadon)'}
+                  stroke="var(--chart-node-core)"
                   strokeWidth="1.4"
                 />
                 <text
@@ -230,7 +230,7 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
                   textAnchor="middle"
                   fontSize="9.5"
                   fontWeight="600"
-                  fill={isLow ? '#2C6A54' : '#1E4D5E'}
+                  fill={isLow ? 'var(--accent-jade)' : 'var(--accent-celadon-deep)'}
                 >
                   {isLow ? '干' : '满'} {ext.hhmm}
                 </text>
@@ -246,11 +246,11 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
                 y1={padT - 6}
                 x2={nowX}
                 y2={H - padB}
-                stroke="#C86D44"
+                stroke="var(--accent-terracotta)"
                 strokeWidth="1.2"
                 strokeDasharray="2.5 2.5"
               />
-              <circle cx={nowX} cy={nowY} r="4.2" fill="#C86D44" stroke="#FFFFFF" strokeWidth="1.6" />
+              <circle cx={nowX} cy={nowY} r="4.2" fill="var(--accent-terracotta)" stroke="var(--chart-node-core)" strokeWidth="1.6" />
             </g>
           )}
 
@@ -262,7 +262,7 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
               y={H - 6}
               textAnchor={hr === 0 ? 'start' : hr === 24 ? 'end' : 'middle'}
               fontSize="9.5"
-              fill="#84939E"
+              fill="var(--ink-muted)"
             >
               {String(hr).padStart(2, '0')}:00
             </text>
@@ -278,8 +278,8 @@ export function CoastalTideCard({ tide }: CoastalTideCardProps) {
               key={`pill-${ext.type}-${ext.hhmm}`}
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium tabular-nums ${
                 ext.type === 'low'
-                  ? 'bg-[#e7f3ee] text-[#28634d]'
-                  : 'bg-[#e8f1f4] text-[#1e4d5e]'
+                  ? 'bg-[#e7f3ee] text-[#28634d] dark:bg-[var(--accent-jade-soft)] dark:text-[var(--accent-jade)]'
+                  : 'bg-[#e8f1f4] text-[#1e4d5e] dark:bg-[var(--accent-celadon-soft)] dark:text-[var(--accent-celadon-deep)]'
               }`}
             >
               <span>{ext.type === 'low' ? '干潮' : '满潮'}</span>

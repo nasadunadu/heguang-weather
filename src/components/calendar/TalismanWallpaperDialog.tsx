@@ -274,7 +274,7 @@ export function TalismanWallpaperDialog({
                 disabled={sharing}
                 onClick={() => void handleShare()}
                 aria-label="分享灵符给亲友"
-                className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white backdrop-blur-sm transition active:scale-90 disabled:opacity-50"
+                className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-full border border-white/20 bg-[#f6f1e6]/12 text-white backdrop-blur-sm transition active:scale-90 disabled:opacity-50"
               >
                 <Share2 className="h-5 w-5" aria-hidden="true" />
               </button>

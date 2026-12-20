@@ -1,6 +1,7 @@
 package com.mykkai.heguangweather.widget;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -25,6 +26,18 @@ public final class WidgetBitmapRenderer {
 
     private WidgetBitmapRenderer() {}
 
+    public static boolean isSystemNightMode(Context context) {
+        if (context == null || context.getResources() == null || context.getResources().getConfiguration() == null) {
+            return false;
+        }
+        int nightMask = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return nightMask == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    public static boolean shouldUseNightGlaze(Context context, boolean snapIsDarkText) {
+        return isSystemNightMode(context) && snapIsDarkText;
+    }
+
     public static Bitmap renderBackdrop(
         Context context,
         String sceneFile,
@@ -36,6 +49,9 @@ public final class WidgetBitmapRenderer {
         Bitmap out = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
 
+        boolean useNightGlaze = shouldUseNightGlaze(context, isDarkText);
+        boolean effectiveDarkText = isDarkText && !useNightGlaze;
+
         Bitmap scene = decodeSceneFromAssets(context, sceneFile, widthPx, heightPx);
 
         // 先构造圆角裁切层
@@ -46,16 +62,22 @@ public final class WidgetBitmapRenderer {
         canvas.clipPath(clipPath);
 
         // 兜底底色
-        canvas.drawColor(isDarkText ? Color.parseColor("#ECE7DB") : Color.parseColor("#182B45"));
+        canvas.drawColor(
+            effectiveDarkText
+                ? Color.parseColor("#ECE7DB")
+                : (useNightGlaze ? Color.parseColor("#101A22") : Color.parseColor("#182B45"))
+        );
 
         if (scene != null) {
             drawCenterCrop(canvas, scene, widthPx, heightPx);
             scene.recycle();
         }
 
-        // 柔和护字渐变：左侧与主体保持高文字对比度，同时完整透出东方山水意境
+        // 柔和护字渐变：系统深色下白昼卡自动罩一层暮青暗釉，保留白昼意境而不刺眼
         Paint overlay = new Paint(Paint.ANTI_ALIAS_FLAG);
-        if (isDarkText) {
+        if (useNightGlaze) {
+            overlay.setColor(Color.argb(170, 16, 26, 34));
+        } else if (effectiveDarkText) {
             overlay.setShader(
                 new LinearGradient(
                     0,
@@ -94,7 +116,11 @@ public final class WidgetBitmapRenderer {
         Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
         border.setStyle(Paint.Style.STROKE);
         border.setStrokeWidth(Math.max(1.5f, widthPx / 260f));
-        border.setColor(isDarkText ? Color.argb(90, 255, 255, 255) : Color.argb(58, 255, 255, 255));
+        border.setColor(
+            effectiveDarkText
+                ? Color.argb(90, 255, 255, 255)
+                : (useNightGlaze ? Color.argb(66, 174, 210, 224) : Color.argb(58, 255, 255, 255))
+        );
         canvas.drawRoundRect(
             new RectF(1, 1, widthPx - 1, heightPx - 1),
             radiusPx,

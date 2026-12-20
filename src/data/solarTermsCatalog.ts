@@ -27,7 +27,27 @@ export interface SolarTermSpec {
   goldBorderColor: string;
   /** 朱砂印章色 */
   sealBg: string;
+  /** 深色模式（玄砚秘色）季节配色 */
+  darkFallbackGrad: string;
+  darkInkColor: string;
+  darkAccentColor: string;
+  darkGoldBorderColor: string;
+  darkSealBg: string;
+  /** 原画自带天体：命中时节气卡头天气胶囊隐藏 WeatherIcon，只留文字（全站零双日月契约） */
+  celestial?: 'sun' | 'moon';
+  /** 画心让位：以框内锚点为原点的轻微放大，导航 / 天气胶囊不动 */
+  artFrame?: { scale: number; origin: string };
 }
+
+export const SOLAR_TERM_CELESTIAL: Readonly<Record<string, 'sun' | 'moon'>> = {
+  '16-qiufen': 'moon',
+  '22-dongzhi': 'sun',
+};
+
+export const SOLAR_TERM_ART_FRAME: Readonly<Record<string, { scale: number; origin: string }>> = {
+  '16-qiufen': { scale: 1.18, origin: '0% 20%' },
+  '22-dongzhi': { scale: 1.12, origin: '100% 25%' },
+};
 
 interface SeasonPalette {
   inkColor: string;
@@ -35,6 +55,11 @@ interface SeasonPalette {
   goldBorderColor: string;
   sealBg: string;
   fallbackGrad: string;
+  darkInkColor: string;
+  darkAccentColor: string;
+  darkGoldBorderColor: string;
+  darkSealBg: string;
+  darkFallbackGrad: string;
 }
 
 const SEASON_PALETTES: Record<SolarTermSeason, SeasonPalette> = {
@@ -44,6 +69,11 @@ const SEASON_PALETTES: Record<SolarTermSeason, SeasonPalette> = {
     goldBorderColor: 'rgba(176, 146, 86, 0.44)',
     sealBg: '#b83c2e',
     fallbackGrad: 'linear-gradient(125deg, #fbf9f2 0%, #f1f5ec 58%, #e4eee4 100%)',
+    darkInkColor: '#A2D8BA',
+    darkAccentColor: '#A2D8BA',
+    darkGoldBorderColor: 'rgba(221, 178, 97, 0.44)',
+    darkSealBg: '#B4402F',
+    darkFallbackGrad: 'linear-gradient(125deg, #101A17 0%, #14201C 58%, #182822 100%)',
   },
   summer: {
     inkColor: '#184b54',
@@ -51,6 +81,11 @@ const SEASON_PALETTES: Record<SolarTermSeason, SeasonPalette> = {
     goldBorderColor: 'rgba(170, 142, 82, 0.44)',
     sealBg: '#b83c2e',
     fallbackGrad: 'linear-gradient(125deg, #fbfaf4 0%, #eef5f2 58%, #dfece9 100%)',
+    darkInkColor: '#8DD2D6',
+    darkAccentColor: '#8DD2D6',
+    darkGoldBorderColor: 'rgba(221, 178, 97, 0.44)',
+    darkSealBg: '#B4402F',
+    darkFallbackGrad: 'linear-gradient(125deg, #10191B 0%, #142022 58%, #182729 100%)',
   },
   autumn: {
     inkColor: '#6f361e',
@@ -58,6 +93,11 @@ const SEASON_PALETTES: Record<SolarTermSeason, SeasonPalette> = {
     goldBorderColor: 'rgba(186, 138, 72, 0.48)',
     sealBg: '#b83c2e',
     fallbackGrad: 'linear-gradient(125deg, #fcf9f2 0%, #f7efe2 58%, #efe0ca 100%)',
+    darkInkColor: '#EDB878',
+    darkAccentColor: '#EDB878',
+    darkGoldBorderColor: 'rgba(221, 178, 97, 0.44)',
+    darkSealBg: '#B4402F',
+    darkFallbackGrad: 'linear-gradient(125deg, #191511 0%, #201A14 58%, #271F18 100%)',
   },
   winter: {
     inkColor: '#182f40',
@@ -65,6 +105,11 @@ const SEASON_PALETTES: Record<SolarTermSeason, SeasonPalette> = {
     goldBorderColor: 'rgba(176, 140, 82, 0.46)',
     sealBg: '#b83c2e',
     fallbackGrad: 'linear-gradient(125deg, #fcfaf5 0%, #f1f3f5 58%, #e4eaf0 100%)',
+    darkInkColor: '#D2E2EF',
+    darkAccentColor: '#D2E2EF',
+    darkGoldBorderColor: 'rgba(221, 178, 97, 0.44)',
+    darkSealBg: '#B4402F',
+    darkFallbackGrad: 'linear-gradient(125deg, #10181E 0%, #141D23 58%, #18232B 100%)',
   },
 };
 
@@ -122,6 +167,13 @@ export const SOLAR_TERMS_CATALOG: SolarTermSpec[] = RAW_SOLAR_TERMS.map((item) =
     accentColor: palette.accentColor,
     goldBorderColor: palette.goldBorderColor,
     sealBg: palette.sealBg,
+    darkFallbackGrad: palette.darkFallbackGrad,
+    darkInkColor: palette.darkInkColor,
+    darkAccentColor: palette.darkAccentColor,
+    darkGoldBorderColor: palette.darkGoldBorderColor,
+    darkSealBg: palette.darkSealBg,
+    celestial: SOLAR_TERM_CELESTIAL[item.slug],
+    artFrame: SOLAR_TERM_ART_FRAME[item.slug],
   };
 });
 

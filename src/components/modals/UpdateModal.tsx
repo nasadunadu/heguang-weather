@@ -27,7 +27,7 @@ export function UpdateModal({
       onClose={onSkip}
     >
       <div className="space-y-4 text-[13px]">
-        <div className="rounded-2xl border border-[#d6e4e8] bg-[var(--bg-card-tint)] p-3.5">
+        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-card-tint)] p-3.5">
           <div className="mb-2 flex items-center gap-1.5 font-semibold text-[var(--accent-celadon-deep)]">
             <Sparkles className="h-4 w-4 text-[var(--accent-terracotta)]" aria-hidden="true" />
             <span>v{info.latestVersion} 更新内容</span>
@@ -46,7 +46,7 @@ export function UpdateModal({
           <button
             type="button"
             onClick={onDownload}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-celadon)] px-4 py-3 text-[14px] font-semibold text-white shadow-xs transition active:scale-[0.985]"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-celadon-solid)] px-4 py-3 text-[14px] font-semibold text-[#F2EDE3] shadow-xs transition active:scale-[0.985]"
           >
             <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
             <span>立即下载更新{info.sizeLabel ? `（${info.sizeLabel}）` : ''}</span>
@@ -64,7 +64,7 @@ export function UpdateModal({
             <button
               type="button"
               onClick={onSkip}
-              className="rounded-xl border border-[var(--border-hairline)] bg-white py-2.5 text-[12.5px] font-medium text-[var(--ink-muted)] active:scale-[0.985]"
+              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card)] py-2.5 text-[12.5px] font-medium text-[var(--ink-muted)] active:scale-[0.985]"
             >
               暂不更新
             </button>

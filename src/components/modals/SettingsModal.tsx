@@ -1,7 +1,7 @@
 import { CheckCircle2, Download, Palette, RefreshCw, Smartphone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AndroidInstallGuide, PwaEnvInfo } from '../../hooks/usePwaInstall';
-import type { UserSettings } from '../../types/weather';
+import type { ResolvedTheme, ThemeMode, UserSettings } from '../../types/weather';
 import {
   APP_VERSION,
   forceRefreshWebApp,
@@ -12,6 +12,8 @@ import { ModalSheet } from '../common/ModalSheet';
 interface SettingsModalProps {
   open: boolean;
   settings: UserSettings;
+  themeMode: ThemeMode;
+  resolvedTheme: ResolvedTheme;
   pwaEnv: PwaEnvInfo;
   pwaInstalled: boolean;
   canNativeInstall: boolean;
@@ -19,6 +21,7 @@ interface SettingsModalProps {
   checkingUpdate?: boolean;
   onCheckUpdate?: () => void;
   onTriggerNativeInstall: () => Promise<'accepted' | 'dismissed' | 'unavailable'>;
+  onSelectThemeMode: (mode: ThemeMode) => void;
   onSave: (patch: Partial<UserSettings>) => void;
   onClose: () => void;
 }
@@ -26,6 +29,8 @@ interface SettingsModalProps {
 export function SettingsModal({
   open,
   settings,
+  themeMode,
+  resolvedTheme,
   pwaEnv,
   pwaInstalled,
   canNativeInstall,
@@ -33,6 +38,7 @@ export function SettingsModal({
   checkingUpdate,
   onCheckUpdate,
   onTriggerNativeInstall,
+  onSelectThemeMode,
   onSave,
   onClose,
 }: SettingsModalProps) {
@@ -59,31 +65,77 @@ export function SettingsModal({
             <Palette className="h-4 w-4 text-[var(--accent-celadon)]" aria-hidden="true" />
             <span>界面皮肤</span>
           </div>
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-xl border-2 border-[var(--accent-celadon)] bg-[#f6f3ec] p-2.5 text-center">
-              <div className="mx-auto flex h-5 w-10 overflow-hidden rounded-full border border-[#d6cec0]">
-                <span className="w-1/2 bg-[#2a6478]" />
-                <span className="w-1/2 bg-[#c86d44]" />
-              </div>
-              <div className="mt-1.5 text-[12.5px] font-semibold text-[var(--ink-primary)]">宣纸宋瓷</div>
-              <div className="text-[11px] text-[var(--accent-celadon)]">当前启用</div>
-            </div>
-            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card-soft)] p-2.5 text-center opacity-60">
-              <div className="mx-auto flex h-5 w-10 overflow-hidden rounded-full border border-slate-200">
-                <span className="w-1/2 bg-[#5b9ad5]" />
-                <span className="w-1/2 bg-[#eef4fa]" />
-              </div>
-              <div className="mt-1.5 text-[12.5px] font-medium text-[var(--ink-secondary)]">晴岚琉璃</div>
-              <div className="text-[11px] text-[var(--ink-muted)]">下期开放</div>
-            </div>
-            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card-soft)] p-2.5 text-center opacity-60">
-              <div className="mx-auto flex h-5 w-10 overflow-hidden rounded-full border border-slate-700">
-                <span className="w-1/2 bg-[#16222c]" />
-                <span className="w-1/2 bg-[#6ea9b4]" />
-              </div>
-              <div className="mt-1.5 text-[12.5px] font-medium text-[var(--ink-secondary)]">暗夜墨韵</div>
-              <div className="text-[11px] text-[var(--ink-muted)]">下期开放</div>
-            </div>
+          <div
+            role="radiogroup"
+            aria-label="界面皮肤"
+            className="grid grid-cols-3 gap-2.5"
+          >
+            {(
+              [
+                {
+                  mode: 'system' as const,
+                  title: '跟随系统',
+                  sub:
+                    themeMode === 'system'
+                      ? resolvedTheme === 'dark'
+                        ? '当前 · 玄砚'
+                        : '当前 · 宣纸'
+                      : '随系统昼夜',
+                  left: '#F5F2EB',
+                  right: '#0E1419',
+                },
+                {
+                  mode: 'light' as const,
+                  title: '宣纸宋瓷',
+                  sub: themeMode === 'light' ? '当前启用' : '浅色',
+                  left: '#2A6478',
+                  right: '#C86D44',
+                },
+                {
+                  mode: 'dark' as const,
+                  title: '玄砚秘色',
+                  sub: themeMode === 'dark' ? '当前启用' : '深色',
+                  left: '#0E1419',
+                  right: '#76B8C7',
+                },
+              ]
+            ).map((opt) => {
+              const active = themeMode === opt.mode;
+              return (
+                <button
+                  key={opt.mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-theme-option={opt.mode}
+                  onClick={() => onSelectThemeMode(opt.mode)}
+                  className={`rounded-xl p-2.5 text-center transition active:scale-[0.98] ${
+                    active
+                      ? 'border-2 border-[var(--accent-celadon)] bg-[var(--bg-card-tint)]'
+                      : 'paper-card-soft border border-[var(--border-strong)]'
+                  }`}
+                >
+                  <div className="mx-auto flex h-5 w-10 overflow-hidden rounded-full border border-[var(--border-strong)]">
+                    <span className="w-1/2" style={{ backgroundColor: opt.left }} />
+                    <span className="w-1/2" style={{ backgroundColor: opt.right }} />
+                  </div>
+                  <div
+                    className={`mt-1.5 text-[12.5px] ${
+                      active ? 'font-semibold text-[var(--ink-primary)]' : 'font-medium text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    {opt.title}
+                  </div>
+                  <div
+                    className={`text-[11px] ${
+                      active ? 'text-[var(--accent-celadon)]' : 'text-[var(--ink-muted)]'
+                    }`}
+                  >
+                    {opt.sub}
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-[var(--bg-card-soft)] px-3.5 py-2.5">
@@ -125,7 +177,7 @@ export function SettingsModal({
                   type="button"
                   onClick={onCheckUpdate}
                   disabled={checkingUpdate}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#cde0e6] bg-[var(--bg-card-tint)] px-4 py-2.5 text-[13px] font-semibold text-[var(--accent-celadon-deep)] transition active:scale-[0.985] disabled:opacity-60"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card-tint)] px-4 py-2.5 text-[13px] font-semibold text-[var(--accent-celadon-deep)] transition active:scale-[0.985] disabled:opacity-60"
                 >
                   <RefreshCw className={`h-4 w-4 ${checkingUpdate ? 'animate-spin' : ''}`} aria-hidden="true" />
                   <span>{checkingUpdate ? '正在检查新版本…' : '检查新版本'}</span>
@@ -141,7 +193,7 @@ export function SettingsModal({
                 type="button"
                 onClick={handleWebForceRefresh}
                 disabled={refreshingWeb}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#cde0e6] bg-[var(--bg-card-tint)] px-4 py-2.5 text-[13px] font-semibold text-[var(--accent-celadon-deep)] transition active:scale-[0.985] disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-card-tint)] px-4 py-2.5 text-[13px] font-semibold text-[var(--accent-celadon-deep)] transition active:scale-[0.985] disabled:opacity-60"
               >
                 <RefreshCw className={`h-4 w-4 ${refreshingWeb ? 'animate-spin' : ''}`} aria-hidden="true" />
                 <span>{refreshingWeb ? '正在拉取最新缓存…' : '检查更新并刷新缓存'}</span>
@@ -157,7 +209,7 @@ export function SettingsModal({
                   <button
                     type="button"
                     onClick={() => void onTriggerNativeInstall()}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-celadon)] px-4 py-2.5 text-[13.5px] font-semibold text-white shadow-xs transition active:scale-[0.985]"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-celadon-solid)] px-4 py-2.5 text-[13.5px] font-semibold text-[#F2EDE3] shadow-xs transition active:scale-[0.985]"
                   >
                     <Download className="h-4 w-4" aria-hidden="true" />
                     <span>一键安装「和光天气」到桌面</span>

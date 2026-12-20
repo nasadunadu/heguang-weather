@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, Compass } from 'lucide-react';
 import { useState } from 'react';
 import type { AlmanacDayDetail } from '../../services/calendarEngine';
-import type { DailyForecast } from '../../types/weather';
+import type { DailyForecast, ResolvedTheme } from '../../types/weather';
 import { SolarTermHeroHeader } from './SolarTermHeroHeader';
 
 interface AlmanacDetailCardProps {
@@ -9,6 +9,7 @@ interface AlmanacDetailCardProps {
   dayWeather?: DailyForecast | null;
   cityName?: string;
   isToday?: boolean;
+  resolvedTheme?: ResolvedTheme;
   /** 单日模式显示左右翻日按钮；单日与月历均呈现统一 178px 等高头部 */
   showSceneHeader?: boolean;
   onPrevDay?: () => void;
@@ -43,12 +44,14 @@ export function AlmanacDetailCard({
   detail,
   dayWeather,
   isToday = false,
+  resolvedTheme = 'light',
   showSceneHeader = false,
   onPrevDay,
   onNextDay,
   defaultExpandShichen = false,
 }: AlmanacDetailCardProps) {
   const [showMore, setShowMore] = useState(defaultExpandShichen);
+  const isDark = resolvedTheme === 'dark';
   const solarTerm = detail.solarTerm;
   const isHuangDao = detail.tianShenType === '黄道';
   const nowShichenIdx = isToday ? getCurrentShichenIdx() : -1;
@@ -63,7 +66,7 @@ export function AlmanacDetailCard({
   return (
     <section
       data-almanac-card="true"
-      className="overflow-hidden rounded-[20px] border border-[#e6e0d4] bg-white shadow-[0_6px_20px_-12px_rgba(28,46,58,0.11)]"
+      className="paper-card overflow-hidden rounded-[20px]"
     >
       {/* 1. 统一 178px 恒定等高头部（节气正日华彩宋画海报 ↔ 普通日素雅宣纸，0px 跳动） */}
       <SolarTermHeroHeader
@@ -71,6 +74,7 @@ export function AlmanacDetailCard({
         solarTerm={solarTerm}
         dayWeather={dayWeather}
         isToday={isToday}
+        resolvedTheme={resolvedTheme}
         onPrevDay={showSceneHeader ? onPrevDay : undefined}
         onNextDay={showSceneHeader ? onNextDay : undefined}
       />
@@ -83,8 +87,8 @@ export function AlmanacDetailCard({
             <span
               className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 font-semibold ${
                 isHuangDao
-                  ? 'bg-[#e6f3ee] text-[#1f6b50]'
-                  : 'bg-[#f2efe8] text-[#6d6a62]'
+                  ? 'bg-[#e6f3ee] text-[#1f6b50] dark:bg-[var(--accent-jade-soft)] dark:text-[var(--accent-jade)]'
+                  : 'bg-[#f2efe8] text-[#6d6a62] dark:bg-[var(--bg-card-soft)] dark:text-[var(--ink-muted)]'
               }`}
             >
               {detail.tianShenType} · {detail.tianShen}
@@ -92,7 +96,7 @@ export function AlmanacDetailCard({
             </span>
           )}
           {detail.chongSha && (
-            <span className="shrink-0 rounded-md bg-[#faf6ee] px-2 py-0.5 font-medium text-[#7b6240]">
+            <span className="shrink-0 rounded-md bg-[#faf6ee] px-2 py-0.5 font-medium text-[#7b6240] dark:bg-[var(--accent-ochre-soft)] dark:text-[var(--accent-ochre)]">
               {detail.chongSha}
             </span>
           )}
@@ -100,38 +104,38 @@ export function AlmanacDetailCard({
             <span
               className="shrink-0 rounded-md border px-2 py-0.5 font-semibold"
               style={{
-                backgroundColor: '#faf6ed',
-                borderColor: solarTerm.goldBorderColor,
-                color: solarTerm.accentColor,
+                backgroundColor: isDark ? '#10181E' : '#faf6ed',
+                borderColor: isDark ? solarTerm.darkGoldBorderColor : solarTerm.goldBorderColor,
+                color: isDark ? solarTerm.darkAccentColor : solarTerm.accentColor,
               }}
             >
               {solarTerm.alias}
             </span>
           ) : (
             detail.wuHou && (
-              <span className="truncate rounded-md bg-[#f5f3ed] px-2 py-0.5 text-[#667580]">
+              <span className="truncate rounded-md bg-[var(--bg-card-soft)] px-2 py-0.5 text-[var(--ink-secondary)]">
                 {detail.wuHou}
               </span>
             )
           )}
           {solarTerm && detail.holiday && (
-            <span className="shrink-0 rounded-md bg-[#faebe7] px-2 py-0.5 font-semibold text-[#c24230]">
+            <span className="shrink-0 rounded-md bg-[#faebe7] px-2 py-0.5 font-semibold text-[#c24230] dark:bg-[#3D2F33] dark:text-[#F0806E]">
               {detail.holiday.name}
             </span>
           )}
         </div>
 
-        {/* 3. 宜 / 忌（折叠态严格锁死 宜=44px(2行) + 忌=24px(1行)，零塌陷零撑高；展开后显示全量） */}
-        <div className="mt-2.5 divide-y divide-[#f0ebe1] rounded-xl border border-[#efe9dc] bg-[#fcfaf5] px-3 py-1.5">
+        {/* 3. 宜 / 忌（深色走 E-1 砚池内凹沉槽 + 亮底深字圆章） */}
+        <div className="paper-card-soft mt-2.5 divide-y divide-[var(--border-hairline)] rounded-xl px-3 py-1.5">
           <div
             className={`flex gap-2 py-1 ${
               showMore ? 'items-start' : 'h-[48px] items-center overflow-hidden'
             }`}
           >
-            <span className="inline-flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full bg-[#1f6e53] text-[11px] font-bold text-white">
+            <span className="inline-flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full bg-[#1f6e53] text-[11px] font-bold text-white dark:bg-[var(--yi-stamp)] dark:text-[#0F1A15]">
               宜
             </span>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-[1.45] font-medium text-[#1c2e3a]">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-[1.45] font-medium text-[var(--ink-primary)]">
               {visibleYi.map((item) => (
                 <span key={item} className="whitespace-nowrap">
                   {item}
@@ -141,7 +145,7 @@ export function AlmanacDetailCard({
                 <button
                   type="button"
                   onClick={() => setShowMore(true)}
-                  className="shrink-0 rounded-full bg-[#e6f2ed] px-2 py-[1px] text-[11px] font-semibold text-[#1f6e53]"
+                  className="shrink-0 rounded-full bg-[#e6f2ed] px-2 py-[1px] text-[11px] font-semibold text-[#1f6e53] dark:bg-[var(--accent-jade-soft)] dark:text-[var(--accent-jade)]"
                 >
                   +{hiddenYiCount}项
                 </button>
@@ -154,11 +158,11 @@ export function AlmanacDetailCard({
               showMore ? 'items-start' : 'h-[28px] items-center overflow-hidden'
             }`}
           >
-            <span className="inline-flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full bg-[#b83a2c] text-[11px] font-bold text-white">
+            <span className="inline-flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full bg-[#b83a2c] text-[11px] font-bold text-white dark:bg-[var(--ji-stamp)] dark:text-[#1A0F0D]">
               忌
             </span>
             <div
-              className={`flex min-w-0 flex-1 items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-[1.45] text-[#5c6d78] ${
+              className={`flex min-w-0 flex-1 items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-[1.45] text-[var(--ink-secondary)] ${
                 showMore ? 'flex-wrap' : 'flex-nowrap overflow-hidden whitespace-nowrap'
               }`}
             >
@@ -171,7 +175,7 @@ export function AlmanacDetailCard({
                 <button
                   type="button"
                   onClick={() => setShowMore(true)}
-                  className="shrink-0 rounded-full bg-[#f5e9e7] px-2 py-[1px] text-[11px] font-semibold text-[#b83a2c]"
+                  className="shrink-0 rounded-full bg-[#f5e9e7] px-2 py-[1px] text-[11px] font-semibold text-[#b83a2c] dark:bg-[#3D2F33] dark:text-[#F0806E]"
                 >
                   +{hiddenJiCount}项
                 </button>
@@ -180,44 +184,44 @@ export function AlmanacDetailCard({
           </div>
         </div>
 
-        {/* 4. 四列对称吉神方位栏（严格锁高 h-[54px]） */}
-        <div className="mt-2.5 grid h-[54px] grid-cols-4 items-center divide-x divide-[#ebe5d9] rounded-xl bg-[#f8f5ed] text-center">
+        {/* 4. 四列对称吉神方位栏（深色走 E-1 砚池，严格锁高 h-[54px]） */}
+        <div className="paper-card-soft mt-2.5 grid h-[54px] grid-cols-4 items-center divide-x divide-[var(--border-hairline)] rounded-xl text-center">
           <div className="px-1">
-            <div className="text-[11px] leading-tight text-[#788690]">建除</div>
-            <div className="mt-0.5 text-[14px] leading-tight font-bold text-[#1c2e3a]">
+            <div className="text-[11px] leading-tight text-[var(--ink-muted)]">建除</div>
+            <div className="mt-0.5 text-[14px] leading-tight font-bold text-[var(--ink-primary)]">
               {detail.zhiXing}日
             </div>
           </div>
           <div className="px-1">
-            <div className="text-[11px] leading-tight text-[#788690]">财神</div>
-            <div className="mt-0.5 inline-flex items-center justify-center gap-0.5 text-[14px] leading-tight font-bold text-[#b87f24]">
+            <div className="text-[11px] leading-tight text-[var(--ink-muted)]">财神</div>
+            <div className="mt-0.5 inline-flex items-center justify-center gap-0.5 text-[14px] leading-tight font-bold text-[var(--accent-ochre)]">
               <Compass className="h-3 w-3 shrink-0" aria-hidden="true" />
               <span>{detail.caiShen}</span>
             </div>
           </div>
           <div className="px-1">
-            <div className="text-[11px] leading-tight text-[#788690]">喜神</div>
-            <div className="mt-0.5 text-[14px] leading-tight font-bold text-[#2a6478]">
+            <div className="text-[11px] leading-tight text-[var(--ink-muted)]">喜神</div>
+            <div className="mt-0.5 text-[14px] leading-tight font-bold text-[var(--accent-celadon)]">
               {detail.xiShen}
             </div>
           </div>
           <div className="px-1">
-            <div className="text-[11px] leading-tight text-[#788690]">福神</div>
-            <div className="mt-0.5 text-[14px] leading-tight font-bold text-[#2a6478]">
+            <div className="text-[11px] leading-tight text-[var(--ink-muted)]">福神</div>
+            <div className="mt-0.5 text-[14px] leading-tight font-bold text-[var(--accent-celadon)]">
               {detail.fuShen}
             </div>
           </div>
         </div>
 
         {/* 5. 可展开：全部宜忌 + 十二时辰吉凶 + 胎神占方 + 二十八星宿 + 彭祖百忌（折叠态严格单行 h-[28px] 锁高） */}
-        <div className="mt-2 border-t border-[#efeae0] pt-1.5">
+        <div className="mt-2 border-t border-[var(--border-hairline)] pt-1.5">
           <button
             type="button"
             onClick={() => setShowMore((v) => !v)}
-            className="flex h-[28px] w-full items-center justify-between gap-2 whitespace-nowrap text-[12px] font-medium text-[#50626e] active:opacity-70"
+            className="flex h-[28px] w-full items-center justify-between gap-2 whitespace-nowrap text-[12px] font-medium text-[var(--ink-secondary)] active:opacity-70"
           >
             <span className="truncate text-left leading-none">十二时辰吉凶 · 胎神 · 彭祖百忌</span>
-            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#eef5f7] px-2 py-0.5 text-[11px] font-semibold text-[#2a6478]">
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--accent-celadon-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-celadon)]">
               <span>{showMore ? '收起' : '展开'}</span>
               {showMore ? (
                 <ChevronUp className="h-3 w-3" aria-hidden="true" />
@@ -238,9 +242,9 @@ export function AlmanacDetailCard({
                       key={sc.zhi}
                       className={`rounded-lg px-1 py-1 text-center ${
                         good
-                          ? 'bg-[#e4f1ec]/85 text-[#1f5c47]'
-                          : 'bg-[#f4f1ea] text-[#74828c]'
-                      } ${isNow ? 'ring-1.5 ring-[#c24230]' : ''}`}
+                          ? 'bg-[#e4f1ec]/85 text-[#1f5c47] dark:bg-[var(--accent-jade-soft)] dark:text-[var(--accent-jade)]'
+                          : 'bg-[var(--bg-card-soft)] text-[var(--ink-muted)]'
+                      } ${isNow ? 'ring-1.5 ring-[var(--term-today-red)]' : ''}`}
                     >
                       <div className="text-[12px] font-bold">
                         {sc.zhi}
@@ -253,23 +257,23 @@ export function AlmanacDetailCard({
               </div>
 
               {(detail.taiShen || detail.xingXiu || detail.pengZu) && (
-                <div className="space-y-1 rounded-xl bg-[#faf8f3] px-2.5 py-2 text-[11.5px] leading-relaxed text-[#52636e]">
+                <div className="paper-card-soft space-y-1 rounded-xl px-2.5 py-2 text-[11.5px] leading-relaxed text-[var(--ink-secondary)]">
                   {detail.taiShen && (
                     <div className="flex gap-2">
-                      <span className="shrink-0 font-semibold text-[#7d6948]">胎神占方</span>
-                      <span className="text-[#1c2e3a]">{detail.taiShen}</span>
+                      <span className="shrink-0 font-semibold text-[var(--accent-ochre)]">胎神占方</span>
+                      <span className="text-[var(--ink-primary)]">{detail.taiShen}</span>
                     </div>
                   )}
                   {detail.xingXiu && (
                     <div className="flex gap-2">
-                      <span className="shrink-0 font-semibold text-[#7d6948]">二十八宿</span>
-                      <span className="text-[#1c2e3a]">{detail.xingXiu}</span>
+                      <span className="shrink-0 font-semibold text-[var(--accent-ochre)]">二十八宿</span>
+                      <span className="text-[var(--ink-primary)]">{detail.xingXiu}</span>
                     </div>
                   )}
                   {detail.pengZu && (
                     <div className="flex gap-2">
-                      <span className="shrink-0 font-semibold text-[#7d6948]">彭祖百忌</span>
-                      <span className="text-[#1c2e3a]">{detail.pengZu}</span>
+                      <span className="shrink-0 font-semibold text-[var(--accent-ochre)]">彭祖百忌</span>
+                      <span className="text-[var(--ink-primary)]">{detail.pengZu}</span>
                     </div>
                   )}
                 </div>

@@ -32,7 +32,7 @@
 | **去年历史同期** `historicalApi.ts` | `localStorage` 直存；`hgtc_hist_v1_${lat}_${lon}_${startHist}_${endHist}` | **7d** 长效缓存（Open-Meteo ERA5 历史再分析） | Key 自带起止日期区间，跨自然日窗口滑动自动换键 |
 | **PWA 静态应用壳** `public/sw.js` | Cache Storage `CACHE_NAME = 'hgtc-shell-v58'`（仅同源 GET 静态资源） | `/api/*`、`*/version.json` 与跨域请求直连网络永不缓存；HTML 导航 `Network-First`（`no-store`），带 hash 资源 `Cache-First` | `activate` 钩子自动清理全部非当前 `CACHE_NAME` 历史缓存桶 |
 | **关注城市与主城** `cityStorage.ts`、`useAppState.ts` | 双写 `localStorage`（`hgtc_cities_v1` / `hgtc_active_city_v1`）+ IndexedDB（`hgtc_weather_db/kv`） | 永久留存；兼容旧 `wgfy_*` 键读取；`?cities=` 分享链接导入时即时覆写 | 无自然日过期；分享导出 `buildShareCitiesUrl` 过滤定位城并最多取前 **10** 座 |
-| **偏好、安全区与跳过版本** `useAppState.ts`、`main.tsx`、`nativeBridge.ts` | `localStorage` `hgtc_settings_v1`、`hgtc_android_insets_v1`、`hgtc_skipped_update_code_v1` | 永久留存；安卓物理安全区在 `createRoot` 前同步注入 CSS 变量防冷启顶底栏跳动 | OTA 仅在远端 `latestCode !== skippedCode` 时自动弹窗 |
+| **偏好、安全区与跳过版本** `useAppState.ts`、`main.tsx`、`nativeBridge.ts`、`public/theme-init.js` | `localStorage` `hgtc_settings_v1`、`hgtc_android_insets_v1`、`hgtc_skipped_update_code_v1`、`hgtc_last_top_color_dark`、`hgtc_last_top_color_light`、`hgtc_last_scene`、`hgtc_theme_hint_seen` | 永久留存；`public/theme-init.js` 外链同步脚本（合规 `script-src 'self'` CSP，入 SW `PRECACHE_URLS`）在首帧样式前裁决 `themeMode`（`'system'\|'light'\|'dark'`，老用户无该字段自动落 `'system'` 并保留 `theme: 'xuanzhi'`）与分主题顶色实现 Zero-FOUC；安卓物理安全区在 `createRoot` 前同步注入 CSS 变量 | OTA 仅在远端 `latestCode !== skippedCode` 时自动弹窗；老用户首次因跟随系统进入深色时仅弹一次 Toast 并记录 `hgtc_theme_hint_seen` |
 | **宋韵灵符祈福打卡** `useBlessingCheckIn.ts` | `localStorage` `hgtc_blessing_records_v1` | 永久持久化 | 按本地自然日键幂等落印（`markBlessed` 同日重播不覆写原记录，连签 `computeStreak` 上溯上限 **3660** 天） |
 | **前端埋点去重锚** `analytics.ts` | `localStorage` `hgtc_dau_day_v1`、`hgtc_open_ts_v1`、`hgtc_pwa_installed_v1` | 会话打开间隔 `OPEN_SESSION_GAP_MS` **30min**；安装态单设备仅报 1 次 | `app_dau` 按 `getBjDayKey` 跨北京时间自然日分界每日首访上报 1 次 |
 
@@ -110,6 +110,7 @@
 | **Inv-6** | `useAppState.ts` `fetchCityBundle`；`qweatherApi.ts`；`regeo-proxy.mjs` `allowSoftFresh` | **手刷全链路穿透**：手刷（`manual=true`）必须抢占同城非手动单飞、递增序号防旧包回盖、跳过前端缓存并带 `fresh=1`；服务端在 `normal` 与 `guarded`（彩云接力）态按 `30s/2min/5min` 最短冷却地板触发软冷穿透，`throttle` 态维持关闭保护和风余量 |
 | **Inv-7** | `regeo-proxy.mjs` `loadQwCacheSnapshotSync`；`scripts/check-version-sync.mjs`；`public/sw.js` | **网格快照与六端版本强锁**：快照恢复必验 `gridDegs`（失配整表丢弃）；`package.json`/`sw.js`/`iosViewport.ts`/`nativeBridge.ts`/`build.gradle`/`version.json` 六端版本强一致，且 `/api/*` 与 `version.json` 禁入 SW 缓存 |
 | **Inv-8** | `regeo-proxy.mjs` `parseQwAlertResponse`、`filterActiveAlerts`、`archiveDaySummarySync`；`WeatherAlertBanner.tsx` | **失效预警零残留、零负缓存与跨日幂等记账**：预警失败严禁写 `[]` 负缓存，双端按 `expireTime` 实时剔除已解除预警；跨自然日清零前必经 `archiveDaySummarySync` 幂等落盘 `api_day_summary` |
+| **Inv-9** | `atmosphere.ts` `SCENE_CELESTIAL` / `resolveEmblemDescriptor` / `resolveHeroSurface`；`solarTermsCatalog.ts` `SOLAR_TERM_CELESTIAL`；`themeState.ts` | **双主题光学契约与零双日月硬守卫**：`resolveAtmosphere` 保持原签名与 `isDarkText` 不变以守护 Android 小组件契约；原画含日月场景（`night-01/03`、`sunny-01/08`）与秋分/冬至节气画头强锁 `celestialSuppressed` 杜绝双日月同屏；`night-01/03` 双主题统一下移 `60px` 配 17 段羽化补色；`data-theme="xuanmi"` 启用玄砚秘色令牌、`HeguangSystemBars` 原生底栏反色及系统深色下白昼桌面小组件暮青暗釉罩（`argb(170,16,26,34)`） |
 
 ### 六维破坏性推演暂缓备查项（空哥明确暂不动，留存供后续按需排期）
 
@@ -130,7 +131,7 @@
 | **Android 原生壳与 OTA** | `android/`、`capacitor.config.ts`、`src/services/nativeBridge.ts`、`UpdateModal.tsx`、`deploy/download-page/` | 独立 `git worktree` 开发；日常先 ADB 覆盖安装真机验收，仅明确发布云端时升版本号与 `version.json` |
 | **代理实例隔离环境变量** | `PORT`（`1~65535`，默认 `3891`）、`HOST`、`STATS_DIR`、`FEISHU_ALERT_FILE`、`CAIYUN_SECRET_FILE` | 本地实跑验收必须分配空闲高端口并将 `STATS_DIR` / 秘钥文件路径指入 `os.tmpdir()`，严禁污染 `3891` 与仓库目录 |
 | **上游与安全环境变量** | `QWEATHER_KEY/HOST`、`QW_DAILY_THROTTLE_LIMIT/HARD_LIMIT`、`AMAP_KEY`、`TENCENT_MAP_KEY`、`ENFORCE_SAME_ORIGIN` | 密钥只放服务器 `600` 权限私有 env 文件，由 `npm run check:secrets` 门禁强扫，严禁入库或打入前端 bundle |
-| **一键全链路验收门禁** | `package.json` → `npm run verify:runtime`（`scripts/verify-runtime.mjs`） | 串联 Stage 1 `verify:release`（版本同步+类型+构建+单测+语法+秘钥扫描）与 Stage 2 隔离代理 L5 真实 HTTP 契约探针 |
+| **一键全链路验收门禁** | `package.json` → `npm run verify:runtime`、`npm run verify:dark-e2e`、`npm run verify:android` | `verify:runtime` 串联 `verify:release`（含 `theme-init.js`/CSP/SW 产物校验与 57 项单测）及隔离代理 L5 探针；`verify:dark-e2e` 驱动无头 Chrome 实测 E1–E6（Zero-FOUC、旧用户迁移、动态深浅翻转、三宫格切换、全站零纯白漏网块与零双日月）；`verify:android` 编译并打包 Debug APK 校验原生插件与小组件 |
 
 ### 6.2 同源后端 HTTP 路由契约速查（`server/regeo-proxy.mjs`）
 

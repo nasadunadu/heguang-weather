@@ -149,7 +149,7 @@ const NO2_BPS: [number, number, number, number][] = [
 export function computeCnAqi(pm25: number, pm10: number, o3: number, no2: number): {
   cnAqi: number;
   level: '优' | '良' | '轻度' | '中度' | '重度' | '严重';
-  colorKey: 'jade' | 'ochre' | 'amber' | 'rose';
+  colorKey: 'jade' | 'ochre' | 'amber' | 'rose' | 'purple' | 'maroon';
   desc: string;
 } {
   const cnAqi = Math.max(
@@ -162,16 +162,21 @@ export function computeCnAqi(pm25: number, pm10: number, o3: number, no2: number
   if (cnAqi <= 50) return { cnAqi, level: '优', colorKey: 'jade', desc: '空气清润，适宜开窗与户外漫步' };
   if (cnAqi <= 100) return { cnAqi, level: '良', colorKey: 'ochre', desc: '空气质量良好，正常户外活动' };
   if (cnAqi <= 150) return { cnAqi, level: '轻度', colorKey: 'amber', desc: '轻度污染，敏感人群减少长时间外出' };
-  if (cnAqi <= 200) return { cnAqi, level: '中度', colorKey: 'amber', desc: '中度污染，建议佩戴防护口罩' };
-  if (cnAqi <= 300) return { cnAqi, level: '重度', colorKey: 'rose', desc: '重度污染，尽量减少室外停留' };
-  return { cnAqi, level: '严重', colorKey: 'rose', desc: '严重污染，建议留在室内并开启净化' };
+  if (cnAqi <= 200) return { cnAqi, level: '中度', colorKey: 'rose', desc: '中度污染，建议佩戴防护口罩' };
+  if (cnAqi <= 300) return { cnAqi, level: '重度', colorKey: 'purple', desc: '重度污染，尽量减少室外停留' };
+  return { cnAqi, level: '严重', colorKey: 'maroon', desc: '严重污染，建议留在室内并开启净化' };
 }
 
-export function aqiTagFromValue(aqi: number): { label: string; colorKey: 'jade' | 'ochre' | 'amber' | 'rose' } {
+export function aqiTagFromValue(aqi: number): {
+  label: string;
+  colorKey: 'jade' | 'ochre' | 'amber' | 'rose' | 'purple' | 'maroon';
+} {
   if (aqi <= 50) return { label: '优', colorKey: 'jade' };
   if (aqi <= 100) return { label: '良', colorKey: 'ochre' };
   if (aqi <= 150) return { label: '轻度', colorKey: 'amber' };
-  return { label: '污染', colorKey: 'rose' };
+  if (aqi <= 200) return { label: '中度', colorKey: 'rose' };
+  if (aqi <= 300) return { label: '重度', colorKey: 'purple' };
+  return { label: '严重', colorKey: 'maroon' };
 }
 
 export function clamp(v: number, min: number, max: number): number {

@@ -129,10 +129,10 @@ export function WeatherChangeBanner({
                     i === idx % displayList.length
                       ? isDarkText
                         ? 'bg-[#245B7A] opacity-100'
-                        : 'bg-white opacity-100'
+                        : 'bg-[#F8F6F1] opacity-100'
                       : isDarkText
                         ? 'bg-[#245B7A] opacity-30'
-                        : 'bg-white opacity-30'
+                        : 'bg-[#F8F6F1] opacity-30'
                   }`}
                 />
               ))}

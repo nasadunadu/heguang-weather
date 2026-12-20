@@ -129,7 +129,7 @@ export function SunGlowBanner({
               onClick={onDismiss}
               aria-label="关闭晚霞提醒"
               className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition ${
-                isDarkText ? 'text-[#9B5E3F] hover:bg-black/5' : 'text-white/65 hover:bg-white/15'
+                isDarkText ? 'text-[#9B5E3F] hover:bg-black/5' : 'text-[#FFF4EE]/65 hover:bg-[#FFF4EE]/15'
               }`}
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />

@@ -84,9 +84,18 @@ public final class WidgetUpdater {
             radiusPx
         );
 
-        int primaryInk = snap.isDarkText ? Color.parseColor("#162733") : Color.parseColor("#FFFFFF");
-        int secondaryInk = snap.isDarkText ? Color.parseColor("#354C5B") : Color.parseColor("#E3EEF7");
-        int mutedInk = snap.isDarkText ? Color.parseColor("#4B6170") : Color.parseColor("#C2D5E6");
+        boolean useNightGlaze = WidgetBitmapRenderer.shouldUseNightGlaze(context, snap.isDarkText);
+        boolean effectiveDarkText = snap.isDarkText && !useNightGlaze;
+
+        int primaryInk = useNightGlaze
+            ? Color.parseColor("#EAE5DA")
+            : (effectiveDarkText ? Color.parseColor("#162733") : Color.parseColor("#FFFFFF"));
+        int secondaryInk = useNightGlaze
+            ? Color.parseColor("#C4D4DF")
+            : (effectiveDarkText ? Color.parseColor("#354C5B") : Color.parseColor("#E3EEF7"));
+        int mutedInk = useNightGlaze
+            ? Color.parseColor("#9CB2C0")
+            : (effectiveDarkText ? Color.parseColor("#4B6170") : Color.parseColor("#C2D5E6"));
 
         String timeStamp = formatTime(snap.updatedAt);
 
@@ -138,7 +147,7 @@ public final class WidgetUpdater {
                         h.code,
                         h.wxKey,
                         h.isDay,
-                        !snap.isDarkText,
+                        !effectiveDarkText,
                         iconSizePx
                     );
                     rv.setImageViewBitmap(HOUR_ICON_IDS[i], iconBmp);
@@ -176,16 +185,23 @@ public final class WidgetUpdater {
             340,
             radiusPx
         );
+        boolean useNightGlaze = WidgetBitmapRenderer.shouldUseNightGlaze(context, snap.isDarkText);
+        boolean effectiveDarkText = snap.isDarkText && !useNightGlaze;
+
         Bitmap mainIcon = WidgetBitmapRenderer.renderWeatherIcon(
             snap.code,
             snap.wxKey,
             snap.isDay,
-            !snap.isDarkText,
+            !effectiveDarkText,
             Math.round(38 * density)
         );
 
-        int primaryInk = snap.isDarkText ? Color.parseColor("#162733") : Color.parseColor("#FFFFFF");
-        int secondaryInk = snap.isDarkText ? Color.parseColor("#354C5B") : Color.parseColor("#E3EEF7");
+        int primaryInk = useNightGlaze
+            ? Color.parseColor("#EAE5DA")
+            : (effectiveDarkText ? Color.parseColor("#162733") : Color.parseColor("#FFFFFF"));
+        int secondaryInk = useNightGlaze
+            ? Color.parseColor("#C4D4DF")
+            : (effectiveDarkText ? Color.parseColor("#354C5B") : Color.parseColor("#E3EEF7"));
 
         for (int widgetId : appWidgetIds) {
             RemoteViews rv = new RemoteViews(context.getPackageName(), R.layout.widget_heguang_2x2);

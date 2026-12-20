@@ -57,8 +57,8 @@ export function SunArcCard({ today, current, sunGlow, timezone, onGoScenic }: Su
                 <stop offset="100%" stopColor="#C86D44" />
               </linearGradient>
             </defs>
-            <line x1="20" y1={cy} x2="200" y2={cy} stroke="#E4DDD0" strokeWidth="1" strokeDasharray="3 3" />
-            <path d={arcBg} fill="none" stroke="#E5DEC9" strokeWidth="2" strokeDasharray="4 4" />
+            <line x1="20" y1={cy} x2="200" y2={cy} stroke="var(--chart-axis)" strokeWidth="1" strokeDasharray="3 3" />
+            <path d={arcBg} fill="none" stroke="var(--chart-axis)" strokeWidth="2" strokeDasharray="4 4" />
             {progress > 0 && (
               <motion.path
                 initial={{ pathLength: 0 }}
@@ -86,8 +86,9 @@ export function SunArcCard({ today, current, sunGlow, timezone, onGoScenic }: Su
               cy={sunY}
               r="4.5"
               fill={isSunUp ? '#E69D45' : '#8BA4B4'}
-              stroke="#FFFFFF"
+              stroke="var(--chart-node-core)"
               strokeWidth="1.6"
+              style={isSunUp ? { filter: 'drop-shadow(0 0 6px rgba(228,169,91,0.55))' } : undefined}
             />
           </svg>
 
@@ -111,7 +112,7 @@ export function SunArcCard({ today, current, sunGlow, timezone, onGoScenic }: Su
           </div>
 
           <div className="my-1.5 flex items-center gap-2.5">
-            <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#d8e3e6] bg-[var(--bg-card-tint)]">
+            <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-card-tint)]">
               <span className="absolute top-0.5 text-[10px] font-semibold text-[var(--ink-muted)]">北</span>
               <motion.div
                 animate={{ rotate: current.windDir }}
@@ -120,9 +121,9 @@ export function SunArcCard({ today, current, sunGlow, timezone, onGoScenic }: Su
                 aria-hidden="true"
               >
                 <svg width="19" height="19" viewBox="0 0 20 20">
-                  <polygon points="10,2 13,11 10,9.2 7,11" fill="#C86D44" />
-                  <polygon points="10,18 12.2,11 10,12.2 7.8,11" fill="#2A6478" fillOpacity="0.65" />
-                  <circle cx="10" cy="10" r="1.6" fill="#FFFFFF" stroke="#1C2E3A" strokeWidth="1" />
+                  <polygon points="10,2 13,11 10,9.2 7,11" fill="var(--accent-terracotta)" />
+                  <polygon points="10,18 12.2,11 10,12.2 7.8,11" fill="var(--accent-celadon)" fillOpacity="0.65" />
+                  <circle cx="10" cy="10" r="1.6" fill="var(--chart-node-core)" stroke="var(--ink-primary)" strokeWidth="1" />
                 </svg>
               </motion.div>
             </div>
@@ -136,7 +137,7 @@ export function SunArcCard({ today, current, sunGlow, timezone, onGoScenic }: Su
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-1 rounded-xl bg-[var(--bg-card-soft)] px-2.5 py-2 text-[14.5px]">
+          <div className="paper-card-soft flex items-center justify-between gap-1 rounded-xl px-2.5 py-2 text-[14.5px]">
             <span className="shrink-0 whitespace-nowrap font-medium text-[var(--ink-secondary)]">气压</span>
             <strong className="whitespace-nowrap text-[15.5px] font-bold tabular-nums text-[var(--ink-primary)]">
               {Math.round(current.pressure)} hPa
@@ -150,7 +151,7 @@ export function SunArcCard({ today, current, sunGlow, timezone, onGoScenic }: Su
         <button
           type="button"
           onClick={onGoScenic}
-          className="mt-3 flex w-full items-center justify-between gap-2 rounded-xl border border-[#ebdfd0] bg-[var(--bg-card-soft)] px-3.5 py-2.5 text-[15.5px] text-[var(--ink-primary)] transition active:scale-[0.99]"
+          className="paper-card-soft mt-3 flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-[15.5px] text-[var(--ink-primary)] transition active:scale-[0.99]"
         >
           <span className="flex min-w-0 items-center gap-1.5 text-left">
             {nextGlow.tier === 'firecloud' ? (

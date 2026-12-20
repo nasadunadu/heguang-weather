@@ -1,7 +1,7 @@
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
-import type { WxKey } from '../types/weather';
+import type { AqiColorKey, WxKey } from '../types/weather';
 
 interface ChinaLocationResult {
   lat: number;
@@ -30,6 +30,10 @@ interface WidgetSyncPlugin {
   syncWeatherSnapshot(options: { payload: string }): Promise<void>;
 }
 
+interface HeguangSystemBarsPlugin {
+  setBars(options: { lightStatusBar: boolean; lightNavigationBar: boolean }): Promise<void>;
+}
+
 export interface NativeWidgetHourlyItem {
   label: string;
   temp: number;
@@ -51,7 +55,7 @@ export interface NativeWidgetPayload {
   isDay: boolean;
   aqi: number;
   aqiLevel: string;
-  aqiColorKey: 'jade' | 'ochre' | 'amber' | 'rose';
+  aqiColorKey: AqiColorKey;
   tmax: number;
   tmin: number;
   sceneFile: string;
@@ -77,6 +81,7 @@ const ChinaLocation = registerPlugin<ChinaLocationPlugin>('ChinaLocation');
 const AppUpdate = registerPlugin<AppUpdatePlugin>('AppUpdate');
 const ShareBridge = registerPlugin<ShareBridgePlugin>('ShareBridge');
 const WidgetSync = registerPlugin<WidgetSyncPlugin>('WidgetSync');
+const HeguangSystemBars = registerPlugin<HeguangSystemBarsPlugin>('HeguangSystemBars');
 
 const DEFAULT_NATIVE_API_ORIGIN = 'https://weather.mykkai.com';
 const UPDATE_MANIFEST_URL = (
@@ -181,25 +186,43 @@ export async function requestNativeAndroidPosition(
 }
 
 let systemBarOverlayReady = false;
-let lastSystemBarDark: boolean | null = null;
+let lastSystemBarKey: string | null = null;
+
+export interface SystemBarsAppearance {
+  lightStatusBar: boolean;
+  lightNavigationBar: boolean;
+}
 
 /**
- * 同步安卓沉浸式状态栏图标明暗（深色夜空/雨幕用浅色图标，浅色宣纸页用深色图标）：
- * - 去重缓存：仅在明暗状态真实变化时调用原生桥，避免多城横滑反复调用 setOverlaysWebView 触发 WindowInsets 重排闪烁
+ * 同步安卓沉浸式顶/底系统栏图标明暗：
+ * - lightStatusBar = false 表示深色顶栏需浅色（白）状态栏图标；true 表示浅色顶栏需深色（黑）图标
+ * - lightNavigationBar = false 表示玄砚深色底栏需反白三大金刚导航键；true 表示宣纸浅色底栏需深色导航键
+ * - 去重缓存：仅在状态真实变化时调用原生桥，避免多城横滑触发 WindowInsets 重排闪烁
  */
-export async function syncNativeSystemBars(isDarkTop: boolean): Promise<void> {
+export async function syncNativeSystemBars(
+  input: boolean | SystemBarsAppearance
+): Promise<void> {
   if (!isNativeApp()) return;
-  if (systemBarOverlayReady && lastSystemBarDark === isDarkTop) return;
+  const opts: SystemBarsAppearance =
+    typeof input === 'boolean'
+      ? { lightStatusBar: !input, lightNavigationBar: true }
+      : input;
+  const cacheKey = `${opts.lightStatusBar ? 1 : 0}:${opts.lightNavigationBar ? 1 : 0}`;
+  if (systemBarOverlayReady && lastSystemBarKey === cacheKey) return;
   try {
     if (!systemBarOverlayReady) {
       await StatusBar.setOverlaysWebView({ overlay: true });
       systemBarOverlayReady = true;
     }
-    if (lastSystemBarDark !== isDarkTop) {
+    if (lastSystemBarKey !== cacheKey) {
       await StatusBar.setStyle({
-        style: isDarkTop ? Style.Dark : Style.Light,
+        style: opts.lightStatusBar ? Style.Light : Style.Dark,
       });
-      lastSystemBarDark = isDarkTop;
+      await HeguangSystemBars.setBars({
+        lightStatusBar: opts.lightStatusBar,
+        lightNavigationBar: opts.lightNavigationBar,
+      }).catch(() => {});
+      lastSystemBarKey = cacheKey;
     }
   } catch {
     // ignore on unsupported WebView/runtime

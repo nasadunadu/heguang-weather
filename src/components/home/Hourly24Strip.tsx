@@ -113,10 +113,20 @@ export function Hourly24Strip({
               scrollRef.current.scrollTo({ left: targetLeft, behavior: 'smooth' });
             }
           }}
-          className="mx-3.5 mb-2.5 flex w-[calc(100%-28px)] items-center justify-between gap-2 rounded-2xl border border-[#88c4df] bg-gradient-to-r from-[#dff2fa] via-[#ebf6fb] to-[#f4fafd] px-3.5 py-2.5 text-left shadow-2xs"
+          className={`mx-3.5 mb-2.5 flex w-[calc(100%-28px)] items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-left shadow-2xs ${
+            firstRainTag.isSnowLike
+              ? 'border-[#88c4df] bg-gradient-to-r from-[#dff2fa] via-[#ebf6fb] to-[#f4fafd] dark:border-[#CCDDF2]/30 dark:from-[#1B2A38] dark:via-[#192634] dark:to-[#17222D]'
+              : 'border-[#88c4df] bg-gradient-to-r from-[#dff2fa] via-[#ebf6fb] to-[#f4fafd] dark:border-[#6DB8EE]/32 dark:from-[#172B3B] dark:via-[#192D3E] dark:to-[#152431]'
+          }`}
         >
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1E88E5] text-white shadow-sm">
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#F2F8FF] shadow-sm ${
+                firstRainTag.isSnowLike
+                  ? 'bg-[#1E88E5] dark:bg-[var(--first-snow-badge)]'
+                  : 'bg-[#1E88E5] dark:bg-[var(--first-rain-badge)]'
+              }`}
+            >
               {firstRainTag.isSnowLike ? (
                 <Snowflake className="h-5 w-5" aria-hidden="true" />
               ) : (
@@ -124,7 +134,13 @@ export function Hourly24Strip({
               )}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5 text-[14.5px] font-bold leading-snug text-[#114A78]">
+              <div
+                className={`flex flex-wrap items-center gap-1.5 text-[14.5px] font-bold leading-snug ${
+                  firstRainTag.isSnowLike
+                    ? 'text-[#114A78] dark:text-[var(--first-snow-ink)]'
+                    : 'text-[#114A78] dark:text-[var(--first-rain-ink)]'
+                }`}
+              >
                 <span>
                   {alignedNotice
                     ? alignedNotice.headline
@@ -138,11 +154,17 @@ export function Hourly24Strip({
                               : '降雨'
                       }`}
                 </span>
-                <span className="shrink-0 rounded-full bg-[#1E88E5] px-2 py-0.5 text-[12px] font-semibold text-white">
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[12px] font-semibold text-[#F2F8FF] ${
+                    firstRainTag.isSnowLike
+                      ? 'bg-[#1E88E5] dark:bg-[var(--first-snow-badge)]'
+                      : 'bg-[#1E88E5] dark:bg-[var(--first-rain-badge)]'
+                  }`}
+                >
                   {alignedNotice?.rainText || firstRainWmo.shortText}
                 </span>
               </div>
-              <div className="mt-0.5 text-[13px] leading-snug text-[#2B6488]">
+              <div className="mt-0.5 text-[13px] leading-snug text-[#2B6488] dark:text-[var(--ink-secondary)]">
                 {alignedNotice
                   ? alignedNotice.detail
                   : `降水概率 ${firstRainHour.prob}%${firstRainHour.precip >= 0.2 ? ` · 约 ${firstRainHour.precip.toFixed(1)}mm/h` : ''} · ${
@@ -151,7 +173,13 @@ export function Hourly24Strip({
               </div>
             </div>
           </div>
-          <span className="shrink-0 text-[13px] font-semibold text-[#1E88E5]">
+          <span
+            className={`shrink-0 text-[13px] font-semibold ${
+              firstRainTag.isSnowLike
+                ? 'text-[#1E88E5] dark:text-[var(--first-snow-ink)]'
+                : 'text-[#1E88E5] dark:text-[var(--first-rain-ink)]'
+            }`}
+          >
             {firstRainIdx <= 12 ? '12h临期' : `${firstRainTag.firstBadge}提醒`}
           </span>
         </button>
@@ -169,13 +197,13 @@ export function Hourly24Strip({
           <svg width={totalW} height={svgH} className="block overflow-visible" aria-hidden="true">
             <defs>
               <linearGradient id={strokeId} x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="#C86D44" />
-                <stop offset="50%" stopColor="#D39058" />
-                <stop offset="100%" stopColor="#2A6478" />
+                <stop offset="0%" stopColor="var(--temp-high)" />
+                <stop offset="50%" stopColor="var(--accent-ochre)" />
+                <stop offset="100%" stopColor="var(--accent-celadon)" />
               </linearGradient>
               <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#D39058" stopOpacity="0.2" />
-                <stop offset="100%" stopColor="#D39058" stopOpacity="0" />
+                <stop offset="0%" stopColor="var(--accent-ochre)" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="var(--accent-ochre)" stopOpacity="0" />
               </linearGradient>
             </defs>
 
@@ -193,6 +221,9 @@ export function Hourly24Strip({
             {pts.map((p, idx) => {
               const isAct = idx === activeIdx;
               const isFirstRain = idx === firstRainIdx;
+              const isFirstSnow = Boolean(isFirstRain && firstRainTag?.isSnowLike);
+              const firstBadgeColor = isFirstSnow ? 'var(--first-snow-badge)' : 'var(--first-rain-badge)';
+              const firstInkColor = isFirstSnow ? 'var(--first-snow-ink)' : 'var(--first-rain-ink)';
               return (
                 <g key={idx} className="cursor-pointer" onClick={() => onSelectIdx(idx)}>
                   <line
@@ -200,8 +231,8 @@ export function Hourly24Strip({
                     y1={p.y + 6}
                     x2={p.x}
                     y2={svgH}
-                    stroke={isFirstRain ? '#1E88E5' : isAct ? '#2A6478' : '#E6E0D3'}
-                    strokeOpacity={isFirstRain || isAct ? 0.7 : 0.85}
+                    stroke={isFirstRain ? firstBadgeColor : isAct ? 'var(--accent-celadon)' : 'var(--chart-grid)'}
+                    strokeOpacity={isFirstRain || isAct ? 0.7 : 0.9}
                     strokeWidth={isFirstRain ? 1.8 : isAct ? 1.3 : 0.9}
                     strokeDasharray="2 2"
                   />
@@ -210,7 +241,7 @@ export function Hourly24Strip({
                       cx={p.x}
                       cy={p.y}
                       r={isFirstRain ? 9 : 7.5}
-                      fill={isFirstRain ? '#1E88E5' : '#2A6478'}
+                      fill={isFirstRain ? firstBadgeColor : 'var(--accent-celadon)'}
                       fillOpacity="0.18"
                     />
                   )}
@@ -218,8 +249,14 @@ export function Hourly24Strip({
                     cx={p.x}
                     cy={p.y}
                     r={isFirstRain ? 5 : isAct ? 4.5 : 3.5}
-                    fill={isFirstRain ? '#1E88E5' : '#ffffff'}
-                    stroke={isFirstRain ? '#ffffff' : idx < 10 ? '#C86D44' : '#2A6478'}
+                    fill={isFirstRain ? firstBadgeColor : 'var(--chart-node-core)'}
+                    stroke={
+                      isFirstRain
+                        ? 'var(--chart-node-core)'
+                        : idx < 10
+                          ? 'var(--accent-terracotta)'
+                          : 'var(--accent-celadon)'
+                    }
                     strokeWidth={isFirstRain || isAct ? 2.4 : 2}
                   />
                   {/* 大号清晰每小时温度（16px） */}
@@ -229,7 +266,7 @@ export function Hourly24Strip({
                     textAnchor="middle"
                     fontSize={isFirstRain || isAct ? '17' : '16'}
                     fontWeight="700"
-                    fill={isFirstRain ? '#1466B3' : isAct ? 'var(--accent-celadon)' : 'var(--ink-primary)'}
+                    fill={isFirstRain ? firstInkColor : isAct ? 'var(--accent-celadon)' : 'var(--ink-primary)'}
                   >
                     {Math.round(p.temp)}°
                   </text>
@@ -260,7 +297,9 @@ export function Hourly24Strip({
                   style={{ width: `${colW}px` }}
                   className={`relative flex shrink-0 flex-col items-center justify-between gap-1 rounded-2xl px-1 py-2 transition ${
                     isFirstRain
-                      ? 'border border-[#5EB1E5] bg-gradient-to-b from-[#dcf1fc] to-[#eef8fd] shadow-xs'
+                      ? precipTag.isSnowLike
+                        ? 'border border-[#5EB1E5] bg-gradient-to-b from-[#dcf1fc] to-[#eef8fd] shadow-xs dark:border-[#CCDDF2]/38 dark:from-[#1E2E3E] dark:to-[#16222E]'
+                        : 'border border-[#5EB1E5] bg-gradient-to-b from-[#dcf1fc] to-[#eef8fd] shadow-xs dark:border-[#6DB8EE]/42 dark:from-[#192F42] dark:to-[#152431]'
                       : isAct
                         ? 'bg-[var(--bg-card-tint)]'
                         : ''
@@ -268,7 +307,13 @@ export function Hourly24Strip({
                 >
                   {/* 首次降水特别徽标（按相态渲染首雪/雨雪/冻雨/冰雹/首雨） */}
                   {isFirstRain ? (
-                    <span className="rounded-full bg-[#1E88E5] px-2 py-0.5 text-[10.5px] leading-none font-bold text-white shadow-2xs">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10.5px] leading-none font-bold text-[#F2F8FF] shadow-2xs ${
+                        precipTag.isSnowLike
+                          ? 'bg-[#1E88E5] dark:bg-[var(--first-snow-badge)]'
+                          : 'bg-[#1E88E5] dark:bg-[var(--first-rain-badge)]'
+                      }`}
+                    >
                       {precipTag.firstBadge || '首雨'}
                     </span>
                   ) : (
@@ -289,9 +334,13 @@ export function Hourly24Strip({
                   <span
                     className={`max-w-[68px] truncate leading-tight ${
                       isFirstRain
-                        ? 'text-[15.5px] font-bold text-[#1466B3]'
+                        ? precipTag.isSnowLike
+                          ? 'text-[15.5px] font-bold text-[var(--first-snow-ink)]'
+                          : 'text-[15.5px] font-bold text-[var(--first-rain-ink)]'
                         : rain
-                          ? 'text-[14.5px] font-semibold text-[#1E75A8]'
+                          ? precipTag.isSnowLike
+                            ? 'text-[14.5px] font-semibold text-[var(--snow)]'
+                            : 'text-[14.5px] font-semibold text-[#1E75A8] dark:text-[var(--precip)]'
                           : 'text-[14.5px] font-medium text-[var(--ink-primary)]'
                     }`}
                   >
@@ -303,7 +352,13 @@ export function Hourly24Strip({
                     {rain && (
                       <span
                         className={`inline-flex items-center gap-0.5 text-[12.5px] tabular-nums ${
-                          isFirstRain ? 'font-bold text-[#1E88E5]' : 'font-medium text-[#2A7FA8]'
+                          isFirstRain
+                            ? precipTag.isSnowLike
+                              ? 'font-bold text-[var(--first-snow-ink)]'
+                              : 'font-bold text-[var(--first-rain-ink)]'
+                            : precipTag.isSnowLike
+                              ? 'font-medium text-[var(--snow)]'
+                              : 'font-medium text-[#2A7FA8] dark:text-[var(--precip)]'
                         }`}
                       >
                         {precipTag.isSnowLike ? (
@@ -320,7 +375,9 @@ export function Hourly24Strip({
                   <span
                     className={`text-[14px] tabular-nums ${
                       isFirstRain
-                        ? 'font-bold text-[#114A78]'
+                        ? precipTag.isSnowLike
+                          ? 'font-bold text-[#114A78] dark:text-[var(--first-snow-ink)]'
+                          : 'font-bold text-[#114A78] dark:text-[var(--first-rain-ink)]'
                         : isAct
                           ? 'font-semibold text-[var(--accent-celadon)]'
                           : 'text-[var(--ink-secondary)]'

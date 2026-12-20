@@ -71,6 +71,7 @@ export interface DailyCalendarTheme {
   artSubtitle: string;
   artSrc: string;
   artFallbackGrad: string;
+  artFallbackGradDark: string;
   talismanId: string;
   color: TalismanColor;
   motif: string;
@@ -141,6 +142,13 @@ const ART_GRADIENTS: Record<TalismanColor, string> = {
   red: 'linear-gradient(155deg, #eadcd6 0%, #f4ebe6 52%, #e6d3cb 100%)',
 };
 
+const ART_GRADIENTS_DARK: Record<TalismanColor, string> = {
+  yellow: 'linear-gradient(155deg, #181611 0%, #161C22 52%, #151E25 100%)',
+  purple: 'linear-gradient(155deg, #16141D 0%, #151C24 52%, #151E25 100%)',
+  green: 'linear-gradient(155deg, #111A18 0%, #141E22 52%, #151E25 100%)',
+  red: 'linear-gradient(155deg, #1B1514 0%, #161C22 52%, #151E25 100%)',
+};
+
 export const DAILY_CALENDAR_CATALOG: DailyCalendarTheme[] = MONTH1_RAW_SPECS.map((s) => ({
   lunarDay: s.lunarDay,
   editionId: 's1-classic',
@@ -148,6 +156,7 @@ export const DAILY_CALENDAR_CATALOG: DailyCalendarTheme[] = MONTH1_RAW_SPECS.map
   artSubtitle: s.artSubtitle,
   artSrc: DEFAULT_ART_SRC,
   artFallbackGrad: ART_GRADIENTS[s.color],
+  artFallbackGradDark: ART_GRADIENTS_DARK[s.color],
   talismanId: `day-${String(s.lunarDay).padStart(2, '0')}-${s.idSlug}`,
   color: s.color,
   motif: s.motif,
