@@ -2,14 +2,14 @@
 
 > **治理决议**：全项目采用 **Orca「天气之子」总控统筹 + 独立 `git worktree` 并行 Worker 派单开发 + 总控验收合入** 治理制，统一负责 Web PWA、iOS Standalone 与 Android Capacitor 三端同源研发、验收与发布；并行 Worker 仅在各自独立 worktree 与分支内本地提交，严禁多路并行直接修改 `main` 或擅自发版。原反重力历史主线程 `0e040f07` 已收敛并作废归档，全部研发与发布统筹已正式交接给 Orca「天气之子」。
 
-## 一、当前三端统一基线（`v1.4.10` 全量对齐）
+## 一、当前三端统一基线（`v1.5.0` 全量对齐）
 
 | 分发端 | 当前版本 | 线上地址 / 标识 |
 | :--- | :--- | :--- |
-| **Web / iOS PWA** | **`v1.4.10`** | `https://weather.mykkai.com/`（`hgtc-shell-v58`） |
-| **Android 原生 APK & OTA** | **`v1.4.10`** (`versionCode 25`) | `https://k.mykkai.com/heguang/` & `version.json` |
-| **ECS 后端代理** | `v1.4.10` 后端：高实时 1km 实况/雷达/逐时 + 常态全天候真雷达 + 预警防负缓存 + 彩云 `guarded` 手刷穿透 + 跨日记账归档 | `/srv/weather-regeo/regeo-proxy.mjs`（详见 [运维手册](docs/OPS_ANALYTICS_AND_QUOTA.md) · [底层运行真相台账](docs/RUNTIME_TRUTH_LEDGER.md)） |
-| **GitHub 源码与 Release** | **`v1.4.10`** | `https://github.com/nasadunadu/heguang-weather` |
+| **Web / iOS PWA** | **`v1.5.0`** | `https://weather.mykkai.com/`（`hgtc-shell-v59`） |
+| **Android 原生 APK & OTA** | **`v1.5.0`** (`versionCode 26`) | `https://k.mykkai.com/heguang/` & `version.json` |
+| **ECS 后端代理** | `v1.5.0` 后端：8 项高体感自动刷新提速 + 初雨破旧零回波联动 + 1km 实况/雷达/逐时与 5.5km 预警高实时缓存 + 预警防负缓存 + 彩云热备穿透 + 跨日记账归档 | `/srv/weather-regeo/regeo-proxy.mjs`（详见 [运维手册](docs/OPS_ANALYTICS_AND_QUOTA.md) · [底层运行真相台账](docs/RUNTIME_TRUTH_LEDGER.md)） |
+| **GitHub 源码与 Release** | **`v1.5.0`** | `https://github.com/nasadunadu/heguang-weather` |
 
 ## 二、已收敛并作废的历史线程清单
 

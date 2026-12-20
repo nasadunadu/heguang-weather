@@ -22,7 +22,7 @@
 
 <p align="center">
   <a href="https://weather.mykkai.com/"><img src="https://img.shields.io/badge/Live%20Demo-weather.mykkai.com-2E6B5E?style=flat-square" alt="Live Demo" /></a>
-  <a href="https://github.com/nasadunadu/heguang-weather/releases/latest"><img src="https://img.shields.io/badge/Release-v1.4.10-1D4ED8?style=flat-square" alt="Release v1.4.10" /></a>
+  <a href="https://github.com/nasadunadu/heguang-weather/releases/latest"><img src="https://img.shields.io/badge/Release-v1.5.0-1D4ED8?style=flat-square" alt="Release v1.5.0" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Zero%20Ads-Zero%20VIP-D97706?style=flat-square" alt="Zero Ads Zero VIP" />
   <img src="https://img.shields.io/badge/React%2019-TypeScript%205.8-38BDF8?style=flat-square" alt="React 19 TypeScript 5.8" />
@@ -32,9 +32,9 @@
 
 ## 立即使用与下载安装
 
-1. **直接在线体验（推荐，零安装）**：访问 [https://weather.mykkai.com/](https://weather.mykkai.com/) 即可直接使用完整功能（当前版本 **`v1.4.10`**）。
+1. **直接在线体验（推荐，零安装）**：访问 [https://weather.mykkai.com/](https://weather.mykkai.com/) 即可直接使用完整功能（当前版本 **`v1.5.0`**）。
 2. **Android 原生 APK 直装（推荐：一加 / 小米 / OPPO / vivo / 荣耀 / 三星 / Pixel）**：
-   - 优先前往官方直下页 [https://k.mykkai.com/heguang/](https://k.mykkai.com/heguang/) 下载最新 **`heguang-weather-v1.4.10-android.apk`**（页面实时读取线上 `version.json` 更新清单）；也可在 [GitHub Releases](https://github.com/nasadunadu/heguang-weather/releases/latest) 获取同名安装包。
+   - 优先前往官方直下页 [https://k.mykkai.com/heguang/](https://k.mykkai.com/heguang/) 下载最新 **`heguang-weather-v1.5.0-android.apk`**（页面实时读取线上 `version.json` 更新清单）；也可在 [GitHub Releases](https://github.com/nasadunadu/heguang-weather/releases/latest) 获取同名安装包。
    - **已重点适配**：一加 Ace 5 等 ColorOS 15 / Android 15 居中挖孔全屏 Edge-to-Edge 与手势条、系统侧滑返回、无 Google Play Services 依赖的国产安卓原生定位（直调系统网络定位 + 北斗/GPS）、Android 14+ 截屏直弹成品水墨分享卡直存相册，以及 **4×2 / 2×2 水墨桌面小组件**。
    - **国产机型安装提示**：微信内不支持直下 APK，请点右上角「在浏览器打开」下载；安装时若系统提示“未备案/未经安全检测”，一加/OPPO/vivo 点「仍要安装」并验证锁屏密码即可，小米若按钮变灰可临时开启**飞行模式**完成安装后再关闭。纯血鸿蒙（HarmonyOS NEXT）请直接使用下方 PWA 添加到桌面。
 3. **手机 PWA 添加到桌面（全平台通用，含 iPhone & 鸿蒙）**：
