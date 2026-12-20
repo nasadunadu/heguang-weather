@@ -76,42 +76,45 @@ const TOP_EAVE_XUANMI =
 interface SceneDarkOptics {
   veilB: number;
   darkTopColor: string;
+  lightTopColor: string;
+  overcastLightTopColor?: string;
+  nightRainTopColor?: string;
   isNight?: boolean;
   sunAnchor?: { x: number; y: number };
   glowK?: number;
 }
 
 const SCENE_DARK_OPTICS: Readonly<Record<string, SceneDarkOptics>> = {
-  'night-01.jpg': { veilB: 1, darkTopColor: '#283466', isNight: true },
-  'night-02.jpg': { veilB: 1, darkTopColor: '#0B1D3B', isNight: true },
-  'night-03.jpg': { veilB: 1, darkTopColor: '#143360', isNight: true },
-  'sunny-01.jpg': { veilB: 0.69, darkTopColor: '#2A302D', sunAnchor: { x: 83, y: 353 }, glowK: 0.65 },
-  'sunny-02.jpg': { veilB: 0.71, darkTopColor: '#192F40', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
-  'sunny-03.jpg': { veilB: 0.66, darkTopColor: '#262E25', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
-  'sunny-04.jpg': { veilB: 0.67, darkTopColor: '#2B302E', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
-  'sunny-05.jpg': { veilB: 0.64, darkTopColor: '#31302C', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
-  'sunny-06.jpg': { veilB: 0.86, darkTopColor: '#162C44', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
-  'sunny-07.jpg': { veilB: 0.63, darkTopColor: '#23313A', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
-  'sunny-08.jpg': { veilB: 0.63, darkTopColor: '#2D3031', sunAnchor: { x: 117, y: 290 }, glowK: 0.95 },
-  'sunny-09.jpg': { veilB: 0.64, darkTopColor: '#243132', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
-  'sunny-10.jpg': { veilB: 0.73, darkTopColor: '#2D2C36', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
-  'cloudy-01.jpg': { veilB: 0.65, darkTopColor: '#282D32' },
-  'cloudy-02.jpg': { veilB: 0.69, darkTopColor: '#262D2F' },
-  'cloudy-03.jpg': { veilB: 0.68, darkTopColor: '#262E34' },
-  'cloudy-04.jpg': { veilB: 0.74, darkTopColor: '#252C31' },
-  'windy-01.jpg': { veilB: 0.65, darkTopColor: '#222A2C' },
-  'windy-02.jpg': { veilB: 0.71, darkTopColor: '#202B2E' },
-  'windy-03.jpg': { veilB: 0.70, darkTopColor: '#242E32' },
-  'snowy-01.jpg': { veilB: 0.66, darkTopColor: '#2B3540' },
-  'snowy-02.jpg': { veilB: 0.72, darkTopColor: '#2A3541' },
-  'snowy-03.jpg': { veilB: 0.66, darkTopColor: '#2C3741' },
-  'foggy-01.jpg': { veilB: 0.66, darkTopColor: '#2B3033' },
-  'foggy-02.jpg': { veilB: 0.65, darkTopColor: '#2B3034' },
-  'foggy-03.jpg': { veilB: 0.68, darkTopColor: '#2C3032' },
-  'rainy-01.jpg': { veilB: 0.73, darkTopColor: '#202B33' },
-  'rainy-02.jpg': { veilB: 0.82, darkTopColor: '#182933' },
-  'rainy-03.jpg': { veilB: 0.66, darkTopColor: '#1D262E' },
-  'rainy-04.jpg': { veilB: 1.00, darkTopColor: '#182532' },
+  'night-01.jpg': { veilB: 1, darkTopColor: '#283466', lightTopColor: '#283466', nightRainTopColor: '#1C2345', isNight: true },
+  'night-02.jpg': { veilB: 1, darkTopColor: '#0B1D3B', lightTopColor: '#0B1D3B', nightRainTopColor: '#030F23', isNight: true },
+  'night-03.jpg': { veilB: 1, darkTopColor: '#143360', lightTopColor: '#143360', nightRainTopColor: '#0D2340', isNight: true },
+  'sunny-01.jpg': { veilB: 0.69, darkTopColor: '#2A302D', lightTopColor: '#C5CAA0', sunAnchor: { x: 83, y: 353 }, glowK: 0.65 },
+  'sunny-02.jpg': { veilB: 0.71, darkTopColor: '#192F40', lightTopColor: '#5BBFFF', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
+  'sunny-03.jpg': { veilB: 0.66, darkTopColor: '#262E25', lightTopColor: '#B6C875', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
+  'sunny-04.jpg': { veilB: 0.67, darkTopColor: '#2B302E', lightTopColor: '#D1CEAA', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
+  'sunny-05.jpg': { veilB: 0.64, darkTopColor: '#31302C', lightTopColor: '#FFD6A7', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
+  'sunny-06.jpg': { veilB: 0.86, darkTopColor: '#162C44', lightTopColor: '#3D90EF', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
+  'sunny-07.jpg': { veilB: 0.63, darkTopColor: '#23313A', lightTopColor: '#AAE1FF', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
+  'sunny-08.jpg': { veilB: 0.63, darkTopColor: '#2D3031', lightTopColor: '#EEDFC4', sunAnchor: { x: 117, y: 290 }, glowK: 0.95 },
+  'sunny-09.jpg': { veilB: 0.64, darkTopColor: '#243132', lightTopColor: '#AFE2CC', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
+  'sunny-10.jpg': { veilB: 0.73, darkTopColor: '#2D2C36', lightTopColor: '#D1A9C9', sunAnchor: { x: 310, y: 167 }, glowK: 1 },
+  'cloudy-01.jpg': { veilB: 0.65, darkTopColor: '#282D32', lightTopColor: '#D2D2D5', overcastLightTopColor: '#CACACC' },
+  'cloudy-02.jpg': { veilB: 0.69, darkTopColor: '#262D2F', lightTopColor: '#B9C3B8', overcastLightTopColor: '#B3BAB2' },
+  'cloudy-03.jpg': { veilB: 0.68, darkTopColor: '#262E34', lightTopColor: '#BDCCD6', overcastLightTopColor: '#B9C3CB' },
+  'cloudy-04.jpg': { veilB: 0.74, darkTopColor: '#252C31', lightTopColor: '#A9B0B7', overcastLightTopColor: '#A3A9AE' },
+  'windy-01.jpg': { veilB: 0.65, darkTopColor: '#222A2C', lightTopColor: '#A9BFAF' },
+  'windy-02.jpg': { veilB: 0.71, darkTopColor: '#202B2E', lightTopColor: '#8DB2AE' },
+  'windy-03.jpg': { veilB: 0.70, darkTopColor: '#242E32', lightTopColor: '#A4C3C6' },
+  'snowy-01.jpg': { veilB: 0.66, darkTopColor: '#2B3540', lightTopColor: '#C4DBF6' },
+  'snowy-02.jpg': { veilB: 0.72, darkTopColor: '#2A3541', lightTopColor: '#B0C7E5' },
+  'snowy-03.jpg': { veilB: 0.66, darkTopColor: '#2C3741', lightTopColor: '#CDE5FB' },
+  'foggy-01.jpg': { veilB: 0.66, darkTopColor: '#2B3033', lightTopColor: '#F2F3EB' },
+  'foggy-02.jpg': { veilB: 0.65, darkTopColor: '#2B3034', lightTopColor: '#F9F6F3' },
+  'foggy-03.jpg': { veilB: 0.68, darkTopColor: '#2C3032', lightTopColor: '#F4EADE' },
+  'rainy-01.jpg': { veilB: 0.73, darkTopColor: '#202B33', lightTopColor: '#576F7D' },
+  'rainy-02.jpg': { veilB: 0.82, darkTopColor: '#182933', lightTopColor: '#355D6F' },
+  'rainy-03.jpg': { veilB: 0.66, darkTopColor: '#1D262E', lightTopColor: '#57687A' },
+  'rainy-04.jpg': { veilB: 1.00, darkTopColor: '#182532', lightTopColor: '#2A3F56' },
 };
 
 function withCelestial(file: string, theme: Omit<AtmosphereTheme, 'hasCelestialBody' | 'celestial'>): AtmosphereTheme {
@@ -413,6 +416,7 @@ export interface HeroSurfaceSpec {
   canvasOpacity: number;
   useLightHeroInk: boolean;
   darkTopColor: string;
+  lightTopColor: string;
   artShiftY: number;
   artFillHex: string;
   artFillRgb: string;
@@ -469,8 +473,22 @@ export function resolveHeroSurface(
   resolvedTheme: ResolvedTheme
 ): HeroSurfaceSpec {
   const file = atm.sceneSrc.split('/').pop() || 'sunny-01.jpg';
-  const optics = SCENE_DARK_OPTICS[file] || { veilB: 0.68, darkTopColor: '#1E2A34' };
+  const optics = SCENE_DARK_OPTICS[file] || {
+    veilB: 0.68,
+    darkTopColor: '#1E2A34',
+    lightTopColor: atm.solidBackdrop,
+  };
   const isNightScene = Boolean(optics.isNight || atm.kind === 'night' || atm.kind === 'night-rain');
+  const resolvedDarkTopColor =
+    atm.kind === 'night-rain' && optics.nightRainTopColor
+      ? optics.nightRainTopColor
+      : optics.darkTopColor;
+  const resolvedLightTopColor =
+    atm.kind === 'night-rain' && optics.nightRainTopColor
+      ? optics.nightRainTopColor
+      : atm.kind === 'overcast' && optics.overcastLightTopColor
+        ? optics.overcastLightTopColor
+        : optics.lightTopColor || atm.solidBackdrop;
   const artShiftY = atm.celestial?.artShiftY ?? 0;
   const artFillHex = atm.celestial?.artFillHex ?? '';
   const artFillRgb = atm.celestial?.artFillRgb ?? '';
@@ -488,7 +506,8 @@ export function resolveHeroSurface(
       showGrain: false,
       canvasOpacity: 1,
       useLightHeroInk: !atm.isDarkText,
-      darkTopColor: optics.darkTopColor,
+      darkTopColor: resolvedDarkTopColor,
+      lightTopColor: resolvedLightTopColor,
       artShiftY,
       artFillHex,
       artFillRgb,
@@ -509,7 +528,8 @@ export function resolveHeroSurface(
       showGrain: true,
       canvasOpacity: 1,
       useLightHeroInk: true,
-      darkTopColor: optics.darkTopColor,
+      darkTopColor: resolvedDarkTopColor,
+      lightTopColor: resolvedLightTopColor,
       artShiftY,
       artFillHex,
       artFillRgb,
@@ -538,7 +558,8 @@ export function resolveHeroSurface(
     showGrain: true,
     canvasOpacity: 0.85,
     useLightHeroInk: true,
-    darkTopColor: optics.darkTopColor,
+    darkTopColor: resolvedDarkTopColor,
+    lightTopColor: resolvedLightTopColor,
     artShiftY,
     artFillHex,
     artFillRgb,

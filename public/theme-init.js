@@ -33,13 +33,21 @@
 
   d.setAttribute('data-theme', dark ? 'xuanmi' : 'xuanzhi');
   d.style.colorScheme = dark ? 'dark' : 'light';
-  d.style.backgroundColor = canvas;
+  d.style.backgroundColor = topColor;
   d.style.setProperty('--top-theme-color', topColor);
 
   var metas = document.querySelectorAll('meta[name="theme-color"]');
-  for (var i = 0; i < metas.length; i++) {
-    metas[i].removeAttribute('media');
-    metas[i].setAttribute('content', topColor);
+  if (metas.length > 0) {
+    metas[0].removeAttribute('media');
+    metas[0].setAttribute('content', topColor);
+    for (var i = 1; i < metas.length; i++) {
+      if (metas[i].parentNode) metas[i].parentNode.removeChild(metas[i]);
+    }
+  } else if (document.head) {
+    var m = document.createElement('meta');
+    m.setAttribute('name', 'theme-color');
+    m.setAttribute('content', topColor);
+    document.head.appendChild(m);
   }
 
   if (lastScene && document.head) {

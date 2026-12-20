@@ -59,7 +59,7 @@ export interface TopBarContractInput {
   tab: 'home' | 'day15' | 'day40' | 'calendar';
   scrolled: boolean;
   atm: { solidBackdrop: string };
-  surface: { darkTopColor: string };
+  surface: { darkTopColor: string; lightTopColor?: string };
   resolvedTheme: ResolvedTheme;
 }
 
@@ -72,9 +72,40 @@ export function resolveTopColor({
 }: TopBarContractInput): string {
   const dark = resolvedTheme === 'dark';
   if (tab === 'home' && !scrolled) {
-    return dark ? surface.darkTopColor : atm.solidBackdrop;
+    return dark ? surface.darkTopColor : (surface.lightTopColor || atm.solidBackdrop);
   }
   return dark ? THEME_CANVAS_DARK : THEME_CANVAS_LIGHT;
+}
+
+/**
+ * 同步物理顶栏色到根样式与唯一 <meta name="theme-color">（DOM 节点替换法）：
+ * - 始终保持 head 内仅存在 1 个无 media 的 meta[name="theme-color"]；
+ * - 颜色变更或 forceReplace=true 时先卸载旧节点再追加新节点，强制触发 iOS WebKit 重采样状态栏。
+ */
+export function syncDocumentTopChrome(topColor: string, forceReplace = false): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (root) {
+    root.style.setProperty('--top-theme-color', topColor);
+    root.style.backgroundColor = topColor;
+  }
+  const head = document.head;
+  if (!head) return;
+  const metas = Array.from(head.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
+  const needsReplace =
+    forceReplace ||
+    metas.length !== 1 ||
+    metas[0].getAttribute('content') !== topColor ||
+    metas[0].hasAttribute('media');
+  if (!needsReplace) return;
+
+  for (const m of metas) {
+    m.remove();
+  }
+  const nextMeta = document.createElement('meta');
+  nextMeta.setAttribute('name', 'theme-color');
+  nextMeta.setAttribute('content', topColor);
+  head.appendChild(nextMeta);
 }
 
 export function resolveTopBarContract(input: TopBarContractInput): {

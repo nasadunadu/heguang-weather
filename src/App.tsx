@@ -38,7 +38,7 @@ import {
 } from './services/nativeBridge';
 import { detectImpendingRain } from './services/weatherEvents';
 import { initIosStandaloneViewportFix } from './utils/iosViewport';
-import { resolveTopBarContract, THEME_CANVAS_DARK, THEME_CANVAS_LIGHT } from './utils/themeState';
+import { resolveTopBarContract, syncDocumentTopChrome } from './utils/themeState';
 
 type TabId = 'home' | 'day15' | 'day40' | 'calendar';
 
@@ -127,10 +127,6 @@ export default function App() {
     if (root.style.colorScheme !== resolvedTheme) {
       root.style.colorScheme = resolvedTheme;
     }
-    const canvasColor = resolvedTheme === 'dark' ? THEME_CANVAS_DARK : THEME_CANVAS_LIGHT;
-    if (root.style.backgroundColor !== canvasColor) {
-      root.style.backgroundColor = canvasColor;
-    }
     const nativeAndroid = isNativeAndroid();
     if (nativeAndroid) {
       root.setAttribute('data-platform', 'android-native');
@@ -168,15 +164,14 @@ export default function App() {
     resolvedTheme,
   });
 
+  const topColorRef = useRef<string>(topContract.topColor);
+  topColorRef.current = topContract.topColor;
+  const anyOverlayOpen =
+    settingsOpen || shareOpen || hourlyOpen || scenicOpen || updateOpen || citiesOpen;
+  const prevOverlayOpenRef = useRef<boolean>(anyOverlayOpen);
+
   useEffect(() => {
-    const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
-    metas.forEach((meta) => {
-      if (meta.hasAttribute('media')) meta.removeAttribute('media');
-      if (meta.content !== topContract.topColor) {
-        meta.content = topContract.topColor;
-      }
-    });
-    document.documentElement.style.setProperty('--top-theme-color', topContract.topColor);
+    syncDocumentTopChrome(topContract.topColor, true);
     try {
       if (tab === 'home' && !homeScrolled) {
         localStorage.setItem(`hgtc_last_top_color_${resolvedTheme}`, topContract.topColor);
@@ -191,15 +186,65 @@ export default function App() {
       lightStatusBar: topContract.lightStatusBar,
       lightNavigationBar: topContract.lightNavigationBar,
     });
+    // 240ms 润墨切换过渡结束后再补刷一次 DOM 替换，防止 iOS WebKit 在动画途中吞掉 theme-color 重采样
+    const postTransitionTimer = window.setTimeout(() => {
+      syncDocumentTopChrome(topColorRef.current, true);
+    }, 270);
+    return () => window.clearTimeout(postTransitionTimer);
   }, [
     activeAtm.sceneSrc,
     homeScrolled,
     resolvedTheme,
     tab,
+    themeMode,
     topContract.lightNavigationBar,
     topContract.lightStatusBar,
     topContract.topColor,
   ]);
+
+  // 捕获全站所有原生 <dialog> close 事件（close 不冒泡，需捕获阶段）及抽屉关闭，关闭后双拍强制重建 meta[name="theme-color"]
+  useEffect(() => {
+    let rafId = 0;
+    let settleTimer = 0;
+    const scheduleResync = () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (settleTimer) window.clearTimeout(settleTimer);
+      rafId = window.requestAnimationFrame(() => {
+        syncDocumentTopChrome(topColorRef.current, true);
+        settleTimer = window.setTimeout(() => {
+          syncDocumentTopChrome(topColorRef.current, true);
+        }, 60);
+      });
+    };
+    const onDialogCloseCapture = (evt: Event) => {
+      if (evt.target instanceof HTMLDialogElement) {
+        scheduleResync();
+      }
+    };
+    document.addEventListener('close', onDialogCloseCapture, true);
+    return () => {
+      document.removeEventListener('close', onDialogCloseCapture, true);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (settleTimer) window.clearTimeout(settleTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    const wasOpen = prevOverlayOpenRef.current;
+    prevOverlayOpenRef.current = anyOverlayOpen;
+    if (!wasOpen || anyOverlayOpen) return;
+    let settleTimer = 0;
+    const rafId = window.requestAnimationFrame(() => {
+      syncDocumentTopChrome(topColorRef.current, true);
+      settleTimer = window.setTimeout(() => {
+        syncDocumentTopChrome(topColorRef.current, true);
+      }, 60);
+    });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      if (settleTimer) window.clearTimeout(settleTimer);
+    };
+  }, [anyOverlayOpen]);
 
   const navigateTo = useCallback((next: TabId) => {
     setTab((curr) => {

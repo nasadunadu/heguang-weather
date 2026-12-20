@@ -746,8 +746,8 @@ async function main() {
     })`);
     assert.equal(e1.probe?.theme, 'xuanmi', 'E1: DOMContentLoaded data-theme must be xuanmi');
     assert.equal(e1.probe?.colorScheme, 'dark', 'E1: DOMContentLoaded colorScheme must be dark');
+    assert.equal(e1.probe?.bg, 'rgb(14, 20, 25)', 'E1: DOMContentLoaded root backgroundColor must be #0E1419 rgb(14, 20, 25)');
     assert.equal(e1.theme, 'xuanmi', 'E1: live data-theme must stay xuanmi');
-    assert.equal(e1.bg, 'rgb(14, 20, 25)', 'E1: root backgroundColor must be #0E1419 rgb(14, 20, 25)');
     console.log('[E1] PASS — Zero-FOUC cold start dark:', JSON.stringify(e1.probe));
 
     // ==================== E2: 老用户 {"theme":"xuanzhi"} 迁移进入暗夜 ====================
@@ -1187,10 +1187,88 @@ async function main() {
       JSON.stringify({ dongzhiPill: lightDongzhi.pillText })
     );
 
+    // ==================== E8: 设置弹窗内亮↔暗往返切换顶部状态栏与根背景同步断言 ====================
+    function hexToRgbString(hex) {
+      const clean = hex.replace(/^#/, '');
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+
+    async function toggleThemeViaSettingsAndAssertTopChrome(mode, expectedHex, stepLabel) {
+      const opened = await cdp.eval(`(() => {
+        const btn = document.querySelector('button[aria-label="设置"], button[aria-label="打开设置"], button[aria-label="设置与数据源"]');
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()`);
+      assert.equal(opened, true, `E8 [${stepLabel}]: settings trigger button must exist`);
+      await waitForSelector(cdp, `[data-theme-option="${mode}"]`);
+      await assertModalOpened(cdp, `E8-${stepLabel}`, '界面皮肤');
+      await cdp.eval(`document.querySelector('[data-theme-option="${mode}"]').click()`);
+      await sleep(160);
+      await closeOpenDialogsAndAssert(cdp, `E8-${stepLabel}-close`);
+      await sleep(340);
+
+      const state = await cdp.eval(`(() => {
+        const metas = [...document.querySelectorAll('meta[name="theme-color"]')];
+        const root = document.documentElement;
+        return {
+          theme: root.dataset.theme,
+          metaCount: metas.length,
+          metaContent: metas[0]?.getAttribute('content') || '',
+          metaHasMedia: metas.some((m) => m.hasAttribute('media')),
+          topVar: getComputedStyle(root).getPropertyValue('--top-theme-color').trim(),
+          rootBg: getComputedStyle(root).backgroundColor,
+        };
+      })()`);
+      assert.equal(state.metaCount, 1, `E8 [${stepLabel}]: head must contain exactly 1 meta[name="theme-color"], got ${state.metaCount}`);
+      assert.equal(state.metaHasMedia, false, `E8 [${stepLabel}]: meta[name="theme-color"] must not retain media attr`);
+      assert.equal(state.metaContent.toUpperCase(), expectedHex.toUpperCase(), `E8 [${stepLabel}]: meta content mismatch -> ${JSON.stringify(state)}`);
+      assert.equal(state.topVar.toUpperCase(), expectedHex.toUpperCase(), `E8 [${stepLabel}]: --top-theme-color mismatch -> ${JSON.stringify(state)}`);
+      assert.equal(state.rootBg, hexToRgbString(expectedHex), `E8 [${stepLabel}]: root backgroundColor mismatch -> ${JSON.stringify(state)}`);
+      return state;
+    }
+
+    // E8a: 二级页（15天）light -> dark -> light 往返切换
+    setClockNowMs(null);
+    setScenario('clear_day');
+    await reloadAndWait(cdp, `${baseUrl}?e8=day15`);
+    await waitForSelector(cdp, 'nav[aria-label="主视图切换"]');
+    await sleep(450);
+    await clickTabAndWait(cdp, '15天');
+    await assertMainViewUnobstructed(cdp, 'e8-day15', `document.body.innerText.includes('15天')`);
+    await toggleThemeViaSettingsAndAssertTopChrome('light', '#F5F2EB', 'day15-light-1');
+    await toggleThemeViaSettingsAndAssertTopChrome('dark', '#0E1419', 'day15-dark');
+    await toggleThemeViaSettingsAndAssertTopChrome('light', '#F5F2EB', 'day15-light-2');
+
+    // E8b: 首页白昼晴（sunny-01.jpg）dark -> light 往返切换
+    await clickTabAndWait(cdp, '今日');
+    await assertMainViewUnobstructed(cdp, 'e8-home-sunny', `Boolean(document.querySelector('button[aria-label="打开城市列表抽屉"]'))`);
+    await toggleThemeViaSettingsAndAssertTopChrome('dark', '#2A302D', 'home-sunny-dark');
+    await toggleThemeViaSettingsAndAssertTopChrome('light', '#C5CAA0', 'home-sunny-light');
+
+    // E8c: 首页星夜（night-01.jpg）light -> dark 往返切换，严禁出现 #182b45 水平色差断层
+    setScenario('clear_night');
+    await cdp.eval(`(() => {
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith('wgfy_cache_v1_')) localStorage.removeItem(k);
+      }
+    })()`);
+    await reloadAndWait(cdp, `${baseUrl}?e8=night01`);
+    await waitForSelector(cdp, 'nav[aria-label="主视图切换"]');
+    await sleep(500);
+    await assertMainViewUnobstructed(cdp, 'e8-home-night01', `Boolean(document.querySelector('button[aria-label="打开城市列表抽屉"]'))`);
+    const e8NightLight = await toggleThemeViaSettingsAndAssertTopChrome('light', '#283466', 'home-night01-light');
+    assert.notEqual(e8NightLight.metaContent.toLowerCase(), '#182b45');
+    await toggleThemeViaSettingsAndAssertTopChrome('dark', '#283466', 'home-night01-dark');
+    console.log('[E8] PASS — Settings modal round-trip top-chrome sync verified on day15 (#F5F2EB<->#0E1419), sunny-01 (#2A302D<->#C5CAA0), and night-01 (#283466 seamless)');
+
     assert.equal(consoleErrors.length, 0, `Unexpected console.error: ${JSON.stringify(consoleErrors)}`);
     assert.equal(pageErrors.length, 0, `Unexpected pageerror: ${JSON.stringify(pageErrors)}`);
 
-    console.log(`[verify:dark-e2e] PASS — All E1-E7 gates passed | screenshots: ${screenshotDir}`);
+    console.log(`[verify:dark-e2e] PASS — All E1-E8 gates passed | screenshots: ${screenshotDir}`);
   } finally {
     if (cdp) cdp.close();
     if (chromeProc && !chromeProc.killed) {

@@ -207,6 +207,12 @@ test('T4: 三十张场景图深色光学参数与物理顶色亮度六态契约'
     };
 
     const surface = atmosphere.resolveHeroSurface(fakeAtm, 'dark');
+    const lightSurface = atmosphere.resolveHeroSurface(fakeAtm, 'light');
+    assert.match(
+      lightSurface.lightTopColor || '',
+      /^#[0-9a-fA-F]{6}$/,
+      `${file} 必须返回合法的浅色顶行色 lightTopColor，实际=${lightSurface.lightTopColor}`
+    );
     if (!isNight) {
       assert.ok(
         surface.veilB >= 0.63 && surface.veilB <= 1.0,
@@ -231,8 +237,47 @@ test('T4: 三十张场景图深色光学参数与物理顶色亮度六态契约'
     surface: sunnyLightSurf,
     resolvedTheme: 'light',
   });
-  assert.equal(s1.topColor, sunnyAtm.solidBackdrop);
+  assert.equal(s1.topColor, sunnyLightSurf.lightTopColor);
   assert.equal(s1.statusBarLightContent, false);
+
+  // night-01 / night-03 浅色与深色首页未滚动均精确对齐下移滤波后的真实顶行色（杜绝 #182b45 水平色差断层）
+  const night01Atm = atmosphere.resolveAtmosphere(0, false, 4, 0);
+  const night01LightSurf = atmosphere.resolveHeroSurface(night01Atm, 'light');
+  const night01DarkSurf = atmosphere.resolveHeroSurface(night01Atm, 'dark');
+  const n01LightTop = themeState.resolveTopBarContract({
+    tab: 'home',
+    scrolled: false,
+    atm: night01Atm,
+    surface: night01LightSurf,
+    resolvedTheme: 'light',
+  });
+  const n01DarkTop = themeState.resolveTopBarContract({
+    tab: 'home',
+    scrolled: false,
+    atm: night01Atm,
+    surface: night01DarkSurf,
+    resolvedTheme: 'dark',
+  });
+  assert.notEqual(n01LightTop.topColor.toLowerCase(), '#182b45', 'night-01 浅色顶色严禁再落旧 #182b45 造成色差断层');
+  assert.equal(n01LightTop.topColor.toUpperCase(), '#283466');
+  assert.equal(n01DarkTop.topColor.toUpperCase(), '#283466');
+  assert.equal(n01LightTop.statusBarLightContent, true);
+
+  const night03Atm = atmosphere.resolveAtmosphere(0, false, 4, 2);
+  const night03LightSurf = atmosphere.resolveHeroSurface(night03Atm, 'light');
+  const n03LightTop = themeState.resolveTopBarContract({
+    tab: 'home',
+    scrolled: false,
+    atm: night03Atm,
+    surface: night03LightSurf,
+    resolvedTheme: 'light',
+  });
+  assert.notEqual(n03LightTop.topColor.toLowerCase(), '#182b45', 'night-03 浅色顶色严禁再落旧 #182b45');
+  assert.equal(n03LightTop.topColor.toUpperCase(), '#143360');
+
+  const nightRain01Atm = atmosphere.resolveAtmosphere(61, false, 8, 0);
+  const nightRain01Surf = atmosphere.resolveHeroSurface(nightRain01Atm, 'light');
+  assert.equal(nightRain01Surf.lightTopColor.toUpperCase(), '#1C2345');
 
   const s2 = themeState.resolveTopBarContract({
     tab: 'home',
@@ -348,6 +393,17 @@ test('T6: 全仓静态卫生与 CSP 及 SW 预缓存门禁', () => {
     indexHtml,
     /<meta\s+name="color-scheme"\s+content="light dark"/i,
     'index.html 必须声明 color-scheme light dark'
+  );
+  const themeColorMetas = indexHtml.match(/<meta\s+[^>]*name="theme-color"[^>]*>/gi) || [];
+  assert.equal(
+    themeColorMetas.length,
+    1,
+    `index.html 必须只保留唯一 1 个 meta[name="theme-color"] 标签防 iOS WebKit 状态栏刷新失灵，实际=${themeColorMetas.length}`
+  );
+  assert.match(
+    indexHtml,
+    /<meta\s+name="apple-mobile-web-app-status-bar-style"\s+content="default"\s*\/>/i,
+    'index.html 必须保留 apple-mobile-web-app-status-bar-style="default"'
   );
   assert.equal(
     fs.existsSync(path.join(ROOT, 'public', 'theme-init.js')),
