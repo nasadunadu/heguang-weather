@@ -2,6 +2,16 @@
 
 所有 Web PWA、iOS Standalone 与 Android 客户端发布均以此文件与 `package.json` 版本号作为唯一真相源。
 
+## [1.5.1]
+
+### Fixed & Improved
+- **根治多城跨自然日白屏死循环（Web + iOS + Android 同源）**：
+  - 修复跨自然日后旧缓存 40 天数组缩水导致 `Day40Chart` 刻度下标越界崩溃与反复白屏的问题：曲线刻度下标严格边界钳制，`realignBundleDatesToToday` 与 `buildChinaDirectBundle` 自动补齐满 40 天并重算 `stats40`。
+- **全链路缓存自愈与存储瘦身**：
+  - 过期兜底缓存新增 7 天硬淘汰上限，损坏或异常缓存读取即自动清除自愈；将 `om_ec46` 原始 51 成员大矩阵迁出 `localStorage`（仅保留内存并顺手清理历史大键），彻底消除本地存储满盘导致的写入失败。
+- **顶层错误边界自愈与多城视窗化懒挂载提速**：
+  - 新增顶层 `AppErrorBoundary` 错误边界，异常时可一键仅清理天气缓存快速恢复（严格保留关注城市与偏好设置）并附脱敏 `app_crash` 事件上报；`CityPager` 升级视窗化懒挂载（仅完整挂载当前城及左右相邻城），显著降低多城内存占用并提升滑动流畅度。
+
 ## [1.5.0]
 
 ### Added & Improved

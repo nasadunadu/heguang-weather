@@ -1,11 +1,13 @@
 {
-  "version": "1.5.0",
-  "versionCode": 26,
-  "apkUrl": "https://k.mykkai.com/heguang/heguang-weather-v1.5.0-android.apk",
+  "version": "1.5.1",
+  "versionCode": 27,
+  "apkUrl": "https://k.mykkai.com/heguang/heguang-weather-v1.5.1-android.apk",
   "pageUrl": "https://k.mykkai.com/heguang/",
   "sizeLabel": "12.9 MB",
+  "sizeBytes": 13564763,
+  "sha256": "72c7b7546337bff0613f66bf7460f56a0097cf83bb8ba974d05d46de18339307",
   "notes": [
-    "新增「玄砚秘色」全站暗夜模式与跟随系统亮暗切换：首帧零闪白，27 张水墨图汝窑暮青护眼罩染、24 节气左遮白右暖灯展卷，Android 系统栏原生联动与桌面小组件夜釉同步上线",
-    "根治首屏与节气画同屏双日月重叠，修复 iOS 桌面版星夜顶栏色差横线；全链路 8 项自动刷新提速（雨雪 3 分钟/晴 10 分钟自适应轮询、切城唤醒 30 秒同步、桌面小组件 30 分钟刷、服务端初雨破旧零回波联动）"
+    "紧急修复多城跨自然日后 40 天数组缩水引发的白屏崩溃问题：全链路自动补齐 40 天序列并加固图表越界守卫，坏缓存与超 7 天旧缓存自动自愈清理",
+    "将 40 天原始集合大矩阵迁出本地存储防满盘写入失败，新增顶层错误边界支持一键清天气缓存恢复（保留关注城市与设置），多城横滑升级视窗化懒挂载更省内存更流畅"
   ]
 }
