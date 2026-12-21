@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Droplets } from 'lucide-react';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { getWeatherInfo } from '../../constants/weather';
 import type { Daily40Point, ResolvedTheme, WeatherStats40 } from '../../types/weather';
+import { buildDay40XTickIndices } from '../../utils/day40ChartSafety';
 import { formatDateParts } from '../../utils/format';
 import {
   detectKeyDropCallouts,
@@ -42,8 +43,13 @@ export function Day40Chart({
   const uid = useId().replace(/:/g, '');
   const fillGradId = `d40MeanFill-${uid}`;
 
-  const safeIdx = Math.max(0, Math.min(days.length - 1, selectedIdx));
-  const activeDay = days[safeIdx] || days[0];
+  const safeDays = useMemo(
+    () => (Array.isArray(days) ? days.filter((d): d is Daily40Point => Boolean(d && typeof d.date === 'string')) : []),
+    [days]
+  );
+
+  const safeIdx = safeDays.length > 0 ? Math.max(0, Math.min(safeDays.length - 1, selectedIdx)) : 0;
+  const activeDay = safeDays[safeIdx] || safeDays[0];
 
   const showRainTrack = showRainBars && !compact;
   const W = fullscreen ? 920 : 372;
@@ -61,27 +67,43 @@ export function Day40Chart({
   const rainBottomY = baseLineY + rainBandH;
   const rainDropY = baseLineY + (fullscreen ? 24 : 22);
 
-  const maxIdx = Math.max(0, days.findIndex((d) => d.date === stats.maxDay.date));
-  const minIdx = Math.max(0, days.findIndex((d) => d.date === stats.minDay.date));
+  const safeMaxDay = useMemo(() => {
+    if (!safeDays.length) return null;
+    if (stats?.maxDay && typeof stats.maxDay.tmax === 'number' && Number.isFinite(stats.maxDay.tmax)) {
+      return stats.maxDay;
+    }
+    return safeDays.reduce((a, b) => (b.tmax > a.tmax ? b : a), safeDays[0]);
+  }, [safeDays, stats?.maxDay]);
 
-  const dropCallouts = useMemo(() => detectKeyDropCallouts(days, maxIdx, minIdx), [days, maxIdx, minIdx]);
+  const safeMinDay = useMemo(() => {
+    if (!safeDays.length) return null;
+    if (stats?.minDay && typeof stats.minDay.tmin === 'number' && Number.isFinite(stats.minDay.tmin)) {
+      return stats.minDay;
+    }
+    return safeDays.reduce((a, b) => (b.tmin < a.tmin ? b : a), safeDays[0]);
+  }, [safeDays, stats?.minDay]);
+
+  const maxIdx = safeMaxDay ? Math.max(0, safeDays.findIndex((d) => d.date === safeMaxDay.date)) : 0;
+  const minIdx = safeMinDay ? Math.max(0, safeDays.findIndex((d) => d.date === safeMinDay.date)) : 0;
+
+  const dropCallouts = useMemo(() => detectKeyDropCallouts(safeDays, maxIdx, minIdx), [safeDays, maxIdx, minIdx]);
 
   const rainIndices = useMemo(() => {
     const list: number[] = [];
-    days.forEach((d, idx) => {
+    safeDays.forEach((d, idx) => {
       if (isRainDay40(d)) list.push(idx);
     });
     return list;
-  }, [days]);
+  }, [safeDays]);
 
   const xOf = useCallback(
-    (idx: number) => padL + (idx / Math.max(1, days.length - 1)) * plotW,
-    [padL, plotW, days.length]
+    (idx: number) => padL + (idx / Math.max(1, safeDays.length - 1)) * plotW,
+    [padL, plotW, safeDays.length]
   );
 
   const pickIndexFromClient = useCallback(
     (clientX: number, clientY: number, snapToRainDrop: boolean) => {
-      if (!svgRef.current || !onSelectIdx || !days.length) return;
+      if (!svgRef.current || !onSelectIdx || !safeDays.length) return;
       const rect = svgRef.current.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
 
@@ -115,15 +137,21 @@ export function Day40Chart({
         }
       }
 
-      const idx = Math.round(((clampedX - padL) / plotW) * (days.length - 1));
-      onSelectIdx(Math.max(0, Math.min(days.length - 1, idx)));
+      const idx = Math.round(((clampedX - padL) / plotW) * (safeDays.length - 1));
+      onSelectIdx(Math.max(0, Math.min(safeDays.length - 1, idx)));
     },
-    [W, H, padL, padR, plotW, days.length, onSelectIdx, fullscreen, showRainTrack, baseLineY, rainIndices, xOf]
+    [W, H, padL, padR, plotW, safeDays.length, onSelectIdx, fullscreen, showRainTrack, baseLineY, rainIndices, xOf]
   );
 
-  if (!days.length) return null;
+  if (!safeDays.length || !activeDay || !safeMaxDay || !safeMinDay) {
+    return (
+      <div className="flex items-center justify-center rounded-xl bg-[var(--bg-card-soft)] py-7 text-[13px] text-[var(--ink-muted)]">
+        正在同步未来40天趋势…
+      </div>
+    );
+  }
 
-  const allT = days.flatMap((d) => [d.p90, d.p10, d.tmax, d.tmin, d.tmean]);
+  const allT = safeDays.flatMap((d) => [d.p90, d.p10, d.tmax, d.tmin, d.tmean]);
   const rawMax = Math.max(...allT);
   const rawMin = Math.min(...allT);
   const step = rawMax - rawMin > 28 ? 8 : rawMax - rawMin > 16 ? 6 : 4;
@@ -142,8 +170,8 @@ export function Day40Chart({
 
   const yOf = (t: number) => padT + ((maxT - t) / spanT) * tempH;
 
-  const detDays = days.slice(0, 16);
-  const seaDays = days.slice(15);
+  const detDays = safeDays.slice(0, 16);
+  const seaDays = safeDays.slice(15);
 
   const detMaxPath = detDays.map((d, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)} ${yOf(d.tmax).toFixed(1)}`).join(' ');
   const detMeanPath = detDays.map((d, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)} ${yOf(d.tmean).toFixed(1)}`).join(' ');
@@ -166,20 +194,18 @@ export function Day40Chart({
     .join(' ');
   const bandPolygon = `${upperBand} ${lowerBand}`;
 
-  const fullMeanTop = days.map((d, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)} ${yOf(d.tmean).toFixed(1)}`).join(' ');
-  const meanAreaPath = `${fullMeanTop} L ${xOf(days.length - 1).toFixed(1)} ${baseLineY.toFixed(1)} L ${xOf(0).toFixed(1)} ${baseLineY.toFixed(1)} Z`;
+  const fullMeanTop = safeDays.map((d, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)} ${yOf(d.tmean).toFixed(1)}`).join(' ');
+  const meanAreaPath = `${fullMeanTop} L ${xOf(safeDays.length - 1).toFixed(1)} ${baseLineY.toFixed(1)} L ${xOf(0).toFixed(1)} ${baseLineY.toFixed(1)} Z`;
 
   const maxX = xOf(maxIdx);
-  const maxY = yOf(stats.maxDay.tmax);
+  const maxY = yOf(safeMaxDay.tmax);
   const minX = xOf(minIdx);
-  const minY = yOf(stats.minDay.tmin);
+  const minY = yOf(safeMinDay.tmin);
 
-  const dividerX = xOf(15.5);
-  const maxRain = Math.max(15, ...days.map((d) => d.precip));
+  const dividerX = xOf(Math.min(15.5, Math.max(0, safeDays.length - 1)));
+  const maxRain = Math.max(15, ...safeDays.map((d) => d.precip));
 
-  const xTickIndices = fullscreen
-    ? [0, 5, 10, 15, 21, 27, 33, days.length - 1]
-    : [0, 9, 19, 29, days.length - 1];
+  const xTickIndices = buildDay40XTickIndices(safeDays.length, fullscreen);
 
   const selX = xOf(safeIdx);
   const selMeanY = yOf(activeDay.tmean);
@@ -467,7 +493,7 @@ export function Day40Chart({
               fontWeight="600"
               fill="var(--temp-high)"
             >
-              峰 {Math.round(stats.maxDay.tmax)}°
+              峰 {Math.round(safeMaxDay.tmax)}°
             </text>
             <circle
               cx={minX}
@@ -485,7 +511,7 @@ export function Day40Chart({
               fontWeight="600"
               fill="var(--accent-plum)"
             >
-              谷 {Math.round(stats.minDay.tmin)}°
+              谷 {Math.round(safeMinDay.tmin)}°
             </text>
           </g>
 
@@ -516,7 +542,7 @@ export function Day40Chart({
               </text>
 
               {/* 淡蓝降水量微柱（深色更强更亮：普通 #5AA9E6 / 大 #8CC9F5 / 选中 #C3E3FB） */}
-              {days.map((d, idx) => {
+              {safeDays.map((d, idx) => {
                 if (d.precip < 0.4) return null;
                 const bh = Math.max(4, (Math.min(d.precip, maxRain) / maxRain) * (rainBandH - 14));
                 const bw = fullscreen ? 10 : 5.2;
@@ -545,7 +571,7 @@ export function Day40Chart({
               })}
 
               {/* 40 天雨滴 / 晴日微点（点击任意雨滴点，上方气温同步联动） */}
-              {days.map((d, idx) => {
+              {safeDays.map((d, idx) => {
                 const cx = xOf(idx);
                 const rain = isRainDay40(d);
                 const active = idx === safeIdx;
@@ -643,18 +669,22 @@ export function Day40Chart({
           )}
 
           {/* X 轴日期刻度 */}
-          {xTickIndices.map((ti) => (
-            <text
-              key={ti}
-              x={xOf(ti)}
-              y={H - 3}
-              textAnchor={ti === 0 ? 'start' : ti === days.length - 1 ? 'end' : 'middle'}
-              fontSize={fullscreen ? 13 : 11.5}
-              fill="var(--ink-muted)"
-            >
-              {formatDateParts(days[ti].date).mdDot}
-            </text>
-          ))}
+          {xTickIndices.map((ti) => {
+            const tickDay = safeDays[ti];
+            if (!tickDay) return null;
+            return (
+              <text
+                key={ti}
+                x={xOf(ti)}
+                y={H - 3}
+                textAnchor={ti === 0 ? 'start' : ti === safeDays.length - 1 ? 'end' : 'middle'}
+                fontSize={fullscreen ? 13 : 11.5}
+                fill="var(--ink-muted)"
+              >
+                {formatDateParts(tickDay.date).mdDot}
+              </text>
+            );
+          })}
         </svg>
       </div>
 

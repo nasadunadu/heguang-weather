@@ -202,6 +202,7 @@ export function CityPager({
       {cities.map((city, idx) => {
         const isActive = city.id === activeCityId;
         const isNearby = Math.abs(idx - activeIdx) === 1;
+        const shouldMountFull = isActive || isNearby;
         const cityBundle = resolvedBundles[city.id];
         const isCityLoading = Boolean(loadingById[city.id]);
 
@@ -213,28 +214,47 @@ export function CityPager({
               idx > 0 ? 'border-l-[2.5px] border-[#0c141d]' : ''
             }`}
           >
-            <HomeView
-              bundle={cityBundle}
-              cities={cities}
-              cityIndex={idx}
-              isActive={isActive}
-              isNearby={isNearby}
-              loading={isCityLoading}
-              locating={locating}
-              showSunGlowBanner={showSunGlowBanner}
-              resolvedTheme={resolvedTheme}
-              onScrolledChange={isActive ? onActiveScrolledChange : undefined}
-              onOpenCities={onOpenCities}
-              onOpenSettings={onOpenSettings}
-              onOpenShare={onOpenShare}
-              onLocate={onLocate}
-              onRefresh={onRefresh}
-              onSelectCityId={scrollToCityById}
-              onOpenHourlyDetail={onOpenHourlyDetail}
-              onGoDay15={onGoDay15}
-              onGoDay40={onGoDay40}
-              onGoScenic={onGoScenic}
-            />
+            {shouldMountFull ? (
+              <HomeView
+                bundle={cityBundle}
+                cities={cities}
+                cityIndex={idx}
+                isActive={isActive}
+                isNearby={isNearby}
+                loading={isCityLoading}
+                locating={locating}
+                showSunGlowBanner={showSunGlowBanner}
+                resolvedTheme={resolvedTheme}
+                onScrolledChange={isActive ? onActiveScrolledChange : undefined}
+                onOpenCities={onOpenCities}
+                onOpenSettings={onOpenSettings}
+                onOpenShare={onOpenShare}
+                onLocate={onLocate}
+                onRefresh={onRefresh}
+                onSelectCityId={scrollToCityById}
+                onOpenHourlyDetail={onOpenHourlyDetail}
+                onGoDay15={onGoDay15}
+                onGoDay40={onGoDay40}
+                onGoScenic={onGoScenic}
+              />
+            ) : (
+              <div
+                aria-hidden="true"
+                className="flex h-full w-full flex-col justify-between bg-[var(--bg-canvas)] px-5 pt-safe-hero pb-28 text-[var(--ink-primary)]"
+              >
+                <div className="pt-2">
+                  <div className="truncate text-[18.5px] font-semibold tracking-tight opacity-70">
+                    {city.name}
+                  </div>
+                  <div className="mt-1 text-[13px] text-[var(--ink-muted)]">和光天气</div>
+                </div>
+                <div className="space-y-3">
+                  <div className="h-24 w-36 rounded-2xl bg-[var(--bg-card-soft)] opacity-60" />
+                  <div className="h-24 w-full rounded-[20px] bg-[var(--bg-card)] opacity-60" />
+                  <div className="h-36 w-full rounded-[22px] bg-[var(--bg-card)] opacity-50" />
+                </div>
+              </div>
+            )}
           </div>
         );
       })}

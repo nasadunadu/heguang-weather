@@ -780,9 +780,9 @@ export const HomeView = memo(function HomeView({
             className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-xl bg-[var(--bg-card-tint)] px-3.5 py-2.5 text-[15.5px] font-medium text-[var(--ink-primary)] transition hover:opacity-90 active:scale-[0.99]"
           >
             <span className="min-w-0 truncate tabular-nums">
-              最高 <strong className="text-[17px] font-bold text-[var(--accent-terracotta)]">{Math.round(stats40.maxDay.tmax)}°</strong>
+              最高 <strong className="text-[17px] font-bold text-[var(--accent-terracotta)]">{Math.round(stats40?.maxDay?.tmax ?? today.tmax)}°</strong>
               <span className="mx-2 opacity-40">·</span>
-              最低 <strong className="text-[17px] font-bold text-[var(--accent-celadon)]">{Math.round(stats40.minDay.tmin)}°</strong>
+              最低 <strong className="text-[17px] font-bold text-[var(--accent-celadon)]">{Math.round(stats40?.minDay?.tmin ?? today.tmin)}°</strong>
             </span>
             <span className="inline-flex shrink-0 items-center gap-0.5 text-[15px] font-semibold text-[var(--accent-celadon)]">
               <span>详情</span>

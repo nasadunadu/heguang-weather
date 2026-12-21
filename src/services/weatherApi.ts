@@ -8,6 +8,7 @@ import type {
   AirQuality,
   CityLocation,
   CurrentWeather,
+  Daily40Point,
   DailyForecast,
   HourlyPoint,
   ModelDailySeries,
@@ -20,7 +21,7 @@ import type {
 } from '../types/weather';
 import { clamp, computeCnAqi, getTodayYmdInTz, shiftYmd } from '../utils/format';
 import { CLIENT_TTL_MAIN_MS } from '../utils/refreshPolicy';
-import { coordBucket, getCache, getStaleCache, setCache } from './cache';
+import { coordBucket, getCache, getStaleCache, removeCache, setCache } from './cache';
 import { buildFallbackBundle } from './fallbackSnapshot';
 import {
   analyzeDaily40,
@@ -57,14 +58,15 @@ async function cachedFetch<T>(
   ttlMs: number,
   url: string,
   forceRefresh: boolean,
-  timeoutMs = 8000
+  timeoutMs = 8000,
+  persist = true
 ): Promise<{ json: T; ms: number; cached: boolean }> {
   if (!forceRefresh) {
     const hit = getCache<T>(cacheKey);
     if (hit) return { json: hit, ms: 0, cached: true };
   }
   const res = await fetchJsonTimed<T>(url, timeoutMs);
-  setCache(cacheKey, res.json, ttlMs);
+  setCache(cacheKey, res.json, ttlMs, { persist });
   return { ...res, cached: false };
 }
 
@@ -267,42 +269,212 @@ export function isBundleFresh(
 }
 
 /**
- * 将本地缓存骨架的日预报自动滚动对齐到今天（冷启瞬开/离线兜底时，昨日自动滚入 yesterday，绝不将昨日当今天展示）
+ * 校验缓存反序列化后的 WeatherBundle 核心结构完整性，阻断损坏或残缺缓存进入首帧渲染。
  */
-export function realignBundleDatesToToday(bundle: WeatherBundle, now = new Date()): WeatherBundle {
-  const todayDate = getTodayYmdInTz(bundle.timezone || 'Asia/Shanghai', now);
-  const firstDate = bundle.daily16?.[0]?.date;
-  if (!firstDate || firstDate >= todayDate) return bundle;
+export function isValidWeatherBundle(value: unknown): value is WeatherBundle {
+  if (!value || typeof value !== 'object') return false;
+  const b = value as Partial<WeatherBundle>;
+  if (
+    !b.current ||
+    typeof b.current !== 'object' ||
+    typeof b.current.temp !== 'number' ||
+    !Number.isFinite(b.current.temp) ||
+    typeof b.current.code !== 'number'
+  ) {
+    return false;
+  }
+  if (!b.aqi || typeof b.aqi !== 'object' || typeof b.aqi.cnAqi !== 'number') {
+    return false;
+  }
+  if (
+    !Array.isArray(b.daily16) ||
+    b.daily16.length === 0 ||
+    !b.daily16[0] ||
+    typeof b.daily16[0].date !== 'string' ||
+    typeof b.daily16[0].tmax !== 'number' ||
+    typeof b.daily16[0].tmin !== 'number'
+  ) {
+    return false;
+  }
+  if (!Array.isArray(b.hourly48)) {
+    return false;
+  }
+  if (
+    !Array.isArray(b.daily40) ||
+    b.daily40.length === 0 ||
+    !b.daily40[0] ||
+    typeof b.daily40[0].date !== 'string'
+  ) {
+    return false;
+  }
+  if (
+    !b.stats40 ||
+    typeof b.stats40 !== 'object' ||
+    !b.stats40.maxDay ||
+    typeof b.stats40.maxDay.tmax !== 'number' ||
+    !Number.isFinite(b.stats40.maxDay.tmax) ||
+    !b.stats40.minDay ||
+    typeof b.stats40.minDay.tmin !== 'number' ||
+    !Number.isFinite(b.stats40.minDay.tmin)
+  ) {
+    return false;
+  }
+  return true;
+}
 
-  const alignedDaily16 = bundle.daily16.filter((d) => d.date >= todayDate);
-  if (alignedDaily16.length === 0) return bundle;
+/**
+ * 将不足 40 天的 daily40 数组平稳阻尼补齐至完整 40 天，杜绝任何短数组落盘或上屏越界。
+ */
+function padDaily40To40(
+  days: ReadonlyArray<Partial<Daily40Point> & { date?: string }>,
+  fallbackDaily16: DailyForecast[]
+): Daily40Point[] {
+  const byDate = new Map<string, DailyForecast>();
+  for (const d of fallbackDaily16) {
+    if (d && typeof d.date === 'string') byDate.set(d.date, d);
+  }
+
+  const validRaw = days.filter((d): d is Partial<Daily40Point> & { date: string } =>
+    Boolean(d && typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date))
+  );
+
+  if (validRaw.length === 0) {
+    return buildDaily40WithAnchoring(null, fallbackDaily16);
+  }
+
+  const result: Daily40Point[] = validRaw.slice(0, 40).map((d, idx) => {
+    const ref = byDate.get(d.date) || fallbackDaily16[Math.min(idx, Math.max(0, fallbackDaily16.length - 1))];
+    const tmax = typeof d.tmax === 'number' && Number.isFinite(d.tmax) ? d.tmax : ref?.tmax ?? 14;
+    const tmin = typeof d.tmin === 'number' && Number.isFinite(d.tmin) ? d.tmin : ref?.tmin ?? 6;
+    const safeTmax = Math.max(tmax, tmin);
+    const tmean =
+      typeof d.tmean === 'number' && Number.isFinite(d.tmean)
+        ? d.tmean
+        : +((safeTmax + tmin) / 2).toFixed(1);
+    return {
+      date: d.date,
+      dayIndex: idx + 1,
+      tier: d.tier === 'seasonal' || idx >= 16 ? 'seasonal' : 'deterministic',
+      tmax: safeTmax,
+      tmin,
+      tmean,
+      p10: typeof d.p10 === 'number' && Number.isFinite(d.p10) ? d.p10 : +(tmin - 1.5).toFixed(1),
+      p90: typeof d.p90 === 'number' && Number.isFinite(d.p90) ? d.p90 : +(safeTmax + 1.5).toFixed(1),
+      precip: typeof d.precip === 'number' && Number.isFinite(d.precip) ? d.precip : ref?.precip ?? 0,
+      prob: typeof d.prob === 'number' && Number.isFinite(d.prob) ? d.prob : ref?.prob ?? 15,
+      code: typeof d.code === 'number' && Number.isFinite(d.code) ? d.code : ref?.code ?? 2,
+      wxKey: d.wxKey ?? ref?.wxKey,
+    };
+  });
+
+  const tailSlice = result.slice(-5);
+  const anchorMax = tailSlice.length
+    ? tailSlice.reduce((s, d) => s + d.tmax, 0) / tailSlice.length
+    : 14;
+  const anchorMin = tailSlice.length
+    ? tailSlice.reduce((s, d) => s + d.tmin, 0) / tailSlice.length
+    : 6;
+
+  while (result.length < 40 && result.length > 0) {
+    const last = result[result.length - 1];
+    const iso = shiftYmd(last.date, 1);
+    if (!iso) break;
+    const wave = Math.sin(result.length * 0.45) * 1.4;
+    const tmax = +(last.tmax * 0.78 + anchorMax * 0.22 + wave * 0.4).toFixed(1);
+    const tmin = +(last.tmin * 0.78 + anchorMin * 0.22 + wave * 0.35).toFixed(1);
+    const safeTmax = Math.max(tmax, tmin + 1.5);
+    result.push({
+      date: iso,
+      dayIndex: result.length + 1,
+      tier: 'seasonal',
+      tmax: safeTmax,
+      tmin,
+      tmean: +((safeTmax + tmin) / 2).toFixed(1),
+      p10: +(tmin - 3.0).toFixed(1),
+      p90: +(safeTmax + 3.0).toFixed(1),
+      precip: 0.4,
+      prob: 24,
+      code: 2,
+    });
+  }
+
+  return result;
+}
+
+/**
+ * 将本地缓存骨架的日预报自动滚动对齐到今天（冷启瞬开/离线兜底时，昨日自动滚入 yesterday，绝不将昨日当今天展示）：
+ * - 若骨架已全部过期（无任何 >= today 日预报），返回 null 触发重新拉取或安全回退；
+ * - 跨日裁剪 daily40 后自动平稳补齐至 40 天并重算 stats40，彻底杜绝短数组越界崩溃。
+ */
+export function realignBundleDatesToToday(
+  bundle: WeatherBundle,
+  now = new Date()
+): WeatherBundle | null {
+  if (!bundle || typeof bundle !== 'object' || !Array.isArray(bundle.daily16) || bundle.daily16.length === 0) {
+    return null;
+  }
+
+  const todayDate = getTodayYmdInTz(bundle.timezone || 'Asia/Shanghai', now);
+  const alignedDaily16 = bundle.daily16.filter((d) => d && typeof d.date === 'string' && d.date >= todayDate);
+  if (alignedDaily16.length === 0) return null;
+
+  const firstDate = bundle.daily16[0]?.date;
+  const rawDaily40 = Array.isArray(bundle.daily40) ? bundle.daily40 : [];
+  const needsDayRoll = !firstDate || firstDate < todayDate;
+  const needsDaily40Repair =
+    rawDaily40.length < 40 ||
+    !bundle.stats40?.maxDay ||
+    !bundle.stats40?.minDay ||
+    !Number.isFinite(bundle.stats40.maxDay.tmax) ||
+    !Number.isFinite(bundle.stats40.minDay.tmin);
+
+  if (!needsDayRoll && !needsDaily40Repair) {
+    return bundle;
+  }
 
   const expectedYesterday = shiftYmd(todayDate, -1);
   const nextYesterday =
     bundle.yesterday?.date === expectedYesterday
       ? bundle.yesterday
-      : bundle.daily16.find((d) => d.date === expectedYesterday) ?? null;
+      : bundle.daily16.find((d) => d?.date === expectedYesterday) ?? null;
 
-  const alignedDaily40 = bundle.daily40
-    .filter((d) => d.date >= todayDate)
-    .map((d, idx) => ({ ...d, dayIndex: idx + 1 }));
+  const filtered40 = rawDaily40.filter((d) => d && typeof d.date === 'string' && d.date >= todayDate);
+  const alignedDaily40 = padDaily40To40(filtered40, alignedDaily16);
+  const nextStats40 = analyzeDaily40(alignedDaily40);
 
   return {
     ...bundle,
     yesterday: nextYesterday,
     daily16: alignedDaily16,
-    daily40: alignedDaily40.length > 0 ? alignedDaily40 : bundle.daily40,
+    daily40: alignedDaily40,
+    stats40: nextStats40,
   };
 }
 
 export function getCachedWeatherBundle(
   location: CityLocation,
-  settings: UserSettings
+  settings: UserSettings,
+  now = new Date()
 ): WeatherBundle | null {
   const bucket = coordBucket(location.lat, location.lon);
   const bundleKey = `bundle_${bucket}_${settings.qweatherKey ? 'qw' : 'om'}`;
-  const hit = getStaleCache<WeatherBundle>(bundleKey);
-  return hit ? realignBundleDatesToToday({ ...hit, location, fromCache: true }) : null;
+  try {
+    const hit = getStaleCache<WeatherBundle>(bundleKey, now.getTime());
+    if (!hit) return null;
+    if (!isValidWeatherBundle(hit)) {
+      removeCache(bundleKey);
+      return null;
+    }
+    const aligned = realignBundleDatesToToday({ ...hit, location, fromCache: true }, now);
+    if (!aligned || !isValidWeatherBundle(aligned)) {
+      removeCache(bundleKey);
+      return null;
+    }
+    return aligned;
+  } catch {
+    removeCache(bundleKey);
+    return null;
+  }
 }
 
 /**
@@ -311,7 +483,7 @@ export function getCachedWeatherBundle(
  * - 1km 雷达 → 24h 逐时 → 15 天今天三处同源强一致；
  * - 16–40 天若本地已有 3 小时缓存则零耗时拼入，否则平滑占位交由后置任务静默加载。
  */
-function buildChinaDirectBundle(
+export function buildChinaDirectBundle(
   location: CityLocation,
   qw: QWeatherOverlay,
   baseSkeleton: WeatherBundle | null,
@@ -561,9 +733,13 @@ function buildChinaDirectBundle(
     const lastDetDate = detHead[detHead.length - 1]?.date || '';
     const seasonalTail = lastDetDate ? baseSkeleton.daily40.filter((d) => d.date > lastDetDate) : [];
     if (seasonalTail.length >= 10) {
-      daily40 = [...detHead, ...seasonalTail].slice(0, 40).map((d, idx) => ({ ...d, dayIndex: idx + 1 }));
-      hasReal40 = true;
+      const merged = [...detHead, ...seasonalTail].slice(0, 40).map((d, idx) => ({ ...d, dayIndex: idx + 1 }));
+      daily40 = padDaily40To40(merged, daily16);
+      hasReal40 = seasonalTail.length >= 20;
     }
+  }
+  if (daily40.length < 40) {
+    daily40 = padDaily40To40(daily40, daily16);
   }
   const stats40 = analyzeDaily40(daily40);
 
@@ -697,7 +873,10 @@ export async function loadWeatherBundle(
 
   if (!fRes?.json?.daily?.time) {
     if (baseSkeleton) {
-      return realignBundleDatesToToday({ ...baseSkeleton, location, isLive: false, fromCache: true });
+      const aligned = realignBundleDatesToToday({ ...baseSkeleton, location, isLive: false, fromCache: true });
+      if (aligned && isValidWeatherBundle(aligned)) {
+        return aligned;
+      }
     }
     return buildFallbackBundle(location);
   }
@@ -1018,7 +1197,8 @@ export async function loadExtended40Days(
       TTL_LONG,
       seasonalUrl,
       forceRefresh || !ecAligned,
-      9500
+      9500,
+      false
     );
     if (sRes.json?.daily) {
       seasonalJson = sRes.json;
@@ -1038,7 +1218,7 @@ export async function loadExtended40Days(
       const ensUrl = `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${lat}&longitude=${lon}&models=gfs05&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&forecast_days=35&timezone=auto`;
       const ens = await fetchJsonTimed<{ daily?: Record<string, unknown> }>(ensUrl, 7500);
       seasonalJson = ens.json;
-      setCache(`om_ec46_${bucket}`, ens.json, TTL_LONG);
+      setCache(`om_ec46_${bucket}`, ens.json, TTL_LONG, { persist: false });
       seasonalHealth = {
         id: 'seasonal',
         name: 'NOAA GFS 35 天延伸趋势（备源）',

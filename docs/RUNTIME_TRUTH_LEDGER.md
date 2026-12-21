@@ -19,15 +19,15 @@
 | **地标 POI 搜索** `searchCache` | 纯内存 `Map`（不落盘）；`q.toLowerCase()`（`2~40` 字符） | `SEARCH_CACHE_TTL_MS` **6h**；无 `fresh` 穿透 | 单 `Map` 硬顶 `MAX_CACHE_ENTRIES = 10000` |
 | **日配额账本** `qw-quota.json` | `STATS_DIR` 落盘；每 `10` 次和风穿透、告警触发或进程退出写盘 | 内存实时累计 `qwDailyCalls` / `caiyunDailyCalls` | 跨北京时间自然日分界前 `archiveDaySummarySync` 幂等归档 `api_day_summary` 后清零 |
 | **底层 API UV 状态** `api-uv-state.json` | `STATS_DIR` 原子重命名落盘（`QW_CACHE_FLUSH_INTERVAL_MS` **60s** 脏刷 + 退出落盘） | 同 `IP+UA` 当日仅记 1 台独立设备，按 `API_PLAT_KEYS` 6 端分桶 | 跨北京时间自然日分界自动重置内存与快照；集合硬上限 `API_UV_MAX_SET_SIZE = 50000` |
-| **月度埋点日志** `<月>.jsonl` | `STATS_DIR` 追加写；承接 `/api/t` 7 类 `TELEMETRY_EVENTS`、`api_uv` 与 `api_day_summary` | 请求即写（异常吞掉绝不阻塞主链路） | 按东八区自然月分文件；单文件硬上限 `STATS_MAX_FILE_BYTES = 50MB` |
+| **月度埋点日志** `<月>.jsonl` | `STATS_DIR` 追加写；承接 `/api/t` 8 类 `TELEMETRY_EVENTS`（含脱敏 `app_crash`）、`api_uv` 与 `api_day_summary` | 请求即写（异常吞掉绝不阻塞主链路） | 按东八区自然月分文件；单文件硬上限 `STATS_MAX_FILE_BYTES = 50MB` |
 
 ### 1.2 前端存储、业务缓存与 Service Worker 壳（`src/services/`、`public/sw.js`）
 
 | 缓存项与定位文件 | 介质与 Key 规则 | 生效 TTL 与手刷穿透 | 自然日对齐与持久化上限 |
 | :--- | :--- | :--- | :--- |
-| **城市主气象包** `cache.ts`、`weatherApi.ts`、`refreshPolicy.ts` | `memCache` + `localStorage`（`wgfy_cache_v1_`）；`bundle_${coordBucket}_${qw\|om}`（`0.01°`） | 鲜活 `TTL_MAIN`（`CLIENT_TTL_MAIN_MS`）**3min**；手刷 `forceRefresh=true` 跳过本地缓存并附 `&fresh=1` | `isBundleAlignedToToday` 跨北京时间自然日分界立判失效；旧骨架保留 `STALE_MAX_AGE_MS` **7d** 供瞬开与离线兜底（超 **7d** 读取即删） |
+| **城市主气象包** `cache.ts`、`weatherApi.ts`、`refreshPolicy.ts` | `memCache` + `localStorage`（`wgfy_cache_v1_`）；`bundle_${coordBucket}_${qw\|om}`（`0.01°`） | 鲜活 `TTL_MAIN`（`CLIENT_TTL_MAIN_MS`）**3min**；手刷 `forceRefresh=true` 跳过本地缓存并附 `&fresh=1` | `isBundleAlignedToToday` 跨北京时间自然日分界立判失效；`getStaleCache` 强制执行 `STALE_MAX_AGE_MS` **7d** 硬上限（超期或损坏读取即删）；`getCachedWeatherBundle` 经 `isValidWeatherBundle` + `realignBundleDatesToToday` 自动补齐满 40 天并重算 `stats40`，异常缓存自愈清除 |
 | **Open-Meteo 16d 兜底** `weatherApi.ts` | `memCache` + `localStorage`；`wgfy_cache_v1_om_f_${bucket}` | `TTL_MAIN` **3min**；`forceRefresh` 强制穿透 | `omStaleDay` 检测 `current.time` 早于目标时区今日即强制回源 |
-| **40d 次季节延伸** `weatherApi.ts` | `memCache` + `localStorage`；`wgfy_cache_v1_om_ec46_${bucket}`（EC46 / GFS35 备源） | `TTL_LONG` **3h**（首屏空闲 `1.8s` 或切入 40d Tab 后置静默拉取） | `ecAligned` 校验 `daily.time[0] >= todayYmd` 跨自然日强制重拉；手刷触发 `ensureExtended40Days(city, true)` 同步穿透 |
+| **40d 次季节延伸** `weatherApi.ts` | 纯内存 `memCache`（`persist: false`，不落盘原始 51 成员大矩阵防满盘配额失败，聚合后 40 天随 `bundle_*` 持久化）；`om_ec46_${bucket}` | `TTL_LONG` **3h**（首屏空闲 `1.8s` 或切入 40d Tab 后置静默拉取） | `ecAligned` 校验 `daily.time[0] >= todayYmd` 跨自然日强制重拉；手刷触发 `ensureExtended40Days(city, true)` 同步穿透；写入内存时自动顺手清理历史遗留 `localStorage` 同名大键 |
 | **沿海 3 日潮汐** `marineApi.ts` | `memCache` + `localStorage`；`wgfy_cache_v1_om_marine_v1_${bucket}` | 沿海 `TTL_MARINE_OK` **30min**；内陆无海负缓存 `TTL_MARINE_INLAND` **6h** | 未做跨自然日失效校验（详见第五节实锤暗坑） |
 | **去年历史同期** `historicalApi.ts` | `localStorage` 直存；`hgtc_hist_v1_${lat}_${lon}_${startHist}_${endHist}` | **7d** 长效缓存（Open-Meteo ERA5 历史再分析） | Key 自带起止日期区间，跨自然日窗口滑动自动换键 |
 | **PWA 静态应用壳** `public/sw.js` | Cache Storage `CACHE_NAME = 'hgtc-shell-v59'`（仅同源 GET 静态资源） | `/api/*`、`*/version.json` 与跨域请求直连网络永不缓存；HTML 导航 `Network-First`（`no-store`），带 hash 资源 `Cache-First` | `activate` 钩子自动清理全部非当前 `CACHE_NAME` 历史缓存桶 |
@@ -112,6 +112,7 @@
 | **Inv-7** | `regeo-proxy.mjs` `loadQwCacheSnapshotSync`；`scripts/check-version-sync.mjs`；`public/sw.js` | **网格快照与六端版本强锁**：快照恢复必验 `gridDegs`（失配整表丢弃）；`package.json`/`sw.js`/`iosViewport.ts`/`nativeBridge.ts`/`build.gradle`/`version.json` 六端版本强一致，且 `/api/*` 与 `version.json` 禁入 SW 缓存 |
 | **Inv-8** | `regeo-proxy.mjs` `parseQwAlertResponse`、`filterActiveAlerts`、`archiveDaySummarySync`；`WeatherAlertBanner.tsx` | **失效预警零残留、零负缓存与跨日幂等记账**：预警失败严禁写 `[]` 负缓存，双端按 `expireTime` 实时剔除已解除预警；跨自然日清零前必经 `archiveDaySummarySync` 幂等落盘 `api_day_summary` |
 | **Inv-9** | `atmosphere.ts` `SCENE_CELESTIAL` / `resolveEmblemDescriptor` / `resolveHeroSurface`；`solarTermsCatalog.ts` `SOLAR_TERM_CELESTIAL`；`themeState.ts` | **双主题光学契约与零双日月硬守卫**：`resolveAtmosphere` 保持原签名与 `isDarkText` 不变以守护 Android 小组件契约；原画含日月场景（`night-01/03`、`sunny-01/08`）与秋分/冬至节气画头强锁 `celestialSuppressed` 杜绝双日月同屏；`night-01/03` 双主题统一下移 `60px` 配 17 段羽化补色；`data-theme="xuanmi"` 启用玄砚秘色令牌、`HeguangSystemBars` 原生底栏反色及系统深色下白昼桌面小组件暮青暗釉罩（`argb(170,16,26,34)`） |
+| **Inv-10** | `day40ChartSafety.ts` `buildDay40XTickIndices` / `clearWeatherCachesOnly`；`AppErrorBoundary.tsx`；`CityPager.tsx`；`cache.ts` `getStaleCache` | **防白屏与缓存自愈硬守卫**：`Day40Chart` 刻度下标硬约束 `0 <= ti < days.length`；`realignBundleDatesToToday` 与 `buildChinaDirectBundle` 严禁产出 `< 40` 天短数组并同步重算 `stats40`；`getStaleCache` 硬守 **7d** 上限；`CityPager` 仅对当前城及左右相邻城（`Math.abs(idx - activeIdx) <= 1`）完整挂载 `<HomeView>`；顶层 `AppErrorBoundary` 兜底渲染异常并支持仅清天气缓存自愈（严禁删除用户城市列表与偏好）及脱敏 `app_crash` 上报 |
 
 ### 六维破坏性推演暂缓备查项（空哥明确暂不动，留存供后续按需排期）
 
@@ -142,4 +143,4 @@
 | `GET /api/qweather` | `lat`、`lon` 必填（越界返 `400 invalid_coords`），可选 `fresh=1`；受 `checkRateLimit` + `checkAntiBotAndOrigin` 保护并计入 `recordApiTraffic` | `200` `{ available, cached, obs, minutely, hourly24, daily15, alerts, aqi, gridMeta }`；海外或全源熔断无缓存返 `{ available: false }` |
 | `GET /api/regeo` | `lat`、`lon`、`acc`（`1~50000m`）；国内 WGS-84 自动转 GCJ-02 调腾讯/高德双引擎热备 | `200` `{ name, admin, spot, source, cached? }`；海外返 `404 outside_china`，未配地图 Key 返 `503`，上游全败返 `502` |
 | `GET /api/geo-search` | `q`（`<2` 或 `>40` 字直接返空数组）；腾讯/高德 POI 坐标自动 `gcj02ToWgs84` 逆转回 WGS-84 | `200` `{ results, cached? }`（最多 `8` 条楼宇级候选） |
-| `GET /api/t` | `e` 须命中 7 类 `TELEMETRY_EVENTS`；受 `checkTelemetryOrigin` 校验同源/Capacitor Origin 或 `X-Requested-With: HeguangWeather` | 合法返 `204 No Content` 并异步落盘月度 `.jsonl`（IP 经 `sha256` 截断脱敏）；非法来源返 `403 telemetry_forbidden` |
+| `GET /api/t` | `e` 须命中 8 类 `TELEMETRY_EVENTS`（含脱敏 `app_crash`）；受 `checkTelemetryOrigin` 校验同源/Capacitor Origin 或 `X-Requested-With: HeguangWeather` | 合法返 `204 No Content` 并异步落盘月度 `.jsonl`（IP 经 `sha256` 截断脱敏）；非法来源返 `403 telemetry_forbidden` |

@@ -113,6 +113,20 @@ function reportPresence(): void {
 }
 
 let initialized = false;
+let crashReported = false;
+
+/**
+ * 顶层错误边界捕获异常时静默上报一次脱敏崩溃信号（仅复用 d/p/ch/v，不含任何堆栈或个人敏感信息）。
+ */
+export function reportCrashEvent(): void {
+  if (crashReported || typeof window === 'undefined' || !import.meta.env.PROD) return;
+  crashReported = true;
+  try {
+    sendEvent('app_crash');
+  } catch {
+    // ignore
+  }
+}
 
 export function initAnalytics(): void {
   if (initialized || typeof window === 'undefined' || !import.meta.env.PROD) return;

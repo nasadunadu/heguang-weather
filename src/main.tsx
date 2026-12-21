@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/theme.css';
 import App from './App';
+import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { initAnalytics } from './services/analytics';
 import { isNativeAndroid, isNativeApp } from './services/nativeBridge';
 import {
@@ -35,7 +36,9 @@ if (typeof document !== 'undefined' && isNativeAndroid()) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <AppErrorBoundary>
+      <App />
+    </AppErrorBoundary>
   </StrictMode>
 );
 

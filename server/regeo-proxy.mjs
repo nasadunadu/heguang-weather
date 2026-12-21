@@ -114,6 +114,7 @@ const TELEMETRY_EVENTS = new Set([
   'app_dau',
   'app_open',
   'pwa_install',
+  'app_crash',
 ]);
 const TELEMETRY_ORIGIN_RE = /^https?:\/\/(weather\.mykkai\.com|k\.mykkai\.com|localhost(:\d+)?|127\.0\.0\.1(:\d+)?)(\/|\?|$)|^capacitor:\/\/localhost(\/|$)/i;
 let statsDirReady = false;
