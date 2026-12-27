@@ -1,14 +1,13 @@
 {
-  "version": "1.5.1",
-  "versionCode": 27,
-  "apkUrl": "https://k.mykkai.com/heguang/heguang-weather-v1.5.1-android.apk",
+  "version": "1.5.2",
+  "versionCode": 28,
+  "apkUrl": "https://k.mykkai.com/heguang/heguang-weather-v1.5.2-android.apk",
   "pageUrl": "https://k.mykkai.com/heguang/",
   "sizeLabel": "12.9 MB",
-  "sizeBytes": 13564763,
-  "sha256": "72c7b7546337bff0613f66bf7460f56a0097cf83bb8ba974d05d46de18339307",
+  "sizeBytes": 13567419,
+  "sha256": "94837480bca6d4fdfceee4639b18e046ba51c7ed30c9694ee9644dfc0ebf3cdc",
   "notes": [
-    "全新「玄砚秘色」夜间模式上线",
-    "修复部分多城用户白屏与显示异常",
-    "天气与降雨雷达刷新提速"
+    "40天趋势图新增青釉「今天」实线与胶囊标记，一眼定位当日",
+    "优化40天图降温提示与极值避让，消除文字重叠与遮挡"
   ]
 }
