@@ -2,6 +2,13 @@ import { ChevronLeft, ChevronRight, Droplets } from 'lucide-react';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { getWeatherInfo } from '../../constants/weather';
 import type { Daily40Point, ResolvedTheme, WeatherStats40 } from '../../types/weather';
+import {
+  computeDay40CalloutLayout,
+  computeDay40PlotMetrics,
+  computeDay40XAxisLayout,
+  day40XOf,
+  pickDay40IndexFromSvgX,
+} from '../../utils/day40AnchorLayout';
 import { buildDay40XTickIndices } from '../../utils/day40ChartSafety';
 import { formatDateParts } from '../../utils/format';
 import {
@@ -52,20 +59,26 @@ export function Day40Chart({
   const activeDay = safeDays[safeIdx] || safeDays[0];
 
   const showRainTrack = showRainBars && !compact;
-  const W = fullscreen ? 920 : 372;
-  const H = fullscreen ? 304 : compact ? 168 : 276;
-  const padL = fullscreen ? 44 : 34;
-  const padR = fullscreen ? 24 : 14;
-  const padT = fullscreen ? 26 : compact ? 22 : 24;
-  const rainBandH = showRainTrack ? (fullscreen ? 46 : 40) : 0;
-  const xLabelH = fullscreen ? 24 : 20;
-  const padB = xLabelH + rainBandH;
-
-  const tempH = H - padT - padB;
-  const plotW = W - padL - padR;
-  const baseLineY = padT + tempH;
-  const rainBottomY = baseLineY + rainBandH;
-  const rainDropY = baseLineY + (fullscreen ? 24 : 22);
+  const metrics = useMemo(
+    () => computeDay40PlotMetrics({ fullscreen, compact, showRainTrack }),
+    [fullscreen, compact, showRainTrack]
+  );
+  const {
+    W,
+    H,
+    padL,
+    padR,
+    padT,
+    rainBandH,
+    tempH,
+    plotW,
+    plotPadLeft,
+    plotStartX,
+    plotEndX,
+    baseLineY,
+    rainBottomY,
+    rainDropY,
+  } = metrics;
 
   const safeMaxDay = useMemo(() => {
     if (!safeDays.length) return null;
@@ -97,8 +110,8 @@ export function Day40Chart({
   }, [safeDays]);
 
   const xOf = useCallback(
-    (idx: number) => padL + (idx / Math.max(1, safeDays.length - 1)) * plotW,
-    [padL, plotW, safeDays.length]
+    (idx: number) => day40XOf(idx, safeDays.length, metrics),
+    [safeDays.length, metrics]
   );
 
   const pickIndexFromClient = useCallback(
@@ -117,7 +130,7 @@ export function Day40Chart({
 
       const svgX = xRatio * W;
       const svgY = yRatio * H;
-      const clampedX = Math.max(padL, Math.min(W - padR, svgX));
+      const clampedX = Math.max(plotStartX, Math.min(plotEndX, svgX));
 
       // 点击下方降雨水滴行时，若落点在某下雨点附近，优先磁吸命中最近的雨滴点，手点超精准！
       if (snapToRainDrop && showRainTrack && svgY >= baseLineY - 8 && rainIndices.length > 0) {
@@ -137,10 +150,10 @@ export function Day40Chart({
         }
       }
 
-      const idx = Math.round(((clampedX - padL) / plotW) * (safeDays.length - 1));
-      onSelectIdx(Math.max(0, Math.min(safeDays.length - 1, idx)));
+      const idx = pickDay40IndexFromSvgX(svgX, safeDays.length, metrics);
+      onSelectIdx(idx);
     },
-    [W, H, padL, padR, plotW, safeDays.length, onSelectIdx, fullscreen, showRainTrack, baseLineY, rainIndices, xOf]
+    [W, H, plotStartX, plotEndX, safeDays.length, metrics, onSelectIdx, fullscreen, showRainTrack, baseLineY, rainIndices, xOf]
   );
 
   if (!safeDays.length || !activeDay || !safeMaxDay || !safeMinDay) {
@@ -197,20 +210,38 @@ export function Day40Chart({
   const fullMeanTop = safeDays.map((d, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)} ${yOf(d.tmean).toFixed(1)}`).join(' ');
   const meanAreaPath = `${fullMeanTop} L ${xOf(safeDays.length - 1).toFixed(1)} ${baseLineY.toFixed(1)} L ${xOf(0).toFixed(1)} ${baseLineY.toFixed(1)} Z`;
 
-  const maxX = xOf(maxIdx);
-  const maxY = yOf(safeMaxDay.tmax);
-  const minX = xOf(minIdx);
-  const minY = yOf(safeMinDay.tmin);
+  const calloutLayout = computeDay40CalloutLayout({
+    days: safeDays,
+    dropCallouts,
+    maxIdx,
+    minIdx,
+    maxTemp: safeMaxDay.tmax,
+    minTemp: safeMinDay.tmin,
+    metrics,
+    yOf,
+    fullscreen,
+  });
 
   const dividerX = xOf(Math.min(15.5, Math.max(0, safeDays.length - 1)));
   const maxRain = Math.max(15, ...safeDays.map((d) => d.precip));
 
   const xTickIndices = buildDay40XTickIndices(safeDays.length, fullscreen);
+  const xAxisLayout = computeDay40XAxisLayout({
+    daysLength: safeDays.length,
+    selectedIdx: safeIdx,
+    xTickIndices,
+    metrics,
+    fullscreen,
+    compact,
+  });
 
+  const todayX = xOf(0);
+  const isTodaySelected = safeIdx === 0;
   const selX = xOf(safeIdx);
   const selMeanY = yOf(activeDay.tmean);
   const selMaxY = yOf(activeDay.tmax);
   const selMinY = yOf(activeDay.tmin);
+  const surfaceBg = fullscreen ? (isDark ? 'var(--bg-canvas)' : '#faf8f2') : 'var(--bg-card)';
 
   const fp = formatDateParts(activeDay.date);
   const wmo = getWeatherInfo(activeDay.code, activeDay.wxKey);
@@ -269,13 +300,20 @@ export function Day40Chart({
           className={`mb-2.5 flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 transition-colors ${
             activeIsRain
               ? 'border-[#c4dff4] bg-[#f1f8fe] dark:border-[#6DB8EE]/28 dark:bg-[var(--precip-soft)]'
-              : 'border-[#e6dfd2] bg-[#faf8f2] dark:border-[rgba(190,214,226,0.06)] dark:bg-[var(--bg-card-soft)] dark:shadow-[var(--well-inset)]'
+              : isTodaySelected
+                ? 'border-[var(--day40-today-border)] bg-[#faf8f2] dark:border-[var(--day40-today-border)] dark:bg-[var(--bg-card-soft)] dark:shadow-[var(--well-inset)]'
+                : 'border-[#e6dfd2] bg-[#faf8f2] dark:border-[rgba(190,214,226,0.06)] dark:bg-[var(--bg-card-soft)] dark:shadow-[var(--well-inset)]'
           }`}
         >
           <div className="flex min-w-0 items-center gap-2">
             <WeatherIcon code={activeDay.code} wxKey={activeDay.wxKey} size={24} />
             <div className="min-w-0">
-              <div className="flex items-baseline gap-1.5 whitespace-nowrap text-[14px] leading-[19px] font-semibold text-[var(--ink-primary)]">
+              <div className="flex items-center gap-1.5 whitespace-nowrap text-[14px] leading-[19px] font-semibold text-[var(--ink-primary)]">
+                {isTodaySelected && (
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--day40-today-main)] px-1.5 py-[1px] text-[10px] leading-[14px] font-bold text-[var(--day40-today-on-solid)]">
+                    今天
+                  </span>
+                )}
                 <span className="tabular-nums">
                   {fp.zhDate} {fp.weekday}
                 </span>
@@ -368,10 +406,10 @@ export function Day40Chart({
           />
           {!compact && (
             <>
-              <text x={padL + 6} y={padT - 10} fontSize={fullscreen ? 12 : 10.5} fontWeight="500" fill="var(--ink-muted)">
+              <text x={padL + plotPadLeft + 8} y={padT - 11} fontSize={fullscreen ? 12 : 10.5} fontWeight="500" fill="var(--ink-muted)">
                 1–16天 近期精准预报
               </text>
-              <text x={dividerX + 8} y={padT - 10} fontSize={fullscreen ? 12 : 10.5} fontWeight="500" fill="var(--ink-muted)">
+              <text x={dividerX + 8} y={padT - 11} fontSize={fullscreen ? 12 : 10.5} fontWeight="500" fill="var(--ink-muted)">
                 17–40天 远期趋势参考
               </text>
             </>
@@ -426,96 +464,7 @@ export function Day40Chart({
             strokeLinecap="round"
           />
 
-          {/* 降温骤降拐点标注（深色玄砚暗底 + 同色描边） */}
-          <g pointerEvents="none">
-            {dropCallouts.map((c, idx) => {
-              const cx = xOf(c.idx);
-              const cy = yOf(c.temp);
-              const pillW = fullscreen ? 76 : 62;
-              const pillH = fullscreen ? 20 : 17;
-              const pillX = Math.max(padL + 2, Math.min(W - padR - pillW - 2, cx - pillW / 2));
-              const below = idx === 0 ? cy + 12 + pillH < baseLineY : cy - 10 - pillH < padT;
-              const pillY = below ? Math.min(baseLineY - pillH - 2, cy + 10) : Math.max(padT + 2, cy - pillH - 10);
-              const pillAccent = isDark ? (c.label.includes('降') ? '#8EC1E0' : '#E8A37E') : c.accent;
-
-              return (
-                <g key={`drop-${c.idx}`}>
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={fullscreen ? 4.2 : 3.4}
-                    fill="var(--chart-node-core)"
-                    stroke={pillAccent}
-                    strokeWidth="2"
-                  />
-                  <rect
-                    x={pillX}
-                    y={pillY}
-                    width={pillW}
-                    height={pillH}
-                    rx={pillH / 2}
-                    fill={isDark ? '#1C2730' : '#ffffff'}
-                    fillOpacity="0.94"
-                    stroke={pillAccent}
-                    strokeWidth="1"
-                    strokeOpacity={isDark ? '0.6' : '0.55'}
-                  />
-                  <text
-                    x={pillX + pillW / 2}
-                    y={pillY + pillH * 0.72}
-                    textAnchor="middle"
-                    fontSize={fullscreen ? 11.5 : 10}
-                    fontWeight="700"
-                    fill={pillAccent}
-                  >
-                    {c.label}
-                  </text>
-                </g>
-              );
-            })}
-          </g>
-
-          {/* 极值峰谷微标 */}
-          <g pointerEvents="none">
-            <circle
-              cx={maxX}
-              cy={maxY}
-              r={fullscreen ? 4 : 3.2}
-              fill="var(--chart-node-core)"
-              stroke="var(--temp-high)"
-              strokeWidth="2"
-            />
-            <text
-              x={Math.max(padL + 26, Math.min(W - padR - 26, maxX))}
-              y={Math.max(14, maxY - 8)}
-              textAnchor="middle"
-              fontSize={fullscreen ? 13.5 : 11.5}
-              fontWeight="600"
-              fill="var(--temp-high)"
-            >
-              峰 {Math.round(safeMaxDay.tmax)}°
-            </text>
-            <circle
-              cx={minX}
-              cy={minY}
-              r={fullscreen ? 4 : 3.2}
-              fill="var(--chart-node-core)"
-              stroke="var(--accent-plum)"
-              strokeWidth="2"
-            />
-            <text
-              x={Math.max(padL + 26, Math.min(W - padR - 26, minX))}
-              y={Math.min(baseLineY - 4, minY + 14)}
-              textAnchor="middle"
-              fontSize={fullscreen ? 13.5 : 11.5}
-              fontWeight="600"
-              fill="var(--accent-plum)"
-            >
-              谷 {Math.round(safeMinDay.tmin)}°
-            </text>
-          </g>
-
-          {/* 合并在气温曲线正下方的 40 天降雨水滴行（与上方曲线 X 轴 1:1 严丝合缝对齐） */}
+          {/* 合并在气温曲线正下方的 40 天降雨水滴行（置于锚线/游标之下，确保贯通锚线完整可见） */}
           {showRainTrack && (
             <g>
               {/* 轻柔降雨带底衬 */}
@@ -616,6 +565,13 @@ export function Day40Chart({
                   );
                 }
 
+                const useTodayAccent = idx === 0 && active;
+                const dotStroke = useTodayAccent ? 'var(--day40-today-main)' : 'var(--ink-muted)';
+                const dotFill = useTodayAccent
+                  ? 'var(--day40-today-main)'
+                  : active
+                    ? 'var(--ink-secondary)'
+                    : 'var(--chart-axis)';
                 return (
                   <g key={`rd-${d.date}`}>
                     {active && (
@@ -623,18 +579,18 @@ export function Day40Chart({
                         cx={cx}
                         cy={rainDropY + 0.5}
                         r={fullscreen ? 7.2 : 5.8}
-                        fill="var(--ink-muted)"
+                        fill={dotStroke}
                         fillOpacity="0.16"
-                        stroke="var(--ink-muted)"
-                        strokeWidth="1"
-                        strokeOpacity="0.45"
+                        stroke={dotStroke}
+                        strokeWidth="1.1"
+                        strokeOpacity="0.52"
                       />
                     )}
                     <circle
                       cx={cx}
                       cy={rainDropY + 0.5}
                       r={active ? (fullscreen ? 3.8 : 3.1) : fullscreen ? 2.4 : 1.85}
-                      fill={active ? 'var(--ink-secondary)' : 'var(--chart-axis)'}
+                      fill={dotFill}
                     />
                   </g>
                 );
@@ -642,49 +598,251 @@ export function Day40Chart({
             </g>
           )}
 
-          {/* 选中日游标竖虚线（从气温曲线顶部一直贯通到下方降雨水滴行） */}
+          {/* 常驻「今天」实线青釉锚标 + 选中日游标竖虚线（置于降雨轨道之上、标注胶囊与峰谷护字光晕之下） */}
           {!compact && (
             <g pointerEvents="none">
+              {isTodaySelected && (
+                <rect
+                  x={todayX - 4.5}
+                  y={padT - 2}
+                  width={9}
+                  height={(showRainTrack ? rainBottomY : baseLineY) - padT - 2}
+                  rx="4.5"
+                  fill="var(--day40-today-main)"
+                  fillOpacity={isDark ? '0.13' : '0.09'}
+                />
+              )}
               <line
-                x1={selX}
+                x1={todayX}
                 y1={padT - 4}
-                x2={selX}
+                x2={todayX}
                 y2={showRainTrack ? rainBottomY - 4 : baseLineY}
-                stroke={activeIsRain ? 'var(--precip)' : 'var(--temp-mean)'}
-                strokeWidth="1.4"
-                strokeDasharray="3 2"
-                strokeOpacity="0.72"
+                stroke="var(--day40-today-main)"
+                strokeWidth="1.8"
+                strokeOpacity={isTodaySelected ? '1' : '0.48'}
+                strokeLinecap="round"
               />
+              <circle
+                cx={todayX}
+                cy={padT - 4}
+                r={fullscreen ? 3.8 : 3.2}
+                fill={isTodaySelected ? 'var(--day40-today-main)' : 'var(--chart-node-core)'}
+                stroke="var(--day40-today-main)"
+                strokeWidth={isTodaySelected ? '1.2' : '1.6'}
+                fillOpacity={isTodaySelected ? '1' : '0.92'}
+                strokeOpacity={isTodaySelected ? '1' : '0.58'}
+              />
+              {!isTodaySelected && (
+                <line
+                  x1={selX}
+                  y1={padT - 4}
+                  x2={selX}
+                  y2={showRainTrack ? rainBottomY - 4 : baseLineY}
+                  stroke={activeIsRain ? 'var(--precip)' : 'var(--temp-mean)'}
+                  strokeWidth="1.5"
+                  strokeDasharray="3.5 2.5"
+                  strokeOpacity="0.88"
+                />
+              )}
+            </g>
+          )}
+
+          {/* 降温骤降拐点标注（2D 碰撞盒避让 + 虚线引线 + 深色玄砚暗底） */}
+          <g pointerEvents="none">
+            {calloutLayout.drops.map((d) => {
+              const pillAccent = isDark ? (d.label.includes('降') ? '#8EC1E0' : '#E8A37E') : d.accent;
+
+              return (
+                <g key={`drop-${d.idx}`}>
+                  <line
+                    x1={d.leaderX1}
+                    y1={d.leaderY1}
+                    x2={d.leaderX2}
+                    y2={d.leaderY2}
+                    stroke={pillAccent}
+                    strokeWidth="1.1"
+                    strokeDasharray="2 2"
+                    strokeOpacity="0.72"
+                  />
+                  <circle
+                    cx={d.cx}
+                    cy={d.cy}
+                    r={fullscreen ? 4.2 : 3.5}
+                    fill="var(--chart-node-core)"
+                    stroke={pillAccent}
+                    strokeWidth="2"
+                  />
+                  <rect
+                    x={d.pillX}
+                    y={d.pillY}
+                    width={d.pillW}
+                    height={d.pillH}
+                    rx={d.pillH / 2}
+                    fill={isDark ? '#1C2730' : '#ffffff'}
+                    fillOpacity="0.96"
+                    stroke={pillAccent}
+                    strokeWidth="1.1"
+                    strokeOpacity={isDark ? '0.68' : '0.62'}
+                  />
+                  <text
+                    x={d.pillX + d.pillW / 2}
+                    y={d.pillY + d.pillH * 0.72}
+                    textAnchor="middle"
+                    fontSize={fullscreen ? 11.5 : 10}
+                    fontWeight="700"
+                    fill={pillAccent}
+                  >
+                    {d.label}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+
+          {/* 极值峰谷微标（配细底色护字光晕，彻底隔断背后游标虚线） */}
+          <g pointerEvents="none">
+            <circle
+              cx={calloutLayout.peak.x}
+              cy={calloutLayout.peak.y}
+              r={fullscreen ? 4 : 3.3}
+              fill="var(--chart-node-core)"
+              stroke="var(--temp-high)"
+              strokeWidth="2"
+            />
+            <text
+              x={calloutLayout.peak.labelX}
+              y={calloutLayout.peak.labelY}
+              textAnchor="middle"
+              fontSize={fullscreen ? 13 : 11.2}
+              fontWeight="600"
+              fill="var(--temp-high)"
+              style={{
+                paintOrder: 'stroke',
+                stroke: surfaceBg,
+                strokeWidth: '3.5px',
+                strokeLinejoin: 'round',
+              }}
+            >
+              峰 {Math.round(safeMaxDay.tmax)}°
+            </text>
+            <circle
+              cx={calloutLayout.valley.x}
+              cy={calloutLayout.valley.y}
+              r={fullscreen ? 4 : 3.3}
+              fill="var(--chart-node-core)"
+              stroke="var(--accent-plum)"
+              strokeWidth="2"
+            />
+            <text
+              x={calloutLayout.valley.labelX}
+              y={calloutLayout.valley.labelY}
+              textAnchor="middle"
+              fontSize={fullscreen ? 13 : 11.2}
+              fontWeight="600"
+              fill="var(--accent-plum)"
+              style={{
+                paintOrder: 'stroke',
+                stroke: surfaceBg,
+                strokeWidth: '3.5px',
+                strokeLinejoin: 'round',
+              }}
+            >
+              谷 {Math.round(safeMinDay.tmin)}°
+            </text>
+          </g>
+
+          {/* 选中日高亮节点（置于最顶层确保拖动跟手节点清晰可见） */}
+          {!compact && (
+            <g pointerEvents="none">
               <circle cx={selX} cy={selMaxY} r={fullscreen ? 4.2 : 3.4} fill="var(--temp-high)" stroke="var(--chart-node-core)" strokeWidth="1.5" />
               <circle cx={selX} cy={selMinY} r={fullscreen ? 4.2 : 3.4} fill="var(--temp-low)" stroke="var(--chart-node-core)" strokeWidth="1.5" />
               <circle
                 cx={selX}
                 cy={selMeanY}
-                r={dragging ? (fullscreen ? 12 : 10) : fullscreen ? 9 : 7.5}
-                fill="var(--temp-mean)"
-                fillOpacity="0.18"
+                r={dragging ? (fullscreen ? 12 : 10) : fullscreen ? 9.2 : 7.8}
+                fill={isTodaySelected ? 'var(--day40-today-main)' : activeIsRain ? 'var(--precip)' : 'var(--temp-mean)'}
+                fillOpacity={isTodaySelected ? '0.22' : '0.2'}
               />
-              <circle cx={selX} cy={selMeanY} r={fullscreen ? 5.5 : 4.6} fill="var(--temp-mean)" stroke="var(--chart-node-core)" strokeWidth="2" />
+              <circle
+                cx={selX}
+                cy={selMeanY}
+                r={fullscreen ? 5.6 : 4.7}
+                fill={isTodaySelected ? 'var(--day40-today-main)' : activeIsRain ? 'var(--precip)' : 'var(--temp-mean)'}
+                stroke="var(--chart-node-core)"
+                strokeWidth="2"
+              />
             </g>
           )}
 
-          {/* X 轴日期刻度 */}
-          {xTickIndices.map((ti) => {
+          {/* X 轴「今天」双态胶囊 + 防擦边日期刻度 + 滑走选中日气泡 */}
+          {xAxisLayout.todayPill && (
+            <g pointerEvents="none">
+              <rect
+                x={xAxisLayout.todayPill.x}
+                y={xAxisLayout.todayPill.y}
+                width={xAxisLayout.todayPill.width}
+                height={xAxisLayout.todayPill.height}
+                rx={xAxisLayout.todayPill.height / 2}
+                fill={xAxisLayout.todayPill.isTodaySelected ? 'var(--day40-today-main)' : 'var(--day40-today-soft)'}
+                stroke={xAxisLayout.todayPill.isTodaySelected ? 'var(--day40-today-main)' : 'var(--day40-today-border)'}
+                strokeWidth="1"
+              />
+              <text
+                x={xAxisLayout.todayPill.cx}
+                y={xAxisLayout.todayPill.cy}
+                textAnchor="middle"
+                fontSize={fullscreen ? 11.2 : 10.2}
+                fontWeight="700"
+                fill={xAxisLayout.todayPill.isTodaySelected ? 'var(--day40-today-on-solid)' : 'var(--day40-today-main)'}
+              >
+                今天
+              </text>
+            </g>
+          )}
+
+          {xAxisLayout.visibleTickIndices.map((ti) => {
             const tickDay = safeDays[ti];
             if (!tickDay) return null;
             return (
               <text
                 key={ti}
                 x={xOf(ti)}
-                y={H - 3}
+                y={H - 4}
                 textAnchor={ti === 0 ? 'start' : ti === safeDays.length - 1 ? 'end' : 'middle'}
-                fontSize={fullscreen ? 13 : 11.5}
+                fontSize={fullscreen ? 12.5 : 11}
                 fill="var(--ink-muted)"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
               >
                 {formatDateParts(tickDay.date).mdDot}
               </text>
             );
           })}
+
+          {xAxisLayout.selectedPill && (
+            <g pointerEvents="none">
+              <rect
+                x={xAxisLayout.selectedPill.x}
+                y={xAxisLayout.selectedPill.y}
+                width={xAxisLayout.selectedPill.width}
+                height={xAxisLayout.selectedPill.height}
+                rx={xAxisLayout.selectedPill.height / 2}
+                fill={surfaceBg}
+                stroke={activeIsRain ? 'var(--precip)' : 'var(--temp-mean)'}
+                strokeWidth="1.15"
+              />
+              <text
+                x={xAxisLayout.selectedPill.cx}
+                y={xAxisLayout.selectedPill.cy}
+                textAnchor="middle"
+                fontSize={fullscreen ? 10.8 : 10}
+                fontWeight="700"
+                fill={activeIsRain ? 'var(--precip)' : 'var(--temp-mean)'}
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                {fp.mdDot}
+              </text>
+            </g>
+          )}
         </svg>
       </div>
 
@@ -703,11 +861,18 @@ export function Day40Chart({
             </span>
             <div className="min-w-0">
               <div
-                className={`whitespace-nowrap text-[12px] leading-[17px] font-semibold tabular-nums ${
+                className={`flex items-center gap-1.5 whitespace-nowrap text-[12px] leading-[17px] font-semibold tabular-nums ${
                   activeIsRain ? 'text-[#135DA0] dark:text-[var(--first-rain-ink)]' : 'text-[var(--ink-primary)]'
                 }`}
               >
-                {fp.zhDate} · {wmo.shortText}
+                {isTodaySelected && (
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--day40-today-main)] px-1.5 py-[1px] text-[9.5px] leading-[13px] font-bold text-[var(--day40-today-on-solid)]">
+                    今天
+                  </span>
+                )}
+                <span>
+                  {fp.zhDate} · {wmo.shortText}
+                </span>
               </div>
               <div
                 className={`mt-0.5 whitespace-nowrap text-[11.5px] leading-[16px] tabular-nums ${
@@ -780,6 +945,10 @@ export function Day40Chart({
                 降水点
               </span>
             )}
+            <span className="inline-flex items-center gap-1 font-medium text-[var(--day40-today-main)]">
+              <span className="h-2 w-2 rounded-full bg-[var(--day40-today-main)]" />
+              今天锚点
+            </span>
           </div>
           <span className="shrink-0 text-[11.5px]">点击水滴或滑动</span>
         </div>

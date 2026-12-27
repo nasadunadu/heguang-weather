@@ -90,7 +90,7 @@ export function Day40FullscreenModal({
             <span className="shrink-0 text-[15px] font-semibold text-[var(--ink-primary)]">
               {cityName} · 40天温雨全景
             </span>
-            <span className="hidden text-[12px] text-[var(--ink-muted)] sm:inline">
+            <span className="hidden whitespace-nowrap text-[12px] text-[var(--ink-muted)] lg:inline">
               {stats.coolingCount}次降温 · {stats.rainDays}天降水
             </span>
           </div>
@@ -98,6 +98,11 @@ export function Day40FullscreenModal({
           {/* 实时滑动跟手读数胶囊（一行呈现日期、均温、高/低、降水） */}
           <div className="flex shrink-0 items-center gap-2.5 rounded-full border border-[#dce6e9] bg-[var(--bg-card)] px-3 py-1 text-[12.5px] whitespace-nowrap shadow-2xs dark:border-[var(--border-hairline)]">
             <WeatherIcon code={active.code} wxKey={active.wxKey} size={18} />
+            {safeIdx === 0 && (
+              <span className="inline-flex shrink-0 items-center rounded-full bg-[var(--day40-today-main)] px-1.5 py-0.5 text-[10.5px] leading-none font-bold text-[var(--day40-today-on-solid)]">
+                今天
+              </span>
+            )}
             <span className="font-semibold text-[var(--ink-primary)]">
               {fp.zhDate} {fp.weekday} {wmo.shortText}
             </span>

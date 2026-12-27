@@ -58,6 +58,10 @@
   --chart-grid: #ece6da;
   --chart-axis: #c9d6dc;
   --chart-node-core: #ffffff;
+  --day40-today-main: #1E5C5E;
+  --day40-today-soft: #E8F2F2;
+  --day40-today-border: #B5D3D4;
+  --day40-today-on-solid: #FFFFFF;
   --temp-high: #d1784d;
   --temp-low: #6aa4bc;
   --temp-mean: #1b5674;
@@ -164,6 +168,10 @@
   --chart-grid: rgba(190, 214, 226, 0.08);
   --chart-axis: rgba(190, 214, 226, 0.20);
   --chart-node-core: #151e25;
+  --day40-today-main: #7CC0BC;
+  --day40-today-soft: rgba(124, 192, 188, 0.18);
+  --day40-today-border: rgba(124, 192, 188, 0.45);
+  --day40-today-on-solid: #10181E;
   --temp-high: #e89a70;
   --temp-low: #74b4cf;
   --temp-mean: #a4d3df;

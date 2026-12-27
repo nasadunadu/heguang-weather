@@ -22,6 +22,7 @@ const TS_ENTRIES = [
   'src/services/calendarEngine.ts',
   'src/services/qweatherApi.ts',
   'src/utils/cityDrawerTemp.ts',
+  'src/utils/day40AnchorLayout.ts',
   'src/utils/day40ChartSafety.ts',
   'src/utils/presentationLogic.ts',
   'src/utils/refreshPolicy.ts',
@@ -39,6 +40,7 @@ const TEST_FILES = [
   'tests/dark-mode-contracts.test.mjs',
   'tests/refresh-cadence.test.mjs',
   'tests/blank-screen-resilience.test.mjs',
+  'tests/day40-today-anchor.test.mjs',
 ];
 
 if (!fs.existsSync(TSC_BIN)) {
